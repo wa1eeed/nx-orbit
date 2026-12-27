@@ -227,6 +227,9 @@ async function healthEndpoint(_req, res) {
 router.get('/health', healthEndpoint);
 router.all('/verify', endpoint);
 router.all('/', endpoint);
+// The tenant assistant endpoint (/mcp/tenant) belongs to the SaaS router
+// mounted later; never treat "tenant" as a hub token.
+router.all('/tenant', (_req, _res, next) => next('router'));
 router.all('/:token', endpoint);
 
 module.exports = { router, handleOne, promptText, coerceArgs, withTimeout, McpTimeout, healthEndpoint, AUTH_TIMEOUT_MS, READ_TIMEOUT_MS, CALL_TIMEOUT_MS };

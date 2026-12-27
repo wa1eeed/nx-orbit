@@ -99,11 +99,13 @@ async function quota(db=pool){
 }
 async function overview(actor){requirePerm(actor,'verify.read');await ensureCatalog();
   const q=await quota();
+  // Tenant actors (subscriber panel) only ever see their own runs/results.
+  const tw=actor.tenant_id?'WHERE tenant_id=$1':''; const ta=actor.tenant_id?[actor.tenant_id]:[];
   const [results,runs,inv,watch]=await Promise.all([
-    pool.query('SELECT id,ref,platform,grp,endpoint,provider,title,summary,source_url,normalized,payload,fetched_at FROM verify_results ORDER BY id DESC LIMIT 50'),
-    pool.query(`SELECT id,ref,provider,endpoint,platform,grp,operation,status,quota_units,borrowed_from,actor_label,channel,error_code,created_at,completed_at,result_id FROM verify_runs ORDER BY id DESC LIMIT 30`),
-    pool.query('SELECT * FROM verify_investigations ORDER BY id DESC LIMIT 20'),
-    pool.query('SELECT * FROM verify_watchlists ORDER BY id DESC LIMIT 20')]);
+    pool.query(`SELECT id,ref,platform,grp,endpoint,provider,title,summary,source_url,normalized,payload,fetched_at FROM verify_results ${tw} ORDER BY id DESC LIMIT 50`,ta),
+    pool.query(`SELECT id,ref,provider,endpoint,platform,grp,operation,status,quota_units,borrowed_from,actor_label,channel,error_code,created_at,completed_at,result_id FROM verify_runs ${tw} ORDER BY id DESC LIMIT 30`,ta),
+    pool.query(`SELECT * FROM verify_investigations ${tw} ORDER BY id DESC LIMIT 20`,ta),
+    pool.query(`SELECT * FROM verify_watchlists ${tw} ORDER BY id DESC LIMIT 20`,ta)]);
   return {ok:true,...q,recent_results:results.rows.map(renormalizeRow),recent_runs:runs.rows,investigations:inv.rows,watchlists:watch.rows,
     mcp_url:'/mcp/verify',rest_url:'/api/hub/verify'};}
 async function catalog(actor){requirePerm(actor,'verify.read');await ensureCatalog();
@@ -182,11 +184,16 @@ async function reserve(actor,c,input,opts){
   const cacheKey=sha(c.provider+c.endpoint+JSON.stringify(stable(input)));
   return tx(async db=>{
     await db.query(`SELECT pg_advisory_xact_lock(hashtext('verify-quota'))`);
-    if(opts.idempotency_key){const old=(await db.query('SELECT * FROM verify_runs WHERE idempotency_key=$1',[opts.idempotency_key])).rows[0];
+    if(opts.idempotency_key){const old=(await db.query(
+      `SELECT * FROM verify_runs WHERE idempotency_key=$1
+         AND ($2::bigint IS NULL OR tenant_id=$2)`,
+      [opts.idempotency_key,actor.tenant_id||null])).rows[0];
       if(old)return {duplicate:old};}
     if(!opts.force_refresh){const hit=(await db.query(
       `SELECT r.*,res.ref result_ref FROM verify_runs r LEFT JOIN verify_results res ON res.id=r.result_id
-       WHERE r.cache_key=$1 AND r.status='committed' AND r.expires_at>now() ORDER BY r.id DESC LIMIT 1`,[cacheKey])).rows[0];
+       WHERE r.cache_key=$1 AND r.status='committed' AND r.expires_at>now()
+         AND ($2::bigint IS NULL OR r.tenant_id=$2) ORDER BY r.id DESC LIMIT 1`,
+      [cacheKey,actor.tenant_id||null])).rows[0];
       if(hit)return {cached:hit};}
     const {cfg,row}=await settings(db);
     if(row.provider_blocked_until&&new Date(row.provider_blocked_until)>new Date())
@@ -223,10 +230,11 @@ async function reserve(actor,c,input,opts){
         const donor=SOCIAL.find(p=>p!==c.platform);
         borrowed='surplus:'+donor;
       }}
-    const {rows}=await db.query(`INSERT INTO verify_runs(ref,idempotency_key,cache_key,provider,endpoint,platform,grp,operation,input,status,quota_units,borrowed_from,urgent,actor_type,actor_id,actor_label,channel,investigation_id)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'reserved',$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+    const {rows}=await db.query(`INSERT INTO verify_runs(tenant_id,ref,idempotency_key,cache_key,provider,endpoint,platform,grp,operation,input,status,quota_units,borrowed_from,urgent,actor_type,actor_id,actor_label,channel,investigation_id)
+      VALUES(COALESCE($18,(SELECT id FROM saas_tenants WHERE slug='orbit')),$1,$2,$3,$4,$5,$6,$7,$8,$9,'reserved',$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
       [ref('VR-'),opts.idempotency_key||null,cacheKey,c.provider,c.endpoint,c.platform,c.grp,opts.operation||c.name,
-       input,units,borrowed,!!opts.urgent,actor.type,actor.id,actor.label,actor.channel,opts.investigation_id||null]);
+       input,units,borrowed,!!opts.urgent,actor.type,actor.id,actor.label,actor.channel,opts.investigation_id||null,
+       actor.tenant_id||null]);
     return {run:rows[0],cfg,cacheKey,units};});}
 async function monidRun(key,c,input,idem){
   const base=(process.env.MONID_API_BASE||'https://api.monid.ai').replace(/\/$/,'');
@@ -374,10 +382,10 @@ async function runTool(actor,{provider,endpoint,input={},operation,urgent,force_
     return {ok:true,empty:true,quota_used:0,run_id:run.id,quota:await quota()};}
   const norm=normalize(c,input,output); const ttl=ttlHours(res.cfg,c,input);
   const result=await tx(async db=>{
-    const ins=await db.query(`INSERT INTO verify_results(ref,run_id,provider,endpoint,platform,grp,title,summary,source_url,payload,normalized,created_by)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+    const ins=await db.query(`INSERT INTO verify_results(tenant_id,ref,run_id,provider,endpoint,platform,grp,title,summary,source_url,payload,normalized,created_by)
+      VALUES(COALESCE($13,(SELECT id FROM saas_tenants WHERE slug='orbit')),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
       [ref('VE-'),run.id,c.provider,c.endpoint,c.platform,c.grp,norm.title,norm.summary,norm.source_url,
-       {output,provider_run_id:b.runId||null},norm,actor.label]);
+       {output,provider_run_id:b.runId||null},norm,actor.label,run.tenant_id||actor.tenant_id||null]);
     await db.query(`UPDATE verify_runs SET status='committed',result_id=$2,provider_run_id=$3,provider_status=$4,
       completed_at=now(),expires_at=now()+($5||' hours')::interval WHERE id=$1`,
       [run.id,ins.rows[0].id,b.runId||null,pStatus||out.http,String(ttl)]);
@@ -408,8 +416,9 @@ function planClaim(x={}){
 async function verifyClaim(actor,x={}){
   requirePerm(actor,'verify.run'); const plan=planClaim(x);
   if(x.plan_only)return {ok:true,plan};
-  const inv=(await pool.query(`INSERT INTO verify_investigations(ref,title,query,kind,created_by)
-    VALUES($1,$2,$3,$4,$5) RETURNING *`,[ref('VI-'),String(x.title||plan.query).slice(0,200),plan.query,x.kind||'claim',actor.label])).rows[0];
+  const inv=(await pool.query(`INSERT INTO verify_investigations(tenant_id,ref,title,query,kind,created_by)
+    VALUES(COALESCE($6,(SELECT id FROM saas_tenants WHERE slug='orbit')),$1,$2,$3,$4,$5) RETURNING *`,
+    [ref('VI-'),String(x.title||plan.query).slice(0,200),plan.query,x.kind||'claim',actor.label,actor.tenant_id||null])).rows[0];
   const evidence=[];let usedQuota=0;
   for(const s of plan.steps){try{const r=await runTool(actor,{...s,investigation_id:inv.id,
       idempotency_key:x.idempotency_key?x.idempotency_key+':'+s.endpoint:undefined});
@@ -424,23 +433,34 @@ async function verifyClaim(actor,x={}){
     [inv.id,verdict,JSON.stringify(ok.map(e=>e.id)),ok.length?'completed':'no_evidence']);
   return {ok:true,plan,investigation_id:inv.id,quota_used:usedQuota,evidence,verdict,quota:await quota()};}
 async function getResult(actor,id){requirePerm(actor,'verify.read');
-  const r=(await pool.query('SELECT * FROM verify_results WHERE id=$1 OR ref=$2',[Number(id)||0,String(id)])).rows[0];
+  const r=(await pool.query(
+    `SELECT * FROM verify_results WHERE (id=$1 OR ref=$2)
+       AND ($3::bigint IS NULL OR tenant_id=$3)`,
+    [Number(id)||0,String(id),actor.tenant_id||null])).rows[0];
   if(!r)throw new HttpError(404,'النتيجة غير موجودة','not_found'); return {ok:true,result:renormalizeRow(r)};}
 async function listInvestigations(actor){requirePerm(actor,'verify.read');
-  return {ok:true,items:(await pool.query('SELECT * FROM verify_investigations ORDER BY id DESC LIMIT 100')).rows};}
+  return {ok:true,items:(await pool.query(
+    `SELECT * FROM verify_investigations WHERE ($1::bigint IS NULL OR tenant_id=$1)
+      ORDER BY id DESC LIMIT 100`,[actor.tenant_id||null])).rows};}
 async function watchlists(actor,body,method){
   if(method==='GET'){requirePerm(actor,'verify.read');
-    return {ok:true,items:(await pool.query('SELECT * FROM verify_watchlists ORDER BY id DESC')).rows};}
+    return {ok:true,items:(await pool.query(
+      `SELECT * FROM verify_watchlists WHERE ($1::bigint IS NULL OR tenant_id=$1)
+        ORDER BY id DESC`,[actor.tenant_id||null])).rows};}
   requirePerm(actor,'verify.watch');
-  if(method==='DELETE'){await pool.query('DELETE FROM verify_watchlists WHERE id=$1',[body.id]);return {ok:true};}
-  const r=(await pool.query(`INSERT INTO verify_watchlists(name,kind,query,platforms,cadence,created_by,next_run_at)
-    VALUES($1,$2,$3,$4,$5,$6,now()+interval '1 day') RETURNING *`,
-    [body.name||body.query,body.kind||'topic',body.query,JSON.stringify(body.platforms||[]),body.cadence||'daily',actor.label])).rows[0];
+  if(method==='DELETE'){await pool.query(
+    `DELETE FROM verify_watchlists WHERE id=$1 AND ($2::bigint IS NULL OR tenant_id=$2)`,
+    [body.id,actor.tenant_id||null]);return {ok:true};}
+  const r=(await pool.query(`INSERT INTO verify_watchlists(tenant_id,name,kind,query,platforms,cadence,created_by,next_run_at)
+    VALUES(COALESCE($7,(SELECT id FROM saas_tenants WHERE slug='orbit')),$1,$2,$3,$4,$5,$6,now()+interval '1 day') RETURNING *`,
+    [body.name||body.query,body.kind||'topic',body.query,JSON.stringify(body.platforms||[]),body.cadence||'daily',actor.label,actor.tenant_id||null])).rows[0];
   return {ok:true,item:r};}
 async function exportData(actor,kind='results'){
   requirePerm(actor,'verify.read');
   const table=kind==='runs'?'verify_runs':'verify_results';
-  const rows=(await pool.query(`SELECT * FROM ${table} ORDER BY id DESC LIMIT 500`)).rows;
+  const rows=(await pool.query(
+    `SELECT * FROM ${table} WHERE ($1::bigint IS NULL OR tenant_id=$1) ORDER BY id DESC LIMIT 500`,
+    [actor.tenant_id||null])).rows;
   return {ok:true,kind,items:rows};}
 
 /* Media proxy (owner 6.166): admin CSP allows only self/R2 media, so

@@ -46,7 +46,7 @@ const SHARE_IMAGE = 'https://pub-c9deab024d154a8e802f9651f954ec00.r2.dev/hub/lan
 async function ensureShareImage(pool) {
   await pool.query(`INSERT INTO media_assets(url, kind, alt_ar, alt_en, width, height, bytes, source, created_by)
     VALUES ($1, 'image', 'صورة مشاركة اختبار', 'Test share image', 1200, 630, 100000, 'test', 'test')
-    ON CONFLICT (url) DO NOTHING`, [SHARE_IMAGE]);
+    ON CONFLICT (tenant_id, url) DO NOTHING`, [SHARE_IMAGE]);
 }
 function compliantLanding(doc) {
   const d = { ...doc };

@@ -23,6 +23,9 @@ const users = require('../../core/users');
 const { userActor } = require('../../core/actor');
 const SEC = require('../../core/security');
 const S = require('./service');
+const B = require('./billing');
+const ACC = require('./accounts');
+const PANEL = require('./panel');
 
 const COOKIE = 'orbit_tenant';
 const router = express.Router();
@@ -68,6 +71,63 @@ router.post('/api/saas/logout', asyncH(async (req, res) => {
   res.clearCookie(COOKIE, { path: '/' });
   res.json({ ok: true });
 }));
+// Live username availability for onboarding (orbit.nx.sa/{username}).
+router.get('/api/saas/username-available', rateLimit({ windowMs: 60e3, max: 120 }),
+  asyncH(async (req, res) => {
+    res.json({ ok: true, ...(await S.usernameAvailability(req.query.username || req.query.slug)) });
+  }));
+router.post('/api/saas/forgot-password', authLimit, asyncH(async (req, res) => {
+  res.json(await ACC.forgotPassword(req.body || {}));
+}));
+router.post('/api/saas/reset-password', authLimit, asyncH(async (req, res) => {
+  res.json(await ACC.resetPassword(req.body || {}));
+}));
+router.post('/api/saas/invite/accept', authLimit, asyncH(async (req, res) => {
+  const out = await ACC.acceptInvite(req.body || {});
+  if (out.preview) return res.json(out);
+  setCookie(res, out.token);
+  res.status(201).json(await S.mePayload(out));
+}));
+// SaaS billing Tap webhook: signature verified with the platform secret,
+// then the charge is re-read from Tap; that answer counts. Same trust
+// model as the storefront and finance webhooks.
+router.post('/api/saas/billing/webhooks/tap', asyncH(async (req, res) => {
+  const TAP = require('../finance/tap');
+  const body = req.body || {};
+  const id = String(body.id || '');
+  if (!/^chg_[A-Za-z0-9]{6,80}$/.test(id)) {
+    return res.status(400).json({ ok: false, error: 'charge id required' });
+  }
+  const row = (await query('SELECT * FROM saas_billing_payments WHERE provider=$1 AND charge_id=$2',
+    ['tap', id])).rows[0];
+  if (!row) return res.status(200).json({ ok: true, ignored: true });
+  const s = await TAP.raw();
+  const secret = TAP.secretOf(s, row.mode);
+  if (!TAP.validHash(body, req.get('hashstring'), secret)) {
+    return res.status(401).json({ ok: false, error: 'bad signature' });
+  }
+  let fresh;
+  try {
+    fresh = await TAP.tapFetch(secret, 'GET', `/charges/${encodeURIComponent(id)}`);
+    if (fresh.id !== id) throw new Error('charge lookup mismatch');
+  } catch (e) { return res.status(502).json({ ok: false, error: e.message }); }
+  const eventId = `saas-billing:${id}:${String(fresh.status || '').toUpperCase()}`;
+  const ins = await query(
+    `INSERT INTO inbound_webhooks(provider, event_id, event_type, payload)
+     VALUES ('tap',$1,$2,$3) ON CONFLICT (provider, event_id) DO NOTHING RETURNING id`,
+    [eventId, `saas.charge.${String(fresh.status || '').toLowerCase()}`, body]);
+  if (!ins.rows[0]) return res.json({ ok: true, duplicate: true });
+  try {
+    const outcome = await B.applyCharge(row, fresh);
+    await query('UPDATE inbound_webhooks SET outcome=$2, detail=$3 WHERE id=$1',
+      [ins.rows[0].id, ['paid', 'test_captured', 'failed'].includes(outcome) ? 'processed' : 'ignored', outcome]);
+    res.json({ ok: true, outcome });
+  } catch (e) {
+    await query('UPDATE inbound_webhooks SET outcome=$2, detail=$3 WHERE id=$1',
+      [ins.rows[0].id, 'error', String(e.message).slice(0, 500)]);
+    res.status(e.status && e.status < 500 ? 200 : 500).json({ ok: false, error: e.message });
+  }
+}));
 router.get('/api/saas/me', asyncH(async (req, res) => {
   const session = await S.tenantBySession(req.cookies && req.cookies[COOKIE]);
   if (!session) throw new HttpError(401, 'sign in required', 'unauthorized');
@@ -81,12 +141,27 @@ app.use(asyncH(async (req, _res, next) => {
   if (!session) throw new HttpError(401, 'sign in required', 'unauthorized');
   req.tenant = session.tenant;
   req.tenantUser = session.user;
-  if (req.tenant.status === 'suspended') {
-    throw new HttpError(403, 'this business account is suspended', 'tenant_suspended');
+  // Advance the billing lifecycle when a date has passed (trial end,
+  // period end, grace end) so status is never stale in the panel.
+  const t = req.tenant;
+  const due = (t.status === 'trial' && t.trial_ends_at && new Date(t.trial_ends_at) <= new Date())
+    || (t.status === 'active' && t.current_period_end && new Date(t.current_period_end) <= new Date())
+    || (t.status === 'past_due' && t.grace_ends_at && new Date(t.grace_ends_at) <= new Date());
+  if (due) {
+    await B.cycleTenant(t.id).catch(() => null);
+    const fresh = await S.tenantById(t.id).catch(() => null);
+    if (fresh) req.tenant = fresh;
+  }
+  // Suspended tenants keep exactly what they need to recover: billing
+  // (view + pay + subscribe), entitlements and read-only settings/domain.
+  const recoveryPath = /^\/billing(\/|$)/.test(req.path) || req.path === '/entitlements'
+    || (['GET', 'HEAD'].includes(req.method) && ['/settings', '/domain'].includes(req.path));
+  if (req.tenant.status === 'suspended' && !recoveryPath) {
+    throw new HttpError(403, 'this business account is suspended; pay the outstanding invoice from billing to reactivate', 'tenant_suspended');
   }
   const trialExpired = req.tenant.status === 'trial' && req.tenant.trial_ends_at
     && new Date(req.tenant.trial_ends_at) < new Date();
-  if (trialExpired && !['GET', 'HEAD'].includes(req.method)) {
+  if (trialExpired && !['GET', 'HEAD'].includes(req.method) && !recoveryPath) {
     throw new HttpError(403, 'the trial has ended; choose a plan to continue', 'trial_expired');
   }
   req.ent = await S.entitlementsFor(req.tenant);
@@ -95,28 +170,7 @@ app.use(asyncH(async (req, _res, next) => {
 const A = (fn) => asyncH(async (req, res) => res.json(await fn(req)));
 const notFound = (what) => S.fail(404, `${what} not found`, 'not_found');
 
-app.get('/dashboard', A(async (req) => {
-  const tid = req.tenant.id;
-  const stats = (await query(`SELECT
-    (SELECT count(*)::int FROM orbit_products WHERE tenant_id=$1 AND status='published') AS products_published,
-    (SELECT count(*)::int FROM orbit_orders WHERE tenant_id=$1) AS orders_total,
-    (SELECT count(*)::int FROM orbit_orders WHERE tenant_id=$1 AND fulfillment_status='awaiting_payment') AS orders_awaiting_payment,
-    (SELECT coalesce(sum(total),0)::float FROM orbit_orders WHERE tenant_id=$1 AND paid_at IS NOT NULL) AS revenue_paid_total,
-    (SELECT coalesce(sum(total),0)::float FROM orbit_orders WHERE tenant_id=$1 AND paid_at >= date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh') AS revenue_paid_month,
-    (SELECT count(*)::int FROM orbit_bookings WHERE tenant_id=$1 AND status='confirmed' AND starts_at >= now()) AS bookings_upcoming,
-    (SELECT count(*)::int FROM orbit_client_subscriptions WHERE tenant_id=$1 AND status='active') AS subscriptions_active,
-    (SELECT count(*)::int FROM form_submissions s JOIN forms f ON f.id=s.form_id
-       WHERE s.tenant_id=$1 AND f.key='orbit-inquiry' AND s.deleted_at IS NULL) AS inquiries_total`,
-  [tid])).rows[0];
-  const recentOrders = (await query(
-    `SELECT o.submission_id AS id, s.ref_code, o.kind, o.item_kind, o.fulfillment_status,
-            o.total::float AS total, o.currency, o.paid_at, o.created_at,
-            s.data->>'name' AS customer_name
-       FROM orbit_orders o JOIN form_submissions s ON s.id=o.submission_id
-      WHERE o.tenant_id=$1 ORDER BY o.created_at DESC LIMIT 10`, [tid])).rows;
-  return { ok: true, tenant: S.presentTenant(req.tenant), stats,
-    usage: await S.usageFor(tid), recent_orders: recentOrders };
-}));
+app.get('/dashboard', A(async (req) => PANEL.overview(req)));
 app.get('/entitlements', A(async (req) => ({ ok: true, plan: req.ent.plan,
   modules: req.ent.modules, limits: req.ent.limits, usage: await S.usageFor(req.tenant.id) })));
 
@@ -452,6 +506,7 @@ app.put('/content', A(async (req) => {
 // custom domain are not tenant-editable (domain needs verification first).
 app.get('/settings', A(async (req) => ({ ok: true, tenant: S.presentTenant(req.tenant) })));
 app.put('/settings', A(async (req) => {
+  PANEL.requireManager(req);
   const b = req.body || {};
   const name = b.name == null ? req.tenant.name : S.clean(b.name, 120);
   if (!name || name.length < 2) S.fail(400, 'name is too short');
@@ -459,12 +514,18 @@ app.put('/settings', A(async (req) => {
     : S.sanitizeJsonObject(b.branding, { name: 'branding' });
   const settings = b.settings == null ? req.tenant.settings
     : S.sanitizeJsonObject(b.settings, { name: 'settings' });
+  const activity = b.activity === undefined ? req.tenant.activity
+    : (S.ACTIVITIES.includes(b.activity) ? b.activity : S.fail(400, 'unknown activity'));
   const row = (await query(
-    `UPDATE saas_tenants SET name=$2, branding=$3, settings=$4, updated_at=now()
-      WHERE id=$1 RETURNING *`, [req.tenant.id, name, branding, settings])).rows[0];
+    `UPDATE saas_tenants SET name=$2, branding=$3, settings=$4, activity=$5, updated_at=now()
+      WHERE id=$1 RETURNING *`, [req.tenant.id, name, branding, settings, activity])).rows[0];
   return { ok: true, tenant: S.presentTenant(row) };
 }));
+// Wider panel parity surfaces (blog, social, media, customers, finance,
+// affiliates, analytics, verification, MCP, billing, team, domain, audit).
+PANEL.mount(app, A);
 router.use('/api/app', app);
+// /api/v1/* aliases are rewritten to /api/* in app.js (same handlers).
 
 // ---------- /api/hub/saas: super admin ----------
 const hub = express.Router();
@@ -615,6 +676,20 @@ hub.put('/plans', H(async (req) => {
     return { ok: true, item: S.presentPlan(row) };
   });
 }));
+// Super-admin billing view: every tenant's subscription state, open and
+// paid invoices, platform Tap readiness, manual mark-paid/void for offline
+// payments, and a manual lifecycle cycle run.
+hub.get('/billing', H(async () => B.superAdminBilling()));
+hub.post('/billing/run-cycle', H(async (req) => {
+  const out = await B.runBillingCycle();
+  await S.auditSaas({ query }, req.actor.label, null, 'billing.cycle_run',
+    { checked: out.checked });
+  return out;
+}));
+hub.post('/billing/invoices/:id/mark-paid', H(async (req) =>
+  B.markInvoicePaid(req.params.id, req.actor.label)));
+hub.post('/billing/invoices/:id/void', H(async (req) =>
+  B.voidInvoice(req.params.id, req.actor.label)));
 hub.get('/audit', H(async (req) => {
   const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
   const tenantId = idOf(req.query.tenant_id);
@@ -628,5 +703,139 @@ hub.get('/audit', H(async (req) => {
     action: r.action, detail: r.detail, at: r.at })) };
 }));
 router.use('/api/hub/saas', hub);
+
+// ---------- /mcp/tenant: the tenant's own assistant connection ----------
+// Minimal MCP (JSON-RPC 2.0 over HTTP) authenticated by the tenant's named
+// assistant token (panel → ربط الذكاء الاصطناعي). Every tool is scoped to
+// that tenant and gated by the same entitlements as the panel; a token
+// whose plan dropped the MCP module stops working immediately.
+const TENANT_MCP_TOOLS = [
+  { name: 'get_overview', description: 'Business overview: visits, orders, revenue, bookings, inquiries, usage vs plan limits (last 30 days + 14-day series).', inputSchema: { type: 'object', properties: {} } },
+  { name: 'list_products', description: 'List the business catalogue (services, digital and physical products) with prices and status.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'list_orders', description: 'List recent customer orders with payment and fulfilment status.', inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
+  { name: 'list_bookings', description: 'List recent bookings with customer and status.', inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
+  { name: 'list_blog_articles', description: 'List blog articles (draft, scheduled, published). Requires the blog module.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'list_leads', description: 'List leads/customers who contacted the business. Requires the customers module.', inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
+  { name: 'get_billing', description: 'Subscription plan, period, grace and billing invoices for this business.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'create_blog_draft', description: 'Create a blog article draft (never published automatically). Requires the blog module and a content.write token.', inputSchema: { type: 'object', required: ['title'], properties: { title: { type: 'string' }, slug: { type: 'string' }, body_ar: { type: 'string' }, excerpt_ar: { type: 'string' } } } },
+];
+async function tenantMcpCall(tenant, token, ent, name, args = {}) {
+  const tid = tenant.id;
+  const limit = Math.min(100, Math.max(1, parseInt(args.limit, 10) || 20));
+  switch (name) {
+    case 'get_overview': {
+      const req = { tenant, ent, tenantUser: { email: `mcp:${token.name}`, role: 'admin' } };
+      return PANEL.overview(req);
+    }
+    case 'list_products': {
+      const rows = (await query(
+        'SELECT id, slug, kind, name_ar, name_en, price_amount::float AS price_amount, status, stock_qty FROM orbit_products WHERE tenant_id=$1 ORDER BY sort, id LIMIT 200',
+        [tid])).rows;
+      return { ok: true, items: rows.map(r => ({ ...r, id: Number(r.id) })) };
+    }
+    case 'list_orders': {
+      const rows = (await query(
+        `SELECT s.ref_code, o.kind, o.fulfillment_status, o.total::float AS total,
+           o.currency, o.paid_at, o.invoice_ref, o.created_at, s.data->>'name' AS customer_name
+         FROM orbit_orders o JOIN form_submissions s ON s.id=o.submission_id
+         WHERE o.tenant_id=$1 ORDER BY o.created_at DESC LIMIT $2`, [tid, limit])).rows;
+      return { ok: true, items: rows };
+    }
+    case 'list_bookings': {
+      S.assertModule(ent, 'bookings');
+      const rows = (await query(
+        `SELECT b.id, bs.name_ar AS service_ar, b.starts_at, b.ends_at, b.status,
+           b.customer_name, b.customer_email, b.customer_phone
+         FROM orbit_bookings b JOIN orbit_booking_services bs ON bs.id=b.service_id
+         WHERE b.tenant_id=$1 ORDER BY b.starts_at DESC LIMIT $2`, [tid, limit])).rows;
+      return { ok: true, items: rows.map(r => ({ ...r, id: Number(r.id) })) };
+    }
+    case 'list_blog_articles': {
+      S.assertModule(ent, 'blog');
+      const rows = (await query(
+        `SELECT id, title, slug, status, publish_at, planned_for, created_at
+           FROM content_items WHERE tenant_id=$1 AND stream='blog' AND kind='article'
+             AND status <> 'cancelled' ORDER BY created_at DESC LIMIT 100`, [tid])).rows;
+      return { ok: true, items: rows.map(r => ({ ...r, id: Number(r.id),
+        status: r.status === 'planned' ? 'draft' : r.status })) };
+    }
+    case 'list_leads': {
+      S.assertModule(ent, 'customers');
+      const rows = (await query(
+        `SELECT id, ref_code, status, name, email, phone, interest, created_at
+           FROM hub_leads WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT $2`,
+        [tid, limit])).rows;
+      return { ok: true, items: rows.map(r => ({ ...r, id: Number(r.id) })) };
+    }
+    case 'get_billing':
+      return B.billingOverview(tenant);
+    case 'create_blog_draft': {
+      S.assertModule(ent, 'blog');
+      if (!(token.scopes || []).includes('content.write')) {
+        S.fail(403, 'this token is read-only; create a token with content.write scope', 'forbidden_scope');
+      }
+      const title = S.clean(args.title, 300);
+      if (!title) S.fail(400, 'title is required');
+      // Slug optional: derive from an ASCII title, else a unique draft slug.
+      const derived = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+      const slug = args.slug ? slugOf(args.slug)
+        : (derived.length >= 3 ? derived : `draft-${Date.now().toString(36)}`);
+      const usage = await S.usageFor(tid);
+      S.assertLimit(ent, usage, 'content_items');
+      const clash = (await query(
+        `SELECT id FROM content_items WHERE tenant_id=$1 AND slug=$2 AND kind='article'
+           AND status <> 'cancelled'`, [tid, slug])).rows[0];
+      if (clash) S.fail(409, 'an article with this slug already exists', 'slug_taken');
+      const row = (await query(
+        `INSERT INTO content_items(tenant_id, stream, kind, status, title, slug, text, data, created_by)
+         VALUES ($1,'blog','article','planned',$2,$3,$4,$5,$6) RETURNING id, title, slug, status`,
+        [tid, title, slug, S.clean(args.excerpt_ar, 600),
+         { body_ar: S.clean(args.body_ar, 60000) || '', excerpt_ar: S.clean(args.excerpt_ar, 600) || '' },
+         `mcp:${token.name}`])).rows[0];
+      return { ok: true, item: { id: Number(row.id), title: row.title, slug: row.slug, status: 'draft' } };
+    }
+    default:
+      S.fail(404, `unknown tool: ${name}`, 'unknown_tool');
+  }
+}
+router.post('/mcp/tenant', rateLimit({ windowMs: 60e3, max: 120 }), asyncH(async (req, res) => {
+  const rpc = req.body || {};
+  const id = rpc.id === undefined ? null : rpc.id;
+  const reply = (result) => res.json({ jsonrpc: '2.0', id, result });
+  const rpcError = (code, message, data) =>
+    res.json({ jsonrpc: '2.0', id, error: { code, message, ...(data ? { data } : {}) } });
+  const bearer = (/^Bearer\s+(.+)$/i.exec(req.get('authorization') || '') || [])[1];
+  const auth = await ACC.tenantByApiToken(bearer).catch(() => null);
+  if (!auth) return res.status(401).json({ jsonrpc: '2.0', id,
+    error: { code: -32001, message: 'a valid tenant assistant token is required' } });
+  const { tenant, token } = auth;
+  if (tenant.status === 'suspended') {
+    return rpcError(-32003, 'this business account is suspended', { code: 'tenant_suspended' });
+  }
+  const ent = await S.entitlementsFor(tenant);
+  if (!ent.modules.mcp.enabled) {
+    return rpcError(-32003, 'the MCP module is not included in this plan',
+      { code: 'upgrade_required', module: 'mcp' });
+  }
+  try {
+    if (rpc.method === 'initialize') {
+      return reply({ protocolVersion: '2024-11-05', capabilities: { tools: {} },
+        serverInfo: { name: 'nx-orbit-tenant', version: '1.0.0' },
+        instructions: `Assistant connection for ${tenant.name} (orbit.nx.sa/${tenant.slug}). All data is scoped to this business.` });
+    }
+    if (rpc.method === 'notifications/initialized' || rpc.method === 'ping') return reply({});
+    if (rpc.method === 'tools/list') return reply({ tools: TENANT_MCP_TOOLS });
+    if (rpc.method === 'tools/call') {
+      const params = rpc.params || {};
+      const out = await tenantMcpCall(tenant, token, ent, params.name, params.arguments || {});
+      return reply({ content: [{ type: 'text', text: JSON.stringify(out) }],
+        structuredContent: out, isError: false });
+    }
+    return rpcError(-32601, `method not found: ${rpc.method}`);
+  } catch (e) {
+    return reply({ content: [{ type: 'text', text: e.message || 'tool failed' }],
+      isError: true, ...(e.code ? { code: e.code } : {}) });
+  }
+}));
 
 module.exports = router;

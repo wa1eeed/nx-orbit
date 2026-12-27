@@ -21,14 +21,17 @@ const tenantMeta = async (req) => {
   const tenant = await tenantOf(req);
   return { tenant, meta: { ...meta(req), tenant_id: tenant.id } };
 };
-// Storefront client accounts are platform-scoped for now; never link a
-// platform client session into another tenant's order.
-const clientFor = async (req, tenant) =>
-  (tenant.slug === 'orbit' ? clientOf(req) : null);
+// Storefront client accounts are tenant-scoped: a session only links into
+// orders of the store it registered with.
+const clientFor = async (req, tenant) => {
+  const client = await clientOf(req);
+  if (!client) return null;
+  return Number(client.tenant_id) === Number(tenant.id) ? client : null;
+};
 const CLIENT_COOKIE = 'nx_orbit_client';
 
 const router = express.Router();
-const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const meta = (req) => ({ ip: req.ip, ua: req.get('user-agent'), acceptLanguage: req.get('accept-language'),
   query: req.query, referrer: req.get('referer'), ownHost: req.get('host') });
 
@@ -49,6 +52,17 @@ router.get('/api/orbit/booking-services', wrap(async (req, res) =>
   res.json(await O.publicBookingServices(await tenantOf(req)))));
 router.get('/api/orbit/booking-services/:slug/slots', wrap(async (req, res) =>
   res.json(await O.bookingSlots(req.params.slug, req.query.date, await tenantOf(req)))));
+// Tenant blog, served on the tenant storefront (orbit.nx.sa/{username}/blog).
+router.get('/api/orbit/blog', wrap(async (req, res) =>
+  res.json(await O.tenantBlog(await tenantOf(req)))));
+router.get('/api/orbit/blog/:slug', wrap(async (req, res) =>
+  res.json(await O.tenantBlogArticle(await tenantOf(req), req.params.slug))));
+// First-party visit beacon for tenant statistics (no fingerprinting).
+router.post('/api/orbit/visit', rateLimit({ windowMs: 60 * 1000, max: 120 }),
+  express.json({ limit: '8kb' }), wrap(async (req, res) => {
+    const { tenant, meta: m } = await tenantMeta(req);
+    res.json(await O.recordVisit(tenant, req.body || {}, m));
+  }));
 
 const postLimit = rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false });
 router.post('/api/orbit/inquiries', postLimit, express.json({ limit: '32kb' }),
@@ -67,12 +81,12 @@ router.post('/api/orbit/bookings', postLimit, express.json({ limit: '32kb' }),
 // Client accounts: own cookie, separate from the dashboard session.
 const authLimit = rateLimit({ windowMs: 15 * 60e3, max: 20, standardHeaders: true, legacyHeaders: false });
 router.post('/api/orbit/auth/register', authLimit, express.json({ limit: '8kb' }), wrap(async (req, res) => {
-  const out = await O.registerClient(req.body || {});
+  const out = await O.registerClient(req.body || {}, await tenantOf(req));
   setClientCookie(res, out.token);
   res.status(201).json({ ok: true, client: out.client });
 }));
 router.post('/api/orbit/auth/login', authLimit, express.json({ limit: '8kb' }), wrap(async (req, res) => {
-  const out = await O.loginClient(req.body || {});
+  const out = await O.loginClient(req.body || {}, await tenantOf(req));
   setClientCookie(res, out.token);
   res.json({ ok: true, client: out.client });
 }));
@@ -82,13 +96,15 @@ router.post('/api/orbit/auth/logout', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 router.get('/api/orbit/auth/me', wrap(async (req, res) => {
-  const client = await clientOf(req);
+  const tenant = await tenantOf(req).catch(() => null);
+  const client = tenant ? await clientFor(req, tenant) : null;
   res.json({ ok: true, client: client || null });
 }));
 router.get('/api/orbit/account', wrap(async (req, res) => {
-  const client = await clientOf(req);
+  const tenant = await tenantOf(req);
+  const client = await clientFor(req, tenant);
   if (!client) return res.status(401).json({ ok: false, error: 'sign in required', code: 'unauthorized' });
-  res.json(await O.clientProfile(client));
+  res.json(await O.clientProfile(client, tenant));
 }));
 router.get('/api/orbit/orders/:ref', wrap(async (req, res) =>
   res.json(await O.orderByToken(req.params.ref, req.query.token))));
@@ -104,8 +120,15 @@ router.post('/api/orbit/payments/webhooks/tap', express.json({ limit: '256kb' })
   if (!/^chg_[A-Za-z0-9]{6,80}$/.test(id)) return res.status(400).json({ ok: false, error: 'charge id required' });
   const row = (await query('SELECT * FROM orbit_order_payments WHERE provider=$1 AND charge_id=$2', ['tap', id])).rows[0];
   if (!row) return res.status(200).json({ ok: true, ignored: true });
-  const s = await TAP.raw();
-  const secret = TAP.secretOf(s, row.mode);
+  // The charge was created with the order tenant's own Tap keys (or the
+  // platform's for the platform store): verify with that same secret.
+  const order = (await query('SELECT tenant_id FROM orbit_orders WHERE submission_id=$1',
+    [row.submission_id])).rows[0];
+  const tenantRow = order && (await query('SELECT * FROM saas_tenants WHERE id=$1',
+    [order.tenant_id])).rows[0];
+  const tapState = await require('../saas/billing').storeTapFor(tenantRow || null)
+    .catch(() => ({ secret: null }));
+  const secret = tapState.secret;
   if (!TAP.validHash(body, req.get('hashstring'), secret)) return res.status(401).json({ ok: false, error: 'bad signature' });
   let fresh;
   try {
@@ -133,7 +156,8 @@ const FRONT = path.join(__dirname, '..', '..', '..', '..', 'frontend');
 const STOREFRONT = [/^\/(en\/?)?$/, /^\/(en\/)?services\/[a-z0-9-]+\/?$/, /^\/(en\/)?checkout\/[a-z0-9-]+\/?$/,
   /^\/(en\/)?inquiry\/?$/, /^\/(en\/)?thanks\/[A-Za-z0-9-]+\/?$/, /^\/pay-order\/[A-Za-z0-9-]+\/?$/,
   /^\/(en\/)?(products|subscriptions|booking|login|register|account)\/?$/,
-  /^\/(en\/)?subscribe\/[a-z0-9-]+\/?$/, /^\/(en\/)?booking\/[a-z0-9-]+\/?$/];
+  /^\/(en\/)?subscribe\/[a-z0-9-]+\/?$/, /^\/(en\/)?booking\/[a-z0-9-]+\/?$/,
+  /^\/(en\/)?blog\/?$/, /^\/(en\/)?blog\/[a-z0-9-]+\/?$/];
 router.use('/orbit-assets', express.static(FRONT, { index: false, maxAge: '5m', fallthrough: true }));
 // Blog shell asset paths (the blog app expects the main site's assets here).
 router.get('/assets/css/orbit.css', (req, res) => res.sendFile(path.join(FRONT, 'styles.css')));
@@ -242,7 +266,7 @@ router.get('/llms.txt', wrap(async (_req, res) => {
     for (const f of store.seo.faq) if (f.q_ar) lines.push(`- Q: ${f.q_ar}`, `  A: ${f.a_ar}`); }
   res.set('Content-Type', 'text/plain; charset=utf-8').send(lines.join('\n') + '\n');
 }));
-router.get(STOREFRONT, wrap(async (req, res) => {
+const serveStorefront = wrap(async (req, res) => {
   res.set({ 'Cache-Control': 'no-cache',
     'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" });
   let html = fs.readFileSync(path.join(FRONT, 'index.html'), 'utf8');
@@ -279,6 +303,25 @@ router.get(STOREFRONT, wrap(async (req, res) => {
     }
   } catch (_) { /* serve the shell as-is; client config still applies */ }
   res.set('Content-Type', 'text/html; charset=utf-8').send(html);
-}));
+});
+router.get(STOREFRONT, serveStorefront);
+// Subscriber page by username: orbit.nx.sa/{username}[/...] serves that
+// tenant's storefront (the frontend scopes every API call to the username).
+// Reserved first segments are platform pages and never usernames; an
+// unknown username falls through to the normal 404.
+router.get(/^\/([a-z0-9][a-z0-9-]{2,30})(\/(?:en\/?)?(?:services\/[a-z0-9-]+|checkout\/[a-z0-9-]+|subscribe\/[a-z0-9-]+|booking\/[a-z0-9-]+|blog(?:\/[a-z0-9-]+)?|products|subscriptions|booking|inquiry|login|register|account|thanks\/[A-Za-z0-9-]+)?)?\/?$/,
+  wrap(async (req, res, next) => {
+    const username = req.params[0];
+    if (SAAS.RESERVED_SLUGS.has(username)) return next();
+    const tenant = await SAAS.tenantBySlug(username).catch(() => null);
+    if (!tenant) return next();
+    if (tenant.status === 'suspended') {
+      return res.status(403).set('Content-Type', 'text/html; charset=utf-8').send(
+        '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">' +
+        '<title>المتجر موقوف مؤقتًا</title></head><body style="font-family:sans-serif;text-align:center;padding:48px">' +
+        '<h1>هذا المتجر موقوف مؤقتًا</h1><p>نعتذر، صفحة هذه المنشأة غير متاحة حاليًا.</p></body></html>');
+    }
+    return serveStorefront(req, res, next);
+  }));
 
 module.exports = router;

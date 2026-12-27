@@ -311,14 +311,16 @@ async function savePlan(actor, input = {}) {
 }
 
 // ---------- client accounts (separate from dashboard users) ----------
-const presentClient = (c) => c ? { id: Number(c.id), email: c.email, name: c.name, phone: c.phone } : null;
+const presentClient = (c) => c ? { id: Number(c.id), email: c.email, name: c.name, phone: c.phone,
+  tenant_id: c.tenant_id ? Number(c.tenant_id) : null } : null;
 async function newClientSession(db, clientId) {
   const token = newToken();
   await db.query(`INSERT INTO orbit_client_sessions(token_hash, client_id, expires_at)
     VALUES ($1,$2, now() + interval '30 days')`, [hashToken(token), clientId]);
   return token;
 }
-async function registerClient(input = {}) {
+async function registerClient(input = {}, tenant = null) {
+  const tid = await tenantIdOf(tenant);
   const email = clean(input.email, 160);
   const name = clean(input.name, 160);
   const phone = clean(input.phone, 40);
@@ -330,8 +332,8 @@ async function registerClient(input = {}) {
   const hash = await hashPassword(password);
   try {
     return await tx(async (db) => {
-      const c = (await db.query(`INSERT INTO orbit_clients(email, name, phone, password_hash)
-        VALUES (lower($1),$2,$3,$4) RETURNING *`, [email, name, phone, hash])).rows[0];
+      const c = (await db.query(`INSERT INTO orbit_clients(tenant_id, email, name, phone, password_hash)
+        VALUES ($5,lower($1),$2,$3,$4) RETURNING *`, [email, name, phone, hash, tid])).rows[0];
       const token = await newClientSession(db, c.id);
       return { client: presentClient(c), token };
     });
@@ -340,10 +342,11 @@ async function registerClient(input = {}) {
     throw e;
   }
 }
-async function loginClient(input = {}) {
+async function loginClient(input = {}, tenant = null) {
   const email = clean(input.email, 160) || '';
   const password = String(input.password || '');
-  const c = (await query('SELECT * FROM orbit_clients WHERE lower(email)=lower($1) AND status=$2', [email, 'active'])).rows[0];
+  const tid = await tenantIdOf(tenant);
+  const c = (await query('SELECT * FROM orbit_clients WHERE tenant_id=$3 AND lower(email)=lower($1) AND status=$2', [email, 'active', tid])).rows[0];
   const { verifyPassword } = require('../../lib/auth');
   // Same bcrypt cost for unknown emails, so timing does not enumerate accounts.
   const dummy = '$2a$12$C6UzMDM.H6dfI/f/IKcEe.7ZBpZkB0y0y0y0y0y0y0y0y0y0y0y0y';
@@ -365,8 +368,12 @@ async function logoutClient(token) {
 /** The client's own orders, subscriptions and bookings. Orders link by
  *  account id at checkout, or by matching email for guest orders placed
  *  with the same address (no email verification in this MVP — stated). */
-async function clientProfile(client) {
+async function clientProfile(client, tenant = null) {
   if (!client) fail(401, 'sign in required', 'unauthorized');
+  const tid = tenant ? await tenantIdOf(tenant) : (client.tenant_id || await platformTenantId());
+  if (client.tenant_id && Number(client.tenant_id) !== Number(tid)) {
+    fail(403, 'this account belongs to another store', 'wrong_tenant');
+  }
   const rows = (await query(`SELECT s.id, s.ref_code, s.created_at, o.kind, o.item_kind,
       o.fulfillment_status, o.total, o.currency, o.paid_at, o.invoice_ref, o.shipping_fee,
       (SELECT string_agg(i.name_ar, '، ' ORDER BY i.id) FROM orbit_order_items i
@@ -374,22 +381,23 @@ async function clientProfile(client) {
       (SELECT string_agg(i.name_en, ', ' ORDER BY i.id) FROM orbit_order_items i
         WHERE i.submission_id=o.submission_id AND i.kind IN ('product','subscription')) AS names_en
     FROM orbit_orders o JOIN form_submissions s ON s.id=o.submission_id
-    WHERE s.deleted_at IS NULL AND (o.client_id=$1 OR lower(s.data->>'email')=lower($2))
-    ORDER BY s.created_at DESC LIMIT 100`, [client.id, client.email])).rows;
+    WHERE s.deleted_at IS NULL AND o.tenant_id=$3
+      AND (o.client_id=$1 OR lower(s.data->>'email')=lower($2))
+    ORDER BY s.created_at DESC LIMIT 100`, [client.id, client.email, tid])).rows;
   const subs = (await query(`SELECT cs.status, cs.current_period_start, cs.current_period_end,
       s.ref_code, p.name_ar, p.name_en, o.total, o.currency, o.paid_at, cs.created_at
     FROM orbit_client_subscriptions cs
     JOIN form_submissions s ON s.id=cs.submission_id
     JOIN orbit_orders o ON o.submission_id=cs.submission_id
     LEFT JOIN orbit_plans p ON p.id=cs.plan_id
-    WHERE cs.client_id=$1 OR lower(s.data->>'email')=lower($2)
-    ORDER BY cs.created_at DESC LIMIT 100`, [client.id, client.email])).rows;
+    WHERE cs.tenant_id=$3 AND (cs.client_id=$1 OR lower(s.data->>'email')=lower($2))
+    ORDER BY cs.created_at DESC LIMIT 100`, [client.id, client.email, tid])).rows;
   const bookings = (await query(`SELECT b.id, b.starts_at, b.ends_at, b.status, b.price_amount,
       s.ref_code, bs.name_ar, bs.name_en
     FROM orbit_bookings b JOIN orbit_booking_services bs ON bs.id=b.service_id
     LEFT JOIN form_submissions s ON s.id=b.submission_id
-    WHERE b.client_id=$1 OR lower(b.customer_email)=lower($2)
-    ORDER BY b.starts_at DESC LIMIT 100`, [client.id, client.email])).rows;
+    WHERE b.tenant_id=$3 AND (b.client_id=$1 OR lower(b.customer_email)=lower($2))
+    ORDER BY b.starts_at DESC LIMIT 100`, [client.id, client.email, tid])).rows;
   return { ok: true, client,
     orders: rows.map(r => ({ ref: r.ref_code, kind: r.kind, item_kind: r.item_kind,
       names_ar: r.names_ar, names_en: r.names_en, fulfillment_status: r.fulfillment_status,
@@ -552,8 +560,40 @@ async function submitToInbox(formKey, data, meta, path) {
   if (meta.tenant_id) {
     await query('UPDATE form_submissions SET tenant_id=$2 WHERE id=$1', [sub.id, meta.tenant_id]);
     sub.tenant_id = meta.tenant_id;
+    // The lead created from this submission belongs to the same tenant.
+    if (sub.lead_id) {
+      await query('UPDATE hub_leads SET tenant_id=$2 WHERE id=$1', [sub.lead_id, meta.tenant_id])
+        .catch(() => {});
+    }
   }
   return sub;
+}
+/** Tenant affiliate referral: a partner code (?ref=CODE) on a tenant order
+ *  or inquiry. Commission is snapshotted from the tenant's rate and only
+ *  approved when the order is actually paid (see applyCharge). */
+async function recordReferral(tenantId, submissionId, code, orderTotal) {
+  const cleanCode = clean(code, 40);
+  if (!tenantId || !submissionId || !cleanCode) return null;
+  try {
+    const partner = (await query(
+      `SELECT p.id, c.code FROM affiliate_profiles p
+         JOIN affiliate_codes c ON c.profile_id=p.id AND c.status='active'
+        WHERE p.tenant_id=$1 AND upper(c.code)=upper($2) AND p.status='active'`,
+      [tenantId, cleanCode])).rows[0];
+    if (!partner) return null;
+    const tenant = await tenantRowById(tenantId);
+    const rate = Math.min(100, Math.max(0,
+      Number(((tenant.settings || {}).affiliate || {}).commission_rate ?? 10) || 0));
+    const total = money(orderTotal || 0);
+    const row = (await query(
+      `INSERT INTO saas_tenant_referrals(tenant_id, profile_id, submission_id, code,
+         order_total, commission_rate, commission_amount, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,'pending')
+       ON CONFLICT (tenant_id, submission_id) DO NOTHING RETURNING *`,
+      [tenantId, partner.id, submissionId, partner.code, total, rate,
+       money(total * rate / 100)])).rows[0];
+    return row || null;
+  } catch (_) { return null; } // a bad ref code never blocks a customer order
 }
 async function inquiry(input = {}, meta = {}) {
   const c = contactOf(input); requireContact(c);
@@ -561,6 +601,7 @@ async function inquiry(input = {}, meta = {}) {
   if (!message) fail(400, 'message is required');
   const sub = await submitToInbox('orbit-inquiry',
     { ...c, interest: clean(input.interest, 160) || 'استفسار', message }, meta, input.lang === 'en' ? '/en/inquiry' : '/inquiry');
+  await recordReferral(meta.tenant_id, sub.id, input.ref || input.affiliate_code, 0);
   return { ok: true, ref: sub.ref_code, kind: 'inquiry' };
 }
 function deliveryAddressOf(input = {}) {
@@ -604,6 +645,7 @@ async function checkout(input = {}, meta = {}, client = null) {
   if (!existing) token = await tx((db) => insertOrder(db, sub.id, lines, totals,
     { requirements, converted: false, actorLabel: 'public:checkout', itemKind: kind, tenantId: tid,
       clientId: client ? client.id : null, deliveryAddress: address }));
+  await recordReferral(tid, sub.id, input.ref || input.affiliate_code, totals.total);
   let paymentUrl = null; let paymentError = null;
   try { paymentUrl = (await createCharge(sub.id, input.lang)).payment_url; }
   catch (e) { paymentError = e.code === 'payment_not_configured' ? 'payment_not_configured' : 'payment_unavailable'; }
@@ -634,6 +676,7 @@ async function subscribe(input = {}, meta = {}, client = null) {
   if (!existing) token = await tx((db) => insertOrder(db, sub.id, lines, totals,
     { requirements, converted: false, actorLabel: 'public:subscribe', kind: 'subscription', tenantId: tid,
       itemKind: 'subscription', clientId: client ? client.id : null, planId: plan.id }));
+  await recordReferral(tid, sub.id, input.ref || input.affiliate_code, totals.total);
   let paymentUrl = null; let paymentError = null;
   try { paymentUrl = (await createCharge(sub.id, input.lang)).payment_url; }
   catch (e) { paymentError = e.code === 'payment_not_configured' ? 'payment_not_configured' : 'payment_unavailable'; }
@@ -643,34 +686,51 @@ async function subscribe(input = {}, meta = {}, client = null) {
 }
 
 // ---------- Tap payment ----------
-async function tapState() {
-  const TAP = require('../finance/tap');
-  const s = await TAP.raw();
-  const mode = s.mode === 'live' ? 'live' : 'test';
-  return { TAP, s, mode, enabled: !!s.enabled, secret: TAP.secretOf(s, mode) };
+// Platform tenant: platform Tap settings. Any other tenant: only their own
+// Tap keys (panel → الإعدادات → الدفع), so store revenue lands in their
+// Tap account. No keys = honest payment_not_configured, never a fallback
+// to the platform's money.
+async function tapState(tenantRow) {
+  return require('../saas/billing').storeTapFor(tenantRow || null);
+}
+async function tenantRowById(id) {
+  if (!id) return null;
+  return (await query('SELECT * FROM saas_tenants WHERE id=$1', [id])).rows[0] || null;
 }
 async function publicConfig(tenant) {
-  const t = await tapState().catch(() => ({ enabled: false, mode: 'test', secret: null }));
+  const tn = tenant && tenant.slug ? tenant : null;
+  const t = await tapState(tn).catch(() => ({ enabled: false, mode: 'test', secret: null }));
   const store = await storeSettings().catch(() => storeDefaults());
   const { getSetting } = require('../../core/settings');
   const contact = await getSetting({ query }, 'hub_contact').catch(() => ({}));
   let mailConfigured = false;
   try { mailConfigured = !!require('../../services/mailer').status().configured; } catch (_) { /* honest false */ }
-  const tn = tenant && tenant.slug ? tenant : null;
-  return { site_name: tn && tn.slug !== 'orbit' ? tn.name : 'NX Orbit', blog_url: blogUrl(),
-    tenant: tn ? { slug: tn.slug, name: tn.name, status: tn.status, branding: tn.branding || {},
-      settings: tn.settings || {}, is_platform: tn.slug === 'orbit' } : null,
+  let modulesEnabled = null;
+  if (tn && tn.slug !== 'orbit') {
+    try {
+      const ent = await require('../saas/service').entitlementsFor(tn);
+      modulesEnabled = Object.fromEntries(
+        Object.entries(ent.modules).map(([k, v]) => [k, !!v.enabled]));
+    } catch (_) { modulesEnabled = null; }
+  }
+  const SAAS = require('../saas/service');
+  return { site_name: tn && tn.slug !== 'orbit' ? tn.name : 'NX Orbit',
+    blog_url: tn && tn.slug !== 'orbit' ? `${SAAS.storefrontUrl(tn)}/blog` : blogUrl(),
+    tenant: tn ? { slug: tn.slug, username: tn.slug, name: tn.name, status: tn.status,
+      activity: tn.activity || null, branding: tn.branding || {},
+      settings: tn.settings || {}, is_platform: tn.slug === 'orbit',
+      page_url: SAAS.storefrontUrl(tn), modules_enabled: modulesEnabled } : null,
     payment_enabled: !!(t.enabled && t.secret), payment_mode: t.mode,
     theme: store.theme, shipping_flat: store.shipping_flat, store,
     contact_email: contact && contact.email ? contact.email : null,
     mail_configured: mailConfigured };
 }
 async function createCharge(submissionId, lang) {
-  const { TAP, mode, enabled, secret } = await tapState();
-  if (!enabled || !secret) fail(503, 'Tap payments are not enabled yet', 'payment_not_configured');
   const row = (await query(`SELECT o.*, s.ref_code, s.data FROM orbit_orders o JOIN form_submissions s ON s.id=o.submission_id WHERE o.submission_id=$1`,
     [submissionId])).rows[0];
   if (!row) fail(404, 'order not found', 'not_found');
+  const { TAP, mode, enabled, secret } = await tapState(await tenantRowById(row.tenant_id));
+  if (!enabled || !secret) fail(503, 'Tap payments are not enabled yet for this store', 'payment_not_configured');
   if (row.paid_at) fail(409, 'this order is already paid', 'already_paid');
   if (['cancelled', 'refunded'].includes(row.fulfillment_status)) fail(409, 'this order is closed', 'conflict');
   const d = row.data || {};
@@ -723,6 +783,10 @@ async function applyCharge(payRow, ch) {
       await db.query(`UPDATE form_submissions SET status=CASE WHEN status='new' THEN 'in_progress' ELSE status END, updated_at=now() WHERE id=$1`, [payRow.submission_id]);
       await decrementStock(db, payRow.submission_id);
       await activateSubscription(db, payRow.submission_id);
+      await db.query(`UPDATE saas_tenant_referrals
+          SET status='approved', order_total=$2,
+              commission_amount=round($2 * commission_rate / 100, 2), updated_at=now()
+        WHERE submission_id=$1 AND status='pending'`, [payRow.submission_id, Number(o.total)]);
     });
     return 'paid';
   }
@@ -1000,6 +1064,7 @@ async function createBooking(input = {}, meta = {}, client = null) {
     try { paymentUrl = (await createCharge(sub.id, input.lang)).payment_url; }
     catch (e) { paymentError = e.code === 'payment_not_configured' ? 'payment_not_configured' : 'payment_unavailable'; }
   }
+  await recordReferral(tid, sub.id, input.ref || input.affiliate_code, total);
   let mailConfigured = false;
   try { mailConfigured = !!require('../../services/mailer').status().configured; } catch (_) { /* honest false */ }
   return { ok: true, ref: sub.ref_code, booking_id: Number(booking.id), status: 'confirmed',
@@ -1049,6 +1114,57 @@ async function updateBookingStatus(actor, id, status) {
   return { ok: true, id: Number(b.id), status, status_label: BOOKING_AR[status] };
 }
 
+// ---------- tenant blog (served on the tenant storefront) ----------
+const presentPublicArticle = (c, full = false) => ({ id: Number(c.id), slug: c.slug,
+  title: c.title, title_en: (c.data || {}).title_en || '',
+  excerpt_ar: (c.data || {}).excerpt_ar || c.text || '',
+  excerpt_en: (c.data || {}).excerpt_en || '',
+  category: (c.data || {}).category || '', cover_url: (c.data || {}).cover_url || '',
+  published_at: c.publish_at || c.created_at,
+  ...(full ? { body_ar: (c.data || {}).body_ar || '', body_en: (c.data || {}).body_en || '' } : {}) });
+async function tenantBlog(tenant) {
+  const tid = await tenantIdOf(tenant);
+  const rows = (await query(
+    `SELECT * FROM content_items WHERE tenant_id=$1 AND stream='blog' AND kind='article'
+       AND status='published' AND (publish_at IS NULL OR publish_at <= now())
+      ORDER BY COALESCE(publish_at, created_at) DESC LIMIT 100`, [tid])).rows;
+  return { ok: true, items: rows.map(r => presentPublicArticle(r)) };
+}
+async function tenantBlogArticle(tenant, slug) {
+  const tid = await tenantIdOf(tenant);
+  const row = (await query(
+    `SELECT * FROM content_items WHERE tenant_id=$1 AND stream='blog' AND kind='article'
+       AND slug=$2 AND status='published' AND (publish_at IS NULL OR publish_at <= now())`,
+    [tid, String(slug || '')])).rows[0];
+  if (!row) fail(404, 'article not found', 'not_found');
+  return { ok: true, item: presentPublicArticle(row, true) };
+}
+/** First-party storefront visit for tenant statistics. No fingerprinting:
+ *  a random visitor id the browser keeps, path, referrer host and UTM. */
+async function recordVisit(tenant, input = {}, meta = {}) {
+  const tid = await tenantIdOf(tenant);
+  const path = clean(input.path, 300) || '/';
+  if (!path.startsWith('/')) return { ok: true, recorded: false };
+  const visitorId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    .test(String(input.visitor_id || '')) ? input.visitor_id : null;
+  let referrerHost = null;
+  try { if (meta.referrer) referrerHost = new URL(meta.referrer).hostname; } catch (_) { /* ignore */ }
+  const utm = (k) => clean(input[k], 120);
+  const ipHash = meta.ip ? crypto.createHash('sha256')
+    .update(`${process.env.IP_SALT || 'orbit'}|${meta.ip}`).digest('hex') : null;
+  if (visitorId) {
+    await query(`INSERT INTO visitors(id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET last_seen_at=now()`,
+      [visitorId]).catch(() => {});
+  }
+  await query(
+    `INSERT INTO visits(tenant_id, visitor_id, landing_path, referrer_host,
+       utm_source, utm_medium, utm_campaign, is_bot, ip_hash, ua)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,false,$8,$9)`,
+    [tid, visitorId, path, referrerHost, utm('utm_source'), utm('utm_medium'),
+     utm('utm_campaign'), ipHash, clean(meta.ua, 300)]);
+  return { ok: true, recorded: true };
+}
+
 module.exports = { FULFILLMENT, FULFILLMENT_AR, FULFILLMENT_AR_PHYSICAL, THEMES, PRODUCT_KINDS,
   BOOKING_STATUSES, BOOKING_AR, ACTIVITIES, ACTIVITY_PRESETS, MODULES, SECTIONS, contrastRatio,
   publicConfig, storeSettings, updateStoreSettings, storeDefaults, platformTenantId,
@@ -1058,4 +1174,5 @@ module.exports = { FULFILLMENT, FULFILLMENT_AR, FULFILLMENT_AR_PHYSICAL, THEMES,
   publicBookingServices, listBookingServices, saveBookingService, bookingSlots,
   createBooking, listBookings, updateBookingStatus,
   inquiry, checkout, subscribe, createCharge, applyCharge, orderByToken, payWithToken, convertInquiry, newPaymentLink,
-  updateOrder, orderBundle, orderSummaries, totalsFor, siteUrl, blogUrl };
+  updateOrder, orderBundle, orderSummaries, totalsFor, siteUrl, blogUrl,
+  tenantBlog, tenantBlogArticle, recordVisit, recordReferral, tapState };

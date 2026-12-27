@@ -13,10 +13,13 @@
  * tenant_id; an id belonging to another tenant answers 404, never 403,
  * so ids cannot be probed across tenants.
  *
- * Deliberately NOT built here: impersonation (a super admin cannot sign in
- * as a tenant), tenant billing/charging, custom-domain verification, and
- * per-tenant payment keys. Tenant orders still ride the platform Tap
- * configuration; that must be decided before real tenants take money. */
+ * The tenant slug is the subscriber's username: their page lives at
+ * orbit.nx.sa/{username} (path form, works today) and at
+ * {username}.orbit.nx.sa once wildcard DNS exists; a verified custom
+ * domain is the third form. Billing lives in ./billing, the wider panel
+ * surfaces in ./panel, invites/resets/tokens in ./accounts.
+ * Deliberately NOT built: impersonation (a super admin cannot sign in
+ * as a tenant). */
 const crypto = require('crypto');
 const { query, tx } = require('../../db/pool');
 const { HttpError } = require('../../lib/http');
@@ -51,27 +54,64 @@ const MODULES = {
   social:             { name_ar: 'السوشال ميديا', name_en: 'Social media' },
   affiliate:          { name_ar: 'شركاء التسويق', name_en: 'Affiliate marketing' },
   mcp:                { name_ar: 'ربط الذكاء الاصطناعي (MCP)', name_en: 'AI connection (MCP)' },
-  verification:       { name_ar: 'التحقق', name_en: 'Verification' },
+  verification:       { name_ar: 'مركز التحقق والرصد', name_en: 'Verification center' },
+  analytics:          { name_ar: 'التحليلات والإحصاءات', name_en: 'Analytics & statistics' },
+  media:              { name_ar: 'مكتبة الصور والمقاطع', name_en: 'Media library' },
+  customers:          { name_ar: 'العملاء والعملاء المحتملون', name_en: 'Customers & leads' },
+  finance:            { name_ar: 'المالية والفواتير', name_en: 'Finance & invoices' },
+  tracking:           { name_ar: 'روابط التتبع', name_en: 'Tracking links' },
+  campaigns:          { name_ar: 'الحملات التسويقية', name_en: 'Marketing campaigns' },
 };
 const MODULE_KEYS = Object.keys(MODULES);
 const LIMIT_KEYS = ['products', 'selling_plans', 'booking_services',
-  'orders_per_month', 'bookings_per_month', 'users', 'content_items'];
+  'orders_per_month', 'bookings_per_month', 'users', 'content_items',
+  'media_items', 'affiliate_partners', 'api_tokens', 'verify_runs_month'];
+const ACTIVITIES = ['general', 'services', 'store', 'clinic', 'subscriptions'];
 // Product kind -> the module that must be enabled to sell it.
 const KIND_MODULE = { service: 'services', digital: 'digital', physical: 'physical' };
 
+// Reserved usernames: every first path segment the platform itself serves
+// (storefront, panel, admin, API, blog, assets) plus obvious system words.
+// A username is orbit.nx.sa/{username}, so it can never shadow a platform page.
 const RESERVED_SLUGS = new Set(['admin', 'app', 'api', 'www', 'blog', 'orbit', 'nx',
   'mail', 'support', 'help', 'login', 'register', 'signup', 'account', 'dashboard',
   'hub', 'mcp', 'assets', 'static', 'cdn', 'pay', 'checkout', 'en', 'ar', 'demo',
-  'system', 'root', 'test', 'saas', 'tenants', 'plans', 'pricing', 'affiliate']);
-const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,30}$/;
+  'system', 'root', 'test', 'saas', 'tenants', 'plans', 'pricing', 'affiliate',
+  'services', 'products', 'subscriptions', 'subscribe', 'booking', 'bookings',
+  'inquiry', 'thanks', 'pay-order', 'orbit-assets', 'landing', 'legal', 't', 'go',
+  'sitemap', 'robots', 'llms', 'favicon', 'settings', 'billing', 'team', 'domain',
+  'orders', 'requests', 'leads', 'customers', 'forms', 'emails', 'media', 'content',
+  'links', 'campaigns', 'analytics', 'verification-center', 'affiliates', 'referrals',
+  'affiliate-program', 'invoices', 'payments', 'commissions', 'payouts', 'ai',
+  'health', 'audit', 'commands', 'pages', 'social', 'calendar', 'verification',
+  'invite', 'reset', 'forgot', 'onboarding', 'start', 'join', 'nx-orbit', 'orbit-nx']);
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{2,30}$/; // username: 3-31 chars
 
 function validateSlug(raw) {
   const slug = String(raw || '').trim().toLowerCase();
-  if (!SLUG_RE.test(slug)) fail(400, 'slug must be 2-31 chars: lowercase letters, digits and hyphens, starting with a letter or digit', 'invalid_slug');
-  if (slug.endsWith('-') || slug.includes('--')) fail(400, 'slug must not end with a hyphen or contain double hyphens', 'invalid_slug');
-  if (RESERVED_SLUGS.has(slug)) fail(400, 'this slug is reserved', 'reserved_slug');
+  if (!SLUG_RE.test(slug)) fail(400, 'username must be 3-31 chars: lowercase English letters, digits and hyphens, starting with a letter or digit', 'invalid_slug');
+  if (slug.endsWith('-') || slug.includes('--')) fail(400, 'username must not end with a hyphen or contain double hyphens', 'invalid_slug');
+  if (RESERVED_SLUGS.has(slug)) fail(400, 'this username is reserved', 'reserved_slug');
   return slug;
 }
+/** Live availability for the onboarding username field. Never throws for a
+ *  malformed name: it answers why, so the field can explain as they type. */
+async function usernameAvailability(raw) {
+  const slug = String(raw || '').trim().toLowerCase();
+  const base = { username: slug, url: `https://${BASE_DOMAIN()}/${slug}`,
+    subdomain_url: `https://${slug}.${BASE_DOMAIN()}` };
+  if (!slug) return { ...base, available: false, reason: 'empty' };
+  if (!SLUG_RE.test(slug) || slug.endsWith('-') || slug.includes('--')) {
+    return { ...base, available: false, reason: 'invalid' };
+  }
+  if (RESERVED_SLUGS.has(slug)) return { ...base, available: false, reason: 'reserved' };
+  const taken = await tenantBySlug(slug);
+  return { ...base, available: !taken, reason: taken ? 'taken' : 'available' };
+}
+const storefrontUrl = (tenant) => tenant
+  ? (tenant.custom_domain && tenant.domain_status === 'verified'
+      ? `https://${tenant.custom_domain}` : `https://${BASE_DOMAIN()}/${tenant.slug}`)
+  : null;
 function validateEmail(raw) {
   const email = clean(raw, 200);
   if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fail(400, 'a valid email is required', 'invalid_email');
@@ -136,10 +176,19 @@ function validateLimits(input) {
 const isPlatform = (t) => !!t && t.slug === 'orbit';
 function presentTenant(t) {
   if (!t) return null;
-  return { id: Number(t.id), slug: t.slug, name: t.name, owner_email: t.owner_email,
-    custom_domain: t.custom_domain, status: t.status,
+  return { id: Number(t.id), slug: t.slug, username: t.slug, name: t.name,
+    owner_email: t.owner_email, activity: t.activity || null,
+    custom_domain: t.custom_domain, domain_status: t.domain_status || 'none',
+    domain_verified_at: t.domain_verified_at || null, status: t.status,
     plan_id: t.plan_id ? Number(t.plan_id) : null,
-    trial_ends_at: t.trial_ends_at, branding: t.branding || {}, settings: t.settings || {},
+    pending_plan_id: t.pending_plan_id ? Number(t.pending_plan_id) : null,
+    trial_ends_at: t.trial_ends_at,
+    current_period_start: t.current_period_start || null,
+    current_period_end: t.current_period_end || null,
+    grace_ends_at: t.grace_ends_at || null, auto_renew: t.auto_renew !== false,
+    storefront_url: storefrontUrl(t),
+    page_url: `https://${BASE_DOMAIN()}/${t.slug}`,
+    branding: t.branding || {}, settings: t.settings || {},
     is_platform: isPlatform(t), created_at: t.created_at, updated_at: t.updated_at };
 }
 const presentPlan = (p) => p ? { id: Number(p.id), slug: p.slug, name_ar: p.name_ar,
@@ -179,7 +228,10 @@ async function resolveTenantByHost(host) {
     }
     return null; // reserved/unknown subdomain is not a tenant storefront
   }
-  const t = (await query('SELECT * FROM saas_tenants WHERE custom_domain=$1', [h])).rows[0];
+  // A custom domain only serves the storefront once ownership is verified
+  // (DNS TXT); grandfathered domains were marked verified in migration 070.
+  const t = (await query(
+    "SELECT * FROM saas_tenants WHERE custom_domain=$1 AND domain_status='verified'", [h])).rows[0];
   return t || null;
 }
 /** Public storefront resolution: explicit ?tenant=slug wins, then the Host
@@ -240,7 +292,12 @@ async function usageFor(tenantId, db = { query }) {
        AND created_at >= date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh') AS bookings_per_month,
     (SELECT count(*)::int FROM orbit_bookings WHERE tenant_id=$1) AS bookings_total,
     (SELECT count(*)::int FROM saas_tenant_users WHERE tenant_id=$1 AND status='active') AS users,
-    (SELECT count(*)::int FROM content_items WHERE tenant_id=$1 AND status <> 'cancelled') AS content_items`,
+    (SELECT count(*)::int FROM content_items WHERE tenant_id=$1 AND status <> 'cancelled') AS content_items,
+    (SELECT count(*)::int FROM media_assets WHERE tenant_id=$1 AND deleted_at IS NULL) AS media_items,
+    (SELECT count(*)::int FROM affiliate_profiles WHERE tenant_id=$1 AND status <> 'closed') AS affiliate_partners,
+    (SELECT count(*)::int FROM saas_tenant_api_tokens WHERE tenant_id=$1 AND revoked_at IS NULL) AS api_tokens,
+    (SELECT count(*)::int FROM verify_runs WHERE tenant_id=$1
+       AND created_at >= date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh') AS verify_runs_month`,
   [tenantId])).rows[0];
   return r;
 }
@@ -263,10 +320,11 @@ async function auditSaas(db, actor, tenantId, action, detail = {}) {
 }
 
 // ---------- tenant auth ----------
-async function newSession(db, userId) {
+async function newSession(db, userId, days = SESSION_DAYS) {
   const token = crypto.randomBytes(32).toString('hex');
   await db.query(`INSERT INTO saas_tenant_sessions(token_hash, tenant_user_id, expires_at)
-    VALUES ($1,$2, now() + make_interval(days => $3))`, [sha256(token), userId, SESSION_DAYS]);
+    VALUES ($1,$2, now() + make_interval(days => $3))`,
+  [sha256(token), userId, Math.min(90, Math.max(1, days))]);
   return token;
 }
 async function defaultPlan(db = { query }) {
@@ -283,23 +341,32 @@ async function registerTenant(input = {}) {
   const problem = SEC.passwordProblem(password, email);
   if (problem) fail(400, problem, 'weak_password');
   const hash = await hashPassword(password);
+  const activity = ACTIVITIES.includes(input.activity) ? input.activity : 'general';
   try {
     return await tx(async (db) => {
-      const plan = await defaultPlan(db);
+      // Onboarding may pick a plan up front; the trial still runs first and
+      // billing converts it (see ./billing). Unknown/archived plan = default.
+      let plan = null;
+      if (input.plan_slug || input.plan) {
+        plan = (await db.query(
+          "SELECT * FROM saas_plans WHERE slug=$1 AND status='active'",
+          [String(input.plan_slug || input.plan)])).rows[0] || null;
+      }
+      if (!plan) plan = await defaultPlan(db);
       const tenant = (await db.query(
-        `INSERT INTO saas_tenants(slug, name, owner_email, status, plan_id, trial_ends_at)
-         VALUES ($1,$2,$3,'trial',$4, now() + make_interval(days => $5)) RETURNING *`,
-        [slug, businessName, email, plan ? plan.id : null, TRIAL_DAYS])).rows[0];
+        `INSERT INTO saas_tenants(slug, name, owner_email, status, plan_id, trial_ends_at, activity)
+         VALUES ($1,$2,$3,'trial',$4, now() + make_interval(days => $5),$6) RETURNING *`,
+        [slug, businessName, email, plan ? plan.id : null, TRIAL_DAYS, activity])).rows[0];
       const user = (await db.query(
         `INSERT INTO saas_tenant_users(tenant_id, email, password_hash, name, role)
          VALUES ($1,$2,$3,$4,'owner') RETURNING *`, [tenant.id, email, hash, name])).rows[0];
-      const token = await newSession(db, user.id);
+      const token = await newSession(db, user.id, input.remember ? 60 : SESSION_DAYS);
       await auditSaas(db, `tenant:${email}`, tenant.id, 'tenant.register',
-        { slug, plan: plan ? plan.slug : null, trial_days: TRIAL_DAYS });
+        { slug, plan: plan ? plan.slug : null, trial_days: TRIAL_DAYS, activity });
       return { tenant, user, token };
     });
   } catch (e) {
-    if (e && e.code === '23505') fail(409, 'this slug is already taken', 'slug_taken');
+    if (e && e.code === '23505') fail(409, 'this username is already taken', 'slug_taken');
     throw e;
   }
 }
@@ -327,7 +394,7 @@ async function loginTenant(input = {}) {
   const user = matches[0];
   const token = await tx(async (db) => {
     await db.query('UPDATE saas_tenant_users SET last_login_at=now() WHERE id=$1', [user.id]);
-    return newSession(db, user.id);
+    return newSession(db, user.id, input.remember ? 60 : SESSION_DAYS);
   });
   const tenant = await tenantById(user.tenant_id);
   return { tenant, user, token };
@@ -346,8 +413,12 @@ async function tenantBySession(token) {
     [sha256(token)])).rows[0];
   if (!row) return null;
   const tenant = { id: row.id, slug: row.slug, name: row.name, owner_email: row.owner_email,
-    custom_domain: row.custom_domain, status: row.status, plan_id: row.plan_id,
-    trial_ends_at: row.trial_ends_at, branding: row.branding, settings: row.settings,
+    activity: row.activity, custom_domain: row.custom_domain,
+    domain_status: row.domain_status, domain_verified_at: row.domain_verified_at,
+    status: row.status, plan_id: row.plan_id, pending_plan_id: row.pending_plan_id,
+    trial_ends_at: row.trial_ends_at, current_period_start: row.current_period_start,
+    current_period_end: row.current_period_end, grace_ends_at: row.grace_ends_at,
+    auto_renew: row.auto_renew, branding: row.branding, settings: row.settings,
     created_at: row.created_at, updated_at: row.updated_at };
   const user = { id: row.user_id, tenant_id: row.tenant_id, email: row.email,
     name: row.name, role: row.role, status: row.user_status };
@@ -364,9 +435,10 @@ async function mePayload({ user, tenant }) {
 }
 
 module.exports = { MODULES, MODULE_KEYS, LIMIT_KEYS, KIND_MODULE, RESERVED_SLUGS,
-  TRIAL_DAYS, SESSION_DAYS, fail, clean, money, validateSlug, validateEmail,
-  sanitizeJsonObject, validateModules, validateLimits, isPlatform,
+  ACTIVITIES, BASE_DOMAIN, TRIAL_DAYS, SESSION_DAYS, GRACE_DAYS: 7,
+  fail, clean, money, sha256, validateSlug, validateEmail, usernameAvailability,
+  storefrontUrl, sanitizeJsonObject, validateModules, validateLimits, isPlatform,
   presentTenant, presentPlan, presentUser, tenantById, tenantBySlug, platformTenant,
   resolveTenantByHost, resolvePublicTenant, entitlementsFor, usageFor,
-  assertModule, assertLimit, auditSaas, defaultPlan,
+  assertModule, assertLimit, auditSaas, defaultPlan, newSession,
   registerTenant, loginTenant, tenantBySession, logoutTenant, mePayload };

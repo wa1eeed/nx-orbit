@@ -30,9 +30,9 @@ async function register(actor, x = {}, source = actor.channel || 'api', opts = {
   if (bytes === null) throw new HttpError(400, 'that file is not on R2: upload it first (get_media_upload_url, upload_media_base64 or import_media_from_url)', 'bad_request');
   const row = await tx(async (db) => {
     const pageId = x.page ? (await L.pageRow(db, x.page)).id : null;
-    const { rows } = await db.query(`INSERT INTO media_assets(url, kind, alt_ar, alt_en, width, height, page_id, source, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-      ON CONFLICT (url) DO UPDATE SET alt_ar=COALESCE($3, media_assets.alt_ar), alt_en=COALESCE($4, media_assets.alt_en), width=COALESCE($5, media_assets.width), height=COALESCE($6, media_assets.height), page_id=COALESCE($7, media_assets.page_id) RETURNING *`,
-      [x.url, x.kind, x.alt_ar || null, x.alt_en || null, w, h, pageId, source, actor.label]);
+    const { rows } = await db.query(`INSERT INTO media_assets(tenant_id, url, kind, alt_ar, alt_en, width, height, page_id, source, created_by) VALUES (COALESCE($10,(SELECT id FROM saas_tenants WHERE slug='orbit')),$1,$2,$3,$4,$5,$6,$7,$8,$9)
+      ON CONFLICT (tenant_id, url) DO UPDATE SET alt_ar=COALESCE($3, media_assets.alt_ar), alt_en=COALESCE($4, media_assets.alt_en), width=COALESCE($5, media_assets.width), height=COALESCE($6, media_assets.height), page_id=COALESCE($7, media_assets.page_id) RETURNING *`,
+      [x.url, x.kind, x.alt_ar || null, x.alt_en || null, w, h, pageId, source, actor.label, actor.tenant_id || null]);
     await audit(db, actor, 'media.register', { entityType: 'media_asset', entityId: rows[0].id, after: { url: x.url } });
     return rows[0];
   });

@@ -22,6 +22,14 @@ app.use(['/api/hub', '/api/aff', '/api/saas', '/api/app'], (_req, res, next) => 
 // when a module mount or the rate limiter below would refuse or delay the request.
 app.get('/api/health', require('./modules/health/service').publicHandler);
 
+// Versioned API alias: /api/v1/* is the same contract as /api/* today,
+// rewritten before routing so third-party developers can pin a version
+// while existing routes keep working unchanged. See docs/API.md.
+app.use((req, _res, next) => {
+  if (req.url.startsWith('/api/v1/')) req.url = '/api/' + req.url.slice('/api/v1/'.length);
+  next();
+});
+
 // ---- NX Orbit Hub (D-01): public landing pages and the MCP server are mounted
 // before the JSON middleware; they set their own caching and auth. ----
 // Lead forms and WhatsApp references (M4) — before /landing so POST /landing/_form/:key resolves here.
@@ -53,7 +61,9 @@ app.use(require('./modules/finance/pay-page').router); // /pay/return after the 
 app.use(require('./modules/finance/webhooks').router);
 app.use(require('./modules/requests/public'));          // Resend Inbound replies to request emails (raw body, Svix signature)
 // Landing documents can be larger than the legacy 32kb JSON limit.
+// The subscriber panel also uploads small media as base64 (<= 4 MB).
 app.use('/api/hub', express.json({ limit: '1mb' }));
+app.use('/api/app', express.json({ limit: '6mb' }));
 
 app.use(mw.cors);
 app.use(express.json({ limit: '32kb' }));

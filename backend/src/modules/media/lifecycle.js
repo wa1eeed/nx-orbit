@@ -309,7 +309,7 @@ async function keepOrphans(actor, x = {}) {
       const r = (await db.query(
         `INSERT INTO media_assets(url, kind, source, created_by, lifecycle_status, orphaned_at, orphan_reason, retained_at, retained_by)
          VALUES ($1,$2,'orphan-report',$3,'orphaned',now(),'unregistered object retained by owner',now(),$3)
-         ON CONFLICT (url) DO UPDATE SET retained_at=now(), retained_by=$3, expiry_notified_at=NULL RETURNING id`,
+         ON CONFLICT (tenant_id, url) DO UPDATE SET retained_at=now(), retained_by=$3, expiry_notified_at=NULL RETURNING id`,
         [url, kind, actor.label])).rows[0];
       kept.push(url);
       await audit(db, actor, 'media.keep_orphan', { entityType: 'media_asset', entityId: r.id, after: { url } });

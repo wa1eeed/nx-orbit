@@ -8455,14 +8455,22 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
   // {modules:{key:true|false|null}}, GET/PUT /saas/plans, GET /saas/audit.
   // (api() prefixes /api/hub; the admin session cookie authorises.)
   const SAAS_MODULES = [
-    ['services', 'الخدمات والمنتجات', 'shopping-cart'],
-    ['orders', 'الطلبات', 'inbox'],
-    ['bookings', 'الحجوزات', 'calendar'],
-    ['plans', 'الاشتراكات', 'repeat'],
-    ['content', 'المحتوى والمدونة', 'book'],
+    ['services', 'الخدمات', 'shopping-cart'], ['digital', 'المنتجات الرقمية', 'download'],
+    ['physical', 'المنتجات الملموسة', 'package'], ['subscriptions', 'الاشتراكات', 'repeat'],
+    ['bookings', 'الحجوزات', 'calendar'], ['blog', 'المدونة', 'book'],
+    ['content-calendar', 'تقويم المحتوى', 'calendar-event'], ['social', 'السوشال ميديا', 'device-mobile'],
+    ['media', 'مكتبة الصور والمقاطع', 'photo'], ['customers', 'العملاء والمحتملون', 'users'],
+    ['analytics', 'التحليلات والإحصاءات', 'chart-bar'], ['tracking', 'روابط التتبع', 'link'],
+    ['campaigns', 'الحملات', 'speakerphone'], ['affiliate', 'شركاء التسويق', 'users-group'],
+    ['finance', 'المالية والفواتير', 'receipt'], ['verification', 'مركز التحقق والرصد', 'shield-check'],
+    ['mcp', 'ربط الذكاء الاصطناعي', 'sparkles'],
   ];
-  const SAAS_LIMITS = [['products', 'حد الخدمات والمنتجات'], ['orders_month', 'حد طلبات الشهر'],
-    ['bookings', 'حد الحجوزات'], ['users', 'حد المستخدمين']];
+  const SAAS_LIMITS = [['products', 'حد الخدمات والمنتجات'], ['selling_plans', 'حد باقات الاشتراك'],
+    ['booking_services', 'حد خدمات الحجز'], ['orders_per_month', 'حد طلبات الشهر'],
+    ['bookings_per_month', 'حد حجوزات الشهر'], ['users', 'حد أعضاء الفريق'],
+    ['content_items', 'حد عناصر المحتوى'], ['media_items', 'حد ملفات المكتبة'],
+    ['affiliate_partners', 'حد المسوقين'], ['api_tokens', 'حد مفاتيح المساعدين'],
+    ['verify_runs_month', 'حد فحوص التحقق الشهرية']];
   const saasItems = (d, ...keys) => Array.isArray(d) ? d
     : (['items', ...keys].map(k => d && d[k]).find(Array.isArray) || []);
   const saasPlanSlug = (t) => { const p = t && t.plan;
@@ -8473,7 +8481,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
   async function viewSaas() {
     dirtyCheck = null;
     const qs = new URLSearchParams((location.hash.split('?')[1]) || '');
-    const tab = ['tenants', 'plans', 'audit'].includes(qs.get('tab')) ? qs.get('tab') : 'tenants';
+    const tab = ['tenants', 'plans', 'billing', 'audit'].includes(qs.get('tab')) ? qs.get('tab') : 'tenants';
     const main = shell('المشتركون والباقات', [h('a', { class: 'btn', href: '/app', target: '_blank', rel: 'noopener' },
       icon('external-link'), 'لوحة المشترك')]);
     main.classList.add('saas');
@@ -8481,9 +8489,10 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     main.appendChild(h('p', { class: 'small muted' },
       'منشآت مشتركة في NX Orbit: باقتها وحالتها واستخدامها، وتفعيل الوحدات أو تعطيلها لكل منشأة على حدة. الإيقاف يمنع دخول المنشأة دون حذف بياناتها.'));
     main.appendChild(h('nav', { class: 'tabs', 'aria-label': 'أقسام المشتركين والباقات' },
-      [['tenants', 'المشتركون'], ['plans', 'الباقات'], ['audit', 'سجل التدقيق']].map(([k, l]) =>
+      [['tenants', 'المشتركون'], ['plans', 'الباقات'], ['billing', 'فوترة الاشتراكات'], ['audit', 'سجل التدقيق']].map(([k, l]) =>
         h('a', { href: `#/saas?tab=${k}`, class: tab === k ? 'on' : '', 'aria-current': tab === k ? 'page' : null }, l))));
     if (tab === 'audit') return saasAudit(main, out);
+    if (tab === 'billing') return saasBilling(main, out);
     const [tenantsD, plansD] = await Promise.all([
       api('GET', '/saas/tenants'), api('GET', '/saas/plans')]);
     const tenants = saasItems(tenantsD, 'tenants');
@@ -8643,6 +8652,79 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
           h('td', { 'data-label': 'المشتركون' }, p.tenants != null ? num(p.tenants) : p.subscribers != null ? num(p.subscribers) : '—'),
           h('td', null, h('button', { class: 'btn sm', type: 'button', onclick: () => fill(p) }, 'تعديل')));
       })))));
+  }
+  async function saasBilling(main, out) {
+    let d;
+    try { d = await api('GET', '/saas/billing'); }
+    catch (e) { out.appendChild(errBox(e)); return; }
+    const t = d.totals || {};
+    const STATUS = { trial: ['تجريبي', 'warn'], active: ['نشط', 'ok'], past_due: ['متأخر السداد', 'warn'],
+      suspended: ['موقوف', 'bad'], issued: ['مُصدرة', 'warn'], paid: ['مدفوعة', 'ok'], void: ['ملغاة', 'bad'] };
+    const stBadge = (s) => { const [l, tone] = STATUS[s] || [s || '—', ''];
+      return h('span', { class: 'badge ' + tone }, l); };
+    main.appendChild(h('p', { class: 'small muted' },
+      'فوترة اشتراكات المشتركين في المنصة: فواتيرهم وحالة كل اشتراك. مدفوعات عملاء كل منشأة لمتجرها منفصلة وتذهب لحساب Tap الخاص بها.'));
+    main.appendChild(d.payment_enabled
+      ? h('div', { class: 'alert ok' }, `دفع الاشتراكات مفعّل عبر Tap (${d.payment_mode === 'live' ? 'وضع فعلي' : 'وضع تجريبي — الدفعات التجريبية لا تؤكد فاتورة'}).`)
+      : h('div', { class: 'alert warn' },
+        'دفع الاشتراكات غير مفعّل: لم تُدخل مفاتيح Tap للمنصة بعد من الإعدادات ← المدفوعات. الفواتير تصدر محفوظة، والمشترك يدفعها من لوحته فور إدخال المفاتيح.'));
+    main.appendChild(h('div', { class: 'nx-grid' },
+      [['wallet', 'المقبوض من الاشتراكات', moneyEl(t.collected, 'SAR')],
+       ['receipt', 'فواتير مفتوحة', moneyEl(t.outstanding, 'SAR')],
+       ['clock', 'في التجريبي', num(t.trial_tenants)],
+       ['alert-triangle', 'متأخرون / موقوفون', `${num(t.past_due_tenants)} / ${num(t.suspended_tenants)}`]]
+        .map(([ic, label, v]) => h('div', { class: 'card' },
+          h('div', { class: 'small muted' }, icon(ic), ' ', label), h('div', { class: 'stat' }, v)))));
+    main.appendChild(h('div', { class: 'row', style: 'margin:16px 0' },
+      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        if (await act(() => api('POST', '/saas/billing/run-cycle', {}),
+          'شُغّلت دورة الفوترة: صدرت فواتير التجديد وطُبقت فترات السماح والإيقافات المستحقة', out)) route();
+      } }, icon('refresh'), 'تشغيل دورة الفوترة الآن')));
+    main.appendChild(h('h2', null, 'اشتراكات المنشآت'));
+    main.appendChild((d.tenants || []).length
+      ? h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+          h('thead', null, h('tr', null,
+            ['المنشأة', 'الباقة', 'الحالة', 'الفترة حتى', 'فواتير مفتوحة', 'المدفوع منها']
+              .map(x => h('th', null, x)))),
+          h('tbody', null, d.tenants.map(x => h('tr', null,
+            h('td', { 'data-label': 'المنشأة' }, h('b', null, x.name || x.slug),
+              h('div', { class: 'small muted mono', dir: 'ltr' }, `orbit.nx.sa/${x.slug}`)),
+            h('td', { 'data-label': 'الباقة' }, x.plan_name_ar || '—'),
+            h('td', { 'data-label': 'الحالة' }, stBadge(x.status)),
+            h('td', { 'data-label': 'الفترة حتى' },
+              x.status === 'trial' ? fmtDate(x.trial_ends_at) : fmtDate(x.current_period_end)),
+            h('td', { 'data-label': 'فواتير مفتوحة' }, num(x.open_invoices)),
+            h('td', { 'data-label': 'المدفوع منها' }, moneyEl(x.paid_total, 'SAR')))))))
+      : h('div', { class: 'card' }, emptyState('users-group', 'لا مشتركين بعد',
+          'أول منشأة تسجل اشتراكها تظهر هنا.')));
+    main.appendChild(h('h2', null, 'فواتير الاشتراكات'));
+    main.appendChild((d.invoices || []).length
+      ? h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+          h('thead', null, h('tr', null,
+            ['المرجع', 'المنشأة', 'الباقة', 'الإجمالي', 'الحالة', 'الاستحقاق', 'إجراءات']
+              .map(x => h('th', null, x)))),
+          h('tbody', null, d.invoices.map(inv => h('tr', null,
+            h('td', { 'data-label': 'المرجع' }, h('span', { class: 'mono' }, inv.ref)),
+            h('td', { 'data-label': 'المنشأة' }, inv.tenant_name || inv.tenant_slug || '—'),
+            h('td', { 'data-label': 'الباقة' }, inv.plan_name_ar || '—'),
+            h('td', { 'data-label': 'الإجمالي' }, moneyEl(inv.total, inv.currency)),
+            h('td', { 'data-label': 'الحالة' }, stBadge(inv.status)),
+            h('td', { 'data-label': 'الاستحقاق' }, fmtDate(inv.due_at)),
+            h('td', { 'data-label': 'إجراءات' }, inv.status === 'issued'
+              ? h('div', { class: 'row' },
+                  h('button', { class: 'btn sm primary', type: 'button', onclick: async () => {
+                    if (!confirm(`تعليم فاتورة ${inv.ref} مدفوعة يدويًا؟ سيُفعَّل اشتراك المنشأة فورًا.`)) return;
+                    if (await act(() => api('POST', `/saas/billing/invoices/${inv.id}/mark-paid`, {}),
+                      'عُلّمت الفاتورة مدفوعة وفُعّل الاشتراك', out)) route();
+                  } }, 'تعليم مدفوعة'),
+                  h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
+                    if (!confirm(`إلغاء فاتورة ${inv.ref}؟`)) return;
+                    if (await act(() => api('POST', `/saas/billing/invoices/${inv.id}/void`, {}),
+                      'أُلغيت الفاتورة', out)) route();
+                  } }, 'إلغاء'))
+              : null))))))
+      : h('div', { class: 'card' }, emptyState('receipt', 'لا فواتير اشتراك بعد',
+          'تصدر أول فاتورة عند اختيار مشترك باقة أو انتهاء فترته التجريبية.')));
   }
   async function saasAudit(main, out) {
     let d;
