@@ -9,8 +9,9 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='9' fill='%23e9c46a'/%3E%3Cellipse cx='32' cy='32' rx='28' ry='12' fill='none' stroke='%237dd3c8' stroke-width='3' transform='rotate(-24 32 32)'/%3E%3Ccircle cx='55' cy='20' r='4' fill='%23f4f6fb'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/admin/_a/vendor/fonts.css?v=1">
   <link rel="stylesheet" href="/orbit-assets/styles.css">
-  <link rel="stylesheet" href="/orbit-assets/landing.css?v=3">
-  <link rel="stylesheet" href="/orbit-assets/identity.css?v=1">
+  <link rel="stylesheet" href="/orbit-assets/landing.css?v=4">
+  <link rel="stylesheet" href="/orbit-assets/identity.css?v=2">
+  <link rel="stylesheet" href="/orbit-assets/creativity.css?v=1">
 </head>
 <body>
   <a class="skip-link" href="#main" data-i18n-skip>تخطَّ إلى المحتوى</a>
@@ -49,9 +50,11 @@
       <nav class="primary-nav" id="primary-nav" data-primary-nav aria-label="التنقل الرئيسي"></nav>
 
       <div class="header-actions">
-        <a class="account-link" href="/login" data-nav data-account-link>تسجيل الدخول</a>
         <a class="lang-switch" href="/en/" data-lang-switch hreflang="en" lang="en">English</a>
-        <a class="btn btn--ghost btn--small" href="/admin" data-admin-link>دخول اللوحة</a>
+        <span class="auth-actions" data-auth-actions>
+          <a class="btn btn--login" href="/app#/login">تسجيل الدخول</a>
+          <a class="btn btn--register" href="/app#/register">حساب جديد</a>
+        </span>
       </div>
     </div>
   </header>
@@ -76,6 +79,7 @@
 
   <div class="toast-region" aria-live="polite" aria-atomic="true" data-toast-region></div>
 
-  <script src="/orbit-assets/app.js" defer></script>
+  <script src="/orbit-assets/app.js?v=4" defer></script>
+  <script src="/orbit-assets/creativity.js?v=1" defer></script>
 </body>
 </html>

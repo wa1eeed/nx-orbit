@@ -1,5 +1,31 @@
 # Changelog
 
+## [Unreleased] — 2026-12-28 (creativity raise: motion, icons, navbar auth, rich footer)
+
+- Tasteful premium motion restored (not cinematic): scroll-reveal
+  stagger, hero mockup floating payment/booking chips + glow + tilt-lite,
+  animated KPI counters and chart bars, card/icon hover physics, navbar
+  glass-shrink on scroll, FAQ accordion animation, skeleton shimmer.
+  `frontend/creativity.css` + `frontend/creativity.js`; reduced-motion
+  safe, content visible without JS, transform/opacity only.
+- Colour harmony: one token palette (violet family + green accent) across
+  tiles, badges, charts, mockups, audience gradients and footer; clashing
+  coral/amber/orange removed.
+- Creative icons: original rounded two-tone SVG set in Iconly bulk style
+  (react-iconly is MIT but Iconly art itself is UI8-licensed, so paths are
+  drawn in-house) replacing all emoji on landing/sector pages and footer.
+- Navbar auth pattern (global platforms): duplicate login removed from the
+  main menu; signed-in visitors see a single «الدخول للوحة» button,
+  guests see «تسجيل الدخول» + «حساب جديد» (mobile: full-width auth row).
+  New `GET /api/session-status` returns booleans only (subscriber/admin/
+  tenant client), no personal data, `Cache-Control: no-store`.
+- Rich footer rivalling nx.sa: CTA band, brand + contact + social icons,
+  columns (المنصة / الحلول والقطاعات / الشركة والدعم), trust chips,
+  payment marks, legal links (privacy/terms/refunds/SLA), copyright and
+  back-to-top; blog shell footer aligned. Journey audit fixes: strong
+  focus-visible rings, Escape closes mobile menu with focus return,
+  44px targets, no horizontal overflow at 390px.
+
 ## [Unreleased] — 2026-12-28 (Zid-style identity, sector pages, motion removed)
 
 - Full identity/style change at Waleed's direction: clean light

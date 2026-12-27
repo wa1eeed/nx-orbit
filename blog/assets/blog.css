@@ -291,3 +291,19 @@ html[dir="rtl"] .bx-toc b,html[dir="rtl"] .bx-share b,html[dir="rtl"] .bx-summar
 html[dir="rtl"] .bx-read svg,html[dir="rtl"] .bx-cta-sec .btn svg,html[dir="rtl"] .bx-hero .btn svg,html[dir="rtl"] .bx-about a svg{transform:scaleX(-1)}
 
 .bx-hero h1,.bx-post-hero h1,.bx-sec-h h2,.bx-article h2,.bx-article h3{font-family:var(--font-display)}
+
+/* rich footer (matches storefront identity) */
+.bx-footer{background:linear-gradient(180deg,#2b1458,#1c0b3d);color:#efe9ff;padding:56px 0 28px;margin-top:72px}
+.bx-foot-grid{display:grid;grid-template-columns:1.6fr 1fr 1.1fr 1.1fr;gap:40px}
+.bx-foot-brand strong{font-size:24px;color:#fff}
+.bx-foot-brand p{color:#c9baf2;line-height:1.9}
+.bx-footer h3{color:#fff;font-size:17px;margin-bottom:16px}
+.bx-footer ul{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.bx-footer nav a{color:#d9ccff;text-decoration:none;font-weight:700;min-height:44px;display:inline-flex;align-items:center;transition:color .2s,transform .2s}
+.bx-footer nav a:hover{color:#fff;transform:translateX(-3px)}
+html[dir="ltr"] .bx-footer nav a:hover{transform:translateX(3px)}
+.bx-foot-bottom{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;border-top:1px solid rgba(255,255,255,.14);margin-top:36px;padding-top:22px;color:#b7a6e3}
+.bx-pay{display:flex;gap:8px;flex-wrap:wrap}
+.bx-pay span{background:#fff;color:#341a6e;border-radius:9px;padding:6px 14px;font-weight:900;font-size:13px}
+@media(max-width:900px){.bx-foot-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.bx-foot-grid{grid-template-columns:1fr}}

@@ -1,8 +1,8 @@
-> **Superseded 2026-12-28:** Waleed directed removal of the cinematic
-> motion layer in favour of a clean Zid-style design. GSAP/Lenis/
-> `motion.js` are no longer loaded on any surface; only subtle hover
-> transitions remain. See `docs/design/IDENTITY.md`. The text below is
-> kept as history.
+> **Current (2026-12-28, creativity raise):** tasteful premium motion via
+> `frontend/creativity.css` + `frontend/creativity.js` — scroll-reveal
+> stagger, hero floating chips/tilt-lite, counters, navbar glass-shrink,
+> hover physics. Cinematic GSAP/Lenis layer stays removed per Waleed.
+> Reduced-motion safe; content visible without JS. History below.
 
 # Motion & interactive UX system
 

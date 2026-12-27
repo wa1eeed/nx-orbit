@@ -95,6 +95,19 @@ router.post('/api/orbit/auth/logout', wrap(async (req, res) => {
   res.clearCookie(CLIENT_COOKIE, { path: '/' });
   res.json({ ok: true });
 }));
+// Lightweight session status for the navbar auth pattern (booleans only,
+// no personal data): subscriber (/app), super-admin (/admin), storefront
+// client of the current tenant.
+router.get('/api/session-status', wrap(async (req, res) => {
+  const tenant = await tenantOf(req).catch(() => null);
+  const [subscriber, admin, client] = await Promise.all([
+    SAAS.tenantBySession(req.cookies && req.cookies.orbit_tenant).catch(() => null),
+    require('../../core/users').sessionUser(req.cookies && req.cookies.nx_hub).catch(() => null),
+    tenant ? clientFor(req, tenant).catch(() => null) : null,
+  ]);
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, subscriber: !!subscriber, admin: !!admin, client: !!client });
+}));
 router.get('/api/orbit/auth/me', wrap(async (req, res) => {
   const tenant = await tenantOf(req).catch(() => null);
   const client = tenant ? await clientFor(req, tenant) : null;

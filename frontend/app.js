@@ -8,6 +8,7 @@ var VAT_RATE = 0.15; /* Saudi VAT, used only for the live estimate; server total
 var config = { blog_url: null, site_name: 'NX Orbit', payment_enabled: null, payment_mode: null,
   theme: null, shipping_flat: 0, contact_email: null, mail_configured: false };
 var client = null; /* signed-in storefront client, or null (guest) */
+var sessionState = null; /* {subscriber,admin,client} from /api/session-status */
 var authChecked = false;
 try {
   var savedTheme = window.localStorage.getItem('orbit_theme');
@@ -532,11 +533,24 @@ function renderChrome(route) {
   var tagline = $('[data-brand-tagline]'); if (tagline) tagline.textContent = t.tagline;
   var siteName = $('[data-site-name]'); if (siteName) siteName.textContent = config.site_name || 'NX Orbit';
   var brand = $('[data-brand-link]'); if (brand) brand.setAttribute('href', homePath(route.lang));
-  var admin = $('[data-admin-link]'); if (admin) admin.textContent = t.admin;
-  var accountLink = $('[data-account-link]');
-  if (accountLink) {
-    accountLink.textContent = client ? t.navAccount : t.navLogin;
-    accountLink.setAttribute('href', prefix(route.lang) + (client ? '/account' : '/login'));
+  /* Global-platforms auth pattern: signed in -> single dashboard button;
+     guest -> login + new account. No login item inside the main menu. */
+  var authBox = $('[data-auth-actions]');
+  if (authBox) {
+    var ar = route.lang === 'ar';
+    var dash = null, loginHref, registerHref;
+    if (TENANT_SLUG) {
+      if (client || (sessionState && sessionState.client)) dash = { href: prefix(route.lang) + '/account', label: ar ? 'الدخول للوحة' : 'Open dashboard' };
+      loginHref = prefix(route.lang) + '/login'; registerHref = prefix(route.lang) + '/register';
+    } else {
+      if (sessionState && sessionState.admin) dash = { href: '/admin', label: ar ? 'الدخول للوحة' : 'Open dashboard' };
+      else if (sessionState && sessionState.subscriber) dash = { href: '/app', label: ar ? 'الدخول للوحة' : 'Open dashboard' };
+      loginHref = '/app#/login'; registerHref = '/app#/register';
+    }
+    authBox.innerHTML = dash
+      ? '<a class="btn btn--dashboard" href="' + dash.href + '">' + ico('spark') + esc(dash.label) + '</a>'
+      : '<a class="btn btn--login" href="' + loginHref + '">' + esc(t.navLogin) + '</a>' +
+        '<a class="btn btn--register" href="' + registerHref + '">' + esc(ar ? 'حساب جديد' : 'Create account') + '</a>';
   }
   var langSwitch = $('[data-lang-switch]');
   if (langSwitch) {
@@ -572,9 +586,6 @@ function renderChrome(route) {
         current: route.page === 'blog' || route.page === 'blog-article', nav: true });
     } else if (blog && moduleOn('blog')) items.push({ href: blog, label: t.navBlog, current: false, external: true });
     items.push({ href: prefix(route.lang) + '/inquiry', label: t.navInquiry, current: route.page === 'inquiry', nav: true });
-    items.push({ href: prefix(route.lang) + (client ? '/account' : '/login'),
-      label: client ? t.navAccount : t.navLogin,
-      current: ['account', 'login', 'register'].indexOf(route.page) !== -1, nav: true });
     nav.innerHTML = items.map(function (i) {
       return '<a href="' + esc(i.href) + '"' + (i.nav ? ' data-nav' : '') +
         (i.external ? ' target="_blank" rel="noopener"' : '') +
@@ -592,14 +603,25 @@ function renderChrome(route) {
     var contact = config.contact_email
       ? '<ul class="footer-contact"><li><a href="mailto:' + esc(config.contact_email) + '" dir="ltr">' +
         esc(config.contact_email) + '</a></li></ul>' : '';
+    var arF = route.lang === 'ar';
+    var L = arF ? 'ar' : 'en';
+    var col = function (title, links) {
+      return '<div class="footer-col"><h3>' + esc(title) + '</h3><ul>' + links.filter(Boolean).join('') + '</ul></div>';
+    };
+    var li = function (href, label, nav) {
+      return '<li><a href="' + href + '"' + (nav ? ' data-nav' : '') + '>' + esc(label) + '</a></li>';
+    };
+    var social = [['x','X'],['instagram','Instagram'],['linkedin','LinkedIn'],['youtube','YouTube']].map(function (x) {
+      return '<a class="footer-social" href="https://nx.sa" target="_blank" rel="noopener" aria-label="' + x[1] + '">' + ico(x[0]) + '</a>';
+    }).join('');
     footer.innerHTML =
       '<div class="container">' +
-        '<div class="footer-cta"><div><span class="eyebrow">' + esc(t.navInquiry) + '</span>' +
-          '<h2>' + esc(t.footerCtaTitle) + '</h2><p>' + esc(t.footerCtaBody) + '</p></div>' +
+        '<div class="footer-cta"><div><span class="eyebrow">' + ico('spark') + esc(arF ? 'لنبدأ نشاطك' : 'Let us start') + '</span>' +
+          '<h2>' + esc(arF ? 'جاهز تشغّل نشاطك من مكان واحد؟' : 'Ready to run your business from one place?') + '</h2>' +
+          '<p>' + esc(arF ? 'سجّل، اختر اسمك، وصمّم واجهتك بنفسك — واستقبل أول طلب اليوم.' : 'Register, pick your name, design your page yourself — and take your first order today.') + '</p></div>' +
           '<div class="footer-cta-actions">' +
-            '<a class="btn btn--gold" href="' + pfx + '/inquiry" data-nav>' + esc(t.emptyCta) + '</a>' +
-            (config.contact_email ? '<a class="btn btn--ghost" href="mailto:' + esc(config.contact_email) +
-              '" dir="ltr">' + esc(config.contact_email) + '</a>' : '') +
+            '<a class="btn btn--teal" href="/app#/register">' + esc(arF ? 'ابدأ مجانًا' : 'Start free') + '</a>' +
+            '<a class="btn btn--ghost footer-ghost" href="' + pfx + '/inquiry" data-nav>' + esc(t.navInquiry) + '</a>' +
           '</div></div>' +
         '<div class="footer-inner">' +
           '<div class="footer-brand">' +
@@ -607,34 +629,51 @@ function renderChrome(route) {
               orbitMarkSvg('brand-mark') +
               '<span class="brand-text"><strong>' + esc(config.site_name || 'NX Orbit') + '</strong>' +
               '<small>' + esc(t.tagline) + '</small></span></a>' +
-            '<p>' + esc(t.footerAbout) + '</p>' + contact +
-            '<ul class="footer-trust"><li>' + esc(t.trust1) + '</li><li>' + esc(t.trust2) +
-              '</li><li>' + esc(t.trust3) + '</li></ul>' +
+            '<p>' + esc(arF ? 'منصة واحدة لنشاطك كاملًا: صفحتك وطلباتك وحجوزاتك ومدونتك وسوشالك، بلوحة وحدة ومساعد ذكاء يشتغل معك.' : 'One platform for your whole business: your page, orders, bookings, blog and social, in one panel with an AI assistant beside you.') + '</p>' +
+            '<ul class="footer-contact">' +
+              (config.contact_email ? '<li>' + ico('mail') + '<a href="mailto:' + esc(config.contact_email) + '" dir="ltr">' + esc(config.contact_email) + '</a></li>' : '') +
+              '<li>' + ico('pin') + '<span>' + esc(arF ? 'الرياض، المملكة العربية السعودية' : 'Riyadh, Saudi Arabia') + '</span></li>' +
+            '</ul>' +
+            '<div class="footer-socials">' + social + '</div>' +
+            '<ul class="footer-trust"><li>' + ico('shield') + esc(arF ? 'دفع آمن' : 'Secure payment') + '</li><li>' + ico('check') + esc(t.trust1) + '</li><li>' + ico('receipt') + esc(t.trust2) + '</li></ul>' +
           '</div>' +
-          '<div class="footer-col"><h3>' + esc(t.footerStore) + '</h3><ul>' +
-            (moduleOn('services') ? '<li><a href="' + homePath(route.lang) + '#services" data-nav>' + esc(t.navServices) + '</a></li>' : '') +
-            (moduleOn('products') ? '<li><a href="' + pfx + '/products" data-nav>' + esc(t.navProducts) + '</a></li>' : '') +
-            (moduleOn('subscriptions') ? '<li><a href="' + pfx + '/subscriptions" data-nav>' + esc(t.navSubscriptions) + '</a></li>' : '') +
-            (moduleOn('bookings') ? '<li><a href="' + pfx + '/booking" data-nav>' + esc(t.navBooking) + '</a></li>' : '') +
-          '</ul></div>' +
-          '<div class="footer-col"><h3>' + esc(t.footerAccount) + '</h3><ul>' +
-            (client
-              ? '<li><a href="' + pfx + '/account" data-nav>' + esc(t.navAccount) + '</a></li>'
-              : '<li><a href="' + pfx + '/login" data-nav>' + esc(t.navLogin) + '</a></li>' +
-                '<li><a href="' + pfx + '/register" data-nav>' + esc(t.navRegister) + '</a></li>') +
-            '<li><a href="' + pfx + '/inquiry" data-nav>' + esc(t.navInquiry) + '</a></li>' +
-            '<li><a href="/admin">' + esc(t.admin) + '</a></li>' +
-          '</ul></div>' +
-          '<div class="footer-col"><h3>' + esc(t.footerMore) + '</h3><ul>' +
-            '<li><a href="' + homePath(route.lang) + '" data-nav>' + esc(t.navHome) + '</a></li>' +
-            (blogUrl && moduleOn('blog') ? '<li><a href="' + esc(blogUrl) + '" target="_blank" rel="noopener">' + esc(t.navBlog) + '</a></li>' : '') +
-            '<li><a href="' + esc(otherLangPath(route)) + '" data-nav lang="' + t.otherLang + '">' + esc(t.langName) + '</a></li>' +
-          '</ul></div>' +
+          col(arF ? 'المنصة' : 'Platform', [
+            li(homePath(route.lang), t.navHome, true),
+            moduleOn('services') ? li(homePath(route.lang) + '#services', t.navServices, true) : '',
+            moduleOn('products') ? li(pfx + '/products', t.navProducts, true) : '',
+            moduleOn('subscriptions') ? li(pfx + '/subscriptions', t.navSubscriptions, true) : '',
+            moduleOn('bookings') ? li(pfx + '/booking', t.navBooking, true) : '',
+            li(homePath(route.lang) + '#saas-plans', arF ? 'الباقات' : 'Plans', true)
+          ]) +
+          col(arF ? 'الحلول والقطاعات' : 'Solutions', TENANT_SLUG ? [
+            li(pfx + '/inquiry', t.navInquiry, true),
+            blogUrl && moduleOn('blog') ? '<li><a href="' + esc(blogUrl) + '" target="_blank" rel="noopener">' + esc(t.navBlog) + '</a></li>' : ''
+          ] : [
+            li((arF ? '' : '/en') + '/solutions/services', arF ? 'الخدمات' : 'Services', true),
+            li((arF ? '' : '/en') + '/solutions/stores', arF ? 'المتاجر' : 'Stores', true),
+            li((arF ? '' : '/en') + '/solutions/clinics', arF ? 'العيادات والحجوزات' : 'Clinics & bookings', true),
+            li((arF ? '' : '/en') + '/solutions/subscriptions', arF ? 'الاشتراكات' : 'Subscriptions', true)
+          ]) +
+          col(arF ? 'الشركة والدعم' : 'Company & support', [
+            blogUrl && moduleOn('blog') ? '<li><a href="' + esc(blogUrl) + '" target="_blank" rel="noopener">' + esc(t.navBlog) + '</a></li>' : '',
+            li(pfx + '/inquiry', arF ? 'تواصل معنا' : 'Contact us', true),
+            li('/app#/login', arF ? 'دخول المشتركين' : 'Subscriber login'),
+            li('/app#/register', arF ? 'إنشاء حساب منشأة' : 'Create business account'),
+            '<li><a href="' + esc(otherLangPath(route)) + '" data-nav lang="' + t.otherLang + '">' + esc(t.langName) + '</a></li>'
+          ]) +
+        '</div>' +
+        '<div class="footer-pay"><span>' + esc(arF ? 'وسائل دفع آمنة' : 'Secure payments') + '</span>' +
+          ['Tap','مدى','Visa','Mastercard','Apple Pay','STC Pay'].map(function (x) { return '<span class="pay-mark">' + esc(x) + '</span>'; }).join('') +
         '</div>' +
         '<div class="footer-bottom"><span>' + esc(t.footerRights(year, config.site_name || 'NX Orbit')) + '</span>' +
-          '<span>' + esc(t.footerNote) + '</span>' +
+          '<nav class="footer-legal" aria-label="' + esc(arF ? 'روابط قانونية' : 'Legal') + '">' +
+            '<a href="/' + L + '/legal/privacy/">' + esc(arF ? 'سياسة الخصوصية' : 'Privacy') + '</a>' +
+            '<a href="/' + L + '/legal/terms/">' + esc(arF ? 'شروط الاستخدام' : 'Terms') + '</a>' +
+            '<a href="/' + L + '/legal/refunds/">' + esc(arF ? 'سياسة الاسترداد' : 'Refunds') + '</a>' +
+            '<a href="/' + L + '/legal/sla/">' + esc(arF ? 'اتفاقية مستوى الخدمة' : 'SLA') + '</a>' +
+          '</nav>' +
           '<a class="footer-top-btn" href="#main" data-back-top aria-label="' + esc(t.backToTop) + '">' +
-            '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></a>' +
+            '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></a>' +
         '</div>' +
       '</div>';
     var topBtn = $('[data-back-top]', footer);
@@ -808,6 +847,42 @@ function formAlert(form, kind, msg) {
 }
 
 /* ---------------- home ---------------- */
+
+/* Creative icon set: original rounded two-tone SVG in Iconly bulk style
+   (react-iconly is MIT but underlying Iconly art is UI8-licensed, so paths
+   here are drawn by us; primary + soft secondary tone from palette). */
+var ICONS={
+ globe:'<circle class="s" cx="12" cy="12" r="9"/><path class="p" d="M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18Zm-9 9h18M12 3c2.6 2.5 3.9 5.6 3.9 9S14.6 18.5 12 21c-2.6-2.5-3.9-5.6-3.9-9S9.4 5.5 12 3Z" fill-rule="evenodd"/>',
+ receipt:'<path class="s" d="M6 3h12v18l-2-1.6L14 21l-2-1.6L10 21l-2-1.6L6 21Z"/><path class="p" d="M9 8h6v2.2H9Zm0 4h6v2.2H9Z"/>',
+ pen:'<path class="s" d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19Z"/><path class="p" d="m14.5 6.5 3 3L9 18H6v-3Z"/>',
+ bot:'<rect class="s" x="4" y="8" width="16" height="11" rx="4"/><path class="p" d="M12 8V4.8M9.5 13.5h.01M14.5 13.5h.01" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/><circle class="p" cx="12" cy="4" r="1.6"/><path class="p" d="M9.5 16.6h5v1.8h-5Z"/>',
+ calendar:'<rect class="s" x="3.5" y="5" width="17" height="16" rx="4"/><path class="p" d="M3.5 10h17v2.4h-17ZM8 3v4M16 3v4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle class="p" cx="8.4" cy="15" r="1.5"/><circle class="p" cx="12" cy="15" r="1.5"/><circle class="p" cx="15.6" cy="15" r="1.5"/>',
+ refresh:'<path class="s" d="M12 4a8 8 0 1 1-7.4 5H2.8A10 10 0 1 0 12 2Z"/><path class="p" d="M12 2v6l5-3Z"/>',
+ chart:'<rect class="s" x="3.5" y="3.5" width="17" height="17" rx="4"/><path class="p" d="M7.5 16.5v-4h2.6v4Zm4.7 0V9h2.6v7.5Zm4.7 0v-6h2.6v6Z"/>',
+ users:'<circle class="s" cx="9" cy="8.5" r="3.6"/><path class="s" d="M2.8 20c.7-3.4 3.1-5 6.2-5s5.5 1.6 6.2 5Z"/><circle class="p" cx="17" cy="9.5" r="2.8"/><path class="p" d="M16.4 15.2c2.6.2 4.3 1.7 4.9 4.3h-4.2c-.3-1.7-.9-3.1-1.8-4.2.4 0 .7-.1 1.1-.1Z"/>',
+ share:'<circle class="s" cx="6" cy="12" r="3.2"/><circle class="p" cx="17.5" cy="5.5" r="3"/><circle class="p" cx="17.5" cy="18.5" r="3"/><path class="p" d="m8.7 10.6 6-3.6 1 1.7-6 3.6Zm0 2.8 6 3.6-1 1.7-6-3.6Z"/>',
+ briefcase:'<rect class="s" x="3" y="7.5" width="18" height="12" rx="3.5"/><path class="p" d="M9 7.5V6a3 3 0 0 1 3-3v0a3 3 0 0 1 3 3v1.5h-2.2V6.2a.8.8 0 0 0-.8-.8.8.8 0 0 0-.8.8v1.3Z"/><path class="p" d="M3 12.6h18v2H3Z"/>',
+ bag:'<path class="s" d="M5 8h14l-1.2 12a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8Z"/><path class="p" d="M8.5 10.5V6.8a3.5 3.5 0 0 1 7 0v3.7h-2.3V6.8a1.2 1.2 0 0 0-2.4 0v3.7Z"/>',
+ heart:'<path class="s" d="M12 20.5S3.8 15.4 3.8 9.6A4.6 4.6 0 0 1 12 6.7a4.6 4.6 0 0 1 8.2 2.9c0 5.8-8.2 10.9-8.2 10.9Z"/><path class="p" d="M6.5 12h3l1.4-2.6 2 4.4 1.4-1.8h3.2v2H15l-2.1 2.7-2-4.4-.9 1.7H6.5Z"/>',
+ edit:'<rect class="s" x="4" y="4" width="16" height="16" rx="4.5"/><path class="p" d="m15.8 8.2-6.6 6.6H6.4v-2.8l6.6-6.6a1.9 1.9 0 0 1 2.8 0v0a1.9 1.9 0 0 1 0 2.8Z"/>',
+ link:'<path class="s" d="M10.6 13.4a4.4 4.4 0 0 0 6.2 0l3-3a4.4 4.4 0 1 0-6.2-6.2l-1.5 1.5 1.6 1.6 1.5-1.5a2.2 2.2 0 1 1 3.1 3.1l-3 3a2.2 2.2 0 0 1-3.1 0Z"/><path class="p" d="M13.4 10.6a4.4 4.4 0 0 0-6.2 0l-3 3a4.4 4.4 0 1 0 6.2 6.2l1.5-1.5-1.6-1.6-1.5 1.5a2.2 2.2 0 1 1-3.1-3.1l3-3a2.2 2.2 0 0 1 3.1 0Z"/>',
+ palette:'<path class="s" d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.9 0-.8-.5-1.3-.5-2.1 0-1 .8-1.7 2-1.7H18a3.6 3.6 0 0 0 3.5-3.6C21.3 6.9 17.1 3 12 3Z"/><circle class="p" cx="7.6" cy="10.4" r="1.6"/><circle class="p" cx="11" cy="7.2" r="1.6"/><circle class="p" cx="15.2" cy="8.6" r="1.6"/>',
+ rocket:'<path class="s" d="M12 2.8c3.4 1.9 5.4 5.6 5.6 10.4l3 3.4-4.4-.4a12 12 0 0 1-8.4 0l-4.4.4 3-3.4C6.6 8.4 8.6 4.7 12 2.8Z"/><circle class="p" cx="12" cy="9.6" r="2.4"/><path class="p" d="M9.6 16.8c.4 1.8 1.2 3.2 2.4 4.4 1.2-1.2 2-2.6 2.4-4.4Z"/>',
+ wallet:'<rect class="s" x="3" y="6" width="18" height="13" rx="3.5"/><path class="p" d="M15.5 12.2h5.5v4.6h-5.5a2.3 2.3 0 0 1 0-4.6Z"/><circle class="p" cx="17.8" cy="14.5" r="1.1" fill="#fff"/>',
+ bell:'<path class="s" d="M12 3a6 6 0 0 1 6 6c0 4 1.2 5.6 2.4 7H3.6C4.8 14.6 6 13 6 9a6 6 0 0 1 6-6Z"/><path class="p" d="M9.6 18.4a2.6 2.6 0 0 0 4.8 0Z"/>',
+ spark:'<path class="s" d="M12 2.6 14 9l6.4 3-6.4 3-2 6.4L10 15 3.6 12 10 9Z"/><path class="p" d="M18.6 3.4l.9 2.5 2.5.9-2.5.9-.9 2.5-.9-2.5-2.5-.9 2.5-.9Z"/>',
+ check:'<circle class="s" cx="12" cy="12" r="9.2"/><path class="p" d="m8.2 12.4 2.6 2.6 5-5.4 1.7 1.6-6.7 7.2-4.3-4.3Z"/>',
+ phone:'<rect class="s" x="7" y="2.8" width="10" height="18.4" rx="3"/><path class="p" d="M10.6 18.6h2.8v1.9h-2.8Z"/>',
+ mail:'<rect class="s" x="3" y="5.5" width="18" height="13" rx="3"/><path class="p" d="m4.6 7.6 7.4 5.4 7.4-5.4 1.3 1.8L12 15.8 3.3 9.4Z"/>',
+ pin:'<path class="s" d="M12 21.4S5 15.8 5 9.9a7 7 0 0 1 14 0c0 5.9-7 11.5-7 11.5Z"/><circle class="p" cx="12" cy="10" r="2.7"/>',
+ shield:'<path class="s" d="M12 2.8 20 5.6v6.2c0 5-3.4 8.2-8 9.9-4.6-1.7-8-4.9-8-9.9V5.6Z"/><path class="p" d="m8.6 11.8 2.4 2.4 4.4-4.8 1.6 1.5-6 6.5-4-4Z"/>',
+ x:'<path class="p" d="M4.2 3.8h3.7l4 5.6 4.7-5.6h3.2l-6.3 7.5 6.8 9.4h-3.7l-4.5-6.2-5.2 6.2H3.7l6.8-8.1Z"/>',
+ instagram:'<rect class="s" x="3.5" y="3.5" width="17" height="17" rx="5"/><circle class="p" cx="12" cy="12" r="3.8"/><circle class="p" cx="17.2" cy="6.8" r="1.3"/>',
+ linkedin:'<rect class="s" x="3.5" y="3.5" width="17" height="17" rx="4"/><path class="p" d="M7.4 10.4h2.4v6.8H7.4Zm1.2-4a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Zm3.4 4h2.3v.9h.1c.3-.6 1.1-1.2 2.3-1.2 2.4 0 2.9 1.6 2.9 3.7v3.4h-2.4v-3c0-.7 0-1.7-1-1.7s-1.2.8-1.2 1.6v3.1h-2.4Z"/>',
+ youtube:'<rect class="s" x="2.8" y="6" width="18.4" height="12.4" rx="4"/><path class="p" d="m10.4 9.4 5 2.8-5 2.8Z"/>'
+};
+function ico(name,cls){return '<svg class="ico '+(cls||'')+'" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+(ICONS[name]||ICONS.spark)+'</svg>';}
+
 function mockRows(rows){return rows.map(function(r){return '<div class="mock-row"><span class="mock-ava">'+esc(r[0])+'</span><span><b>'+esc(r[1])+'</b><small>'+esc(r[2])+'</small></span><span class="mock-pill '+(r[4]||'')+'">'+esc(r[3])+'</span></div>';}).join('');}
 function mockDash(t,lang){
   var ar=lang==='ar';
@@ -824,7 +899,9 @@ function mockDash(t,lang){
               [['O','Order #1042 — Smart site','5 min ago','Paid'],['B','Consultation — today 4pm','Auto-confirmed','Confirmed','violet']])+
   '</div></div></div>';
 }
-function heroVisual(t,lang){return '<div class="hero-visual">'+mockDash(t,lang)+'</div>';}
+function heroVisual(t,lang){var ar=lang==='ar';return '<div class="hero-visual"><span class="hero-glow" aria-hidden="true"></span>'+mockDash(t,lang)+
+ '<div class="float-chip float-chip--pay" aria-hidden="true"><span class="fc-ico">'+ico('wallet')+'</span><span>'+(ar?'دفعة مستلمة':'Payment received')+'<small>'+(ar?'طلب #1042 · مدى':'Order #1042 · mada')+'</small></span></div>'+
+ '<div class="float-chip float-chip--book" aria-hidden="true"><span class="fc-ico">'+ico('calendar')+'</span><span>'+(ar?'حجز مؤكد':'Booking confirmed')+'<small>'+(ar?'اليوم ٤:٠٠ م':'Today 4:00 PM')+'</small></span></div></div>';}
 function serviceCard(item, route) {
   var t = STR[route.lang], lang = route.lang;
   var name = localField(item, 'name', lang);
@@ -957,14 +1034,14 @@ function loadInto(region, token, fetcher, renderItems, t, route, emptyBody) {
 function zidSections(lang,sectorKey){
   var ar=lang==='ar';
   var benefits=ar?[
-    ['🌐','صفحة باسمك','رابطك الخاص orbit.nx.sa/اسمك بهويتك وألوانك، ودومينك الخاص متى ما بغيت.'],
-    ['🧾','طلبات وحجوزات','استقبل الطلبات والحجوزات والاشتراكات في صندوق واحد منظم.'],
-    ['✍️','محتوى مؤتمت','مدونة ومنشورات سوشال مجدولة تنشر عنك باستمرار.'],
-    ['🤖','مساعد ذكاء','اربط مساعدك عبر MCP يكتب وينشر ويدير معك.']]:[
-    ['🌐','Your own page','Your link orbit.nx.sa/you in your identity and colours, custom domain anytime.'],
-    ['🧾','Orders & bookings','Orders, bookings and subscriptions in one organised inbox.'],
-    ['✍️','Automated content','Scheduled blog and social posts that publish for you.'],
-    ['🤖','AI assistant','Connect your assistant over MCP to write, publish and manage.']];
+    ['globe','صفحة باسمك','رابطك الخاص orbit.nx.sa/اسمك بهويتك وألوانك، ودومينك الخاص متى ما بغيت.'],
+    ['receipt','طلبات وحجوزات','استقبل الطلبات والحجوزات والاشتراكات في صندوق واحد منظم.'],
+    ['pen','محتوى مؤتمت','مدونة ومنشورات سوشال مجدولة تنشر عنك باستمرار.'],
+    ['bot','مساعد ذكاء','اربط مساعدك عبر MCP يكتب وينشر ويدير معك.']]:[
+    ['globe','Your own page','Your link orbit.nx.sa/you in your identity and colours, custom domain anytime.'],
+    ['receipt','Orders & bookings','Orders, bookings and subscriptions in one organised inbox.'],
+    ['pen','Automated content','Scheduled blog and social posts that publish for you.'],
+    ['bot','AI assistant','Connect your assistant over MCP to write, publish and manage.']];
   var feats=ar?[
     ['الطلبات والاستفسارات','كل طلب يصلك بمكانه، تعرف دفع أو لا، وتتابعه لين يخلص — بدون ما يضيع بين الرسائل.',['حالة دفع واضحة','تحويل الاستفسار لرابط دفع','متابعة تنفيذ خطوة بخطوة']],
     ['الحجوزات','عميلك يحجز بنفسه، والموعد يتأكد لحاله، وانت ما تشيل هم التعارض.',['توفر لحظي بلا تعارض','سعة وفترات ومواعيد عمل','حالات حضور وإلغاء']],
@@ -984,11 +1061,11 @@ function zidSections(lang,sectorKey){
     ['Analytics','Your real numbers: visits, orders, revenue and bookings.',['Visits and sales','Conversion funnel','14-day reports']],
     ['Affiliates','Tracked links and commissions paid only on collected payment.',['Tracked links','Commission on collection','Wallet and e-contract']],
     ['Custom domain','Connect your own domain with secure verification.',['Secure DNS check','Automatic certificate','Your brand address']]];
-  var icons=['🧾','📅','🔁','✍️','📱','👥','📊','🤝','🌐'];
-  var steps=ar?[['📝','سجّل حسابك','بريدك وكلمة مرورك في دقيقة.'],['🔗','اختر اسمك','رابط صفحتك orbit.nx.sa/اسمك.'],['🎨','صمّم واجهتك','ألوانك وشعارك وأقسامك بنفسك.'],['🚀','استقبل طلباتك','طلبات وحجوزات ومدفوعات من أول يوم.']]:
-    [['📝','Register','Email and password in a minute.'],['🔗','Pick your name','Your page orbit.nx.sa/you.'],['🎨','Design your page','Your colours, logo and sections.'],['🚀','Take orders','Orders, bookings and payments from day one.']];
-  var aud=ar?[['💼','الخدمات','موقعك وطلباتك وحجوزات استشاراتك في مكان واحد.','services'],['🛍️','المتاجر','منتجاتك وطلباتك وشحنك ومدفوعاتك منظمة.','stores'],['🏥','العيادات والحجوزات','مواعيد وحجوزات وتأكيدات بدون تعارض.','clinics'],['🔁','الاشتراكات','باقات تتجدد وعميل يدير اشتراكه بنفسه.','subscriptions']]:
-    [['💼','Services','Your site, orders and consultation bookings in one place.','services'],['🛍️','Stores','Products, orders, shipping and payments organised.','stores'],['🏥','Clinics & bookings','Appointments and confirmations with no clashes.','clinics'],['🔁','Subscriptions','Renewing plans clients manage themselves.','subscriptions']];
+  var icons=['receipt','calendar','refresh','pen','phone','users','chart','share','globe'];
+  var steps=ar?[['edit','سجّل حسابك','بريدك وكلمة مرورك في دقيقة.'],['link','اختر اسمك','رابط صفحتك orbit.nx.sa/اسمك.'],['palette','صمّم واجهتك','ألوانك وشعارك وأقسامك بنفسك.'],['rocket','استقبل طلباتك','طلبات وحجوزات ومدفوعات من أول يوم.']]:
+    [['edit','Register','Email and password in a minute.'],['link','Pick your name','Your page orbit.nx.sa/you.'],['palette','Design your page','Your colours, logo and sections.'],['rocket','Take orders','Orders, bookings and payments from day one.']];
+  var aud=ar?[['briefcase','الخدمات','موقعك وطلباتك وحجوزات استشاراتك في مكان واحد.','services'],['bag','المتاجر','منتجاتك وطلباتك وشحنك ومدفوعاتك منظمة.','stores'],['heart','العيادات والحجوزات','مواعيد وحجوزات وتأكيدات بدون تعارض.','clinics'],['refresh','الاشتراكات','باقات تتجدد وعميل يدير اشتراكه بنفسه.','subscriptions']]:
+    [['briefcase','Services','Your site, orders and consultation bookings in one place.','services'],['bag','Stores','Products, orders, shipping and payments organised.','stores'],['heart','Clinics & bookings','Appointments and confirmations with no clashes.','clinics'],['refresh','Subscriptions','Renewing plans clients manage themselves.','subscriptions']];
   function featMock(i){
     var rows=ar?[['١','عنصر تجريبي أول','اليوم','مكتمل'],['٢','عنصر تجريبي ثانٍ','أمس','قيد التنفيذ','amber'],['٣','عنصر تجريبي ثالث','قبل يومين','جديد','violet']]:
                  [['1','Sample item one','Today','Done'],['2','Sample item two','Yesterday','In progress','amber'],['3','Sample item three','2 days ago','New','violet']];
@@ -1001,7 +1078,7 @@ function zidSections(lang,sectorKey){
   }
   var h='';
   h+='<section class="section" aria-label="'+(ar?'المزايا':'Benefits')+'"><div class="section-head"><span class="eyebrow">'+(ar?'ليش Orbit؟':'Why Orbit?')+'</span><h2>'+(ar?'كل شغلك في مكان واحد':'Your whole business in one place')+'</h2><p class="lead">'+(ar?'بدون خمس منصات وخمس فواتير.':'No scattered tools, no five subscriptions.')+'</p></div>';
-  h+='<div class="z-benefits">'+benefits.map(function(b){return '<article class="z-benefit"><div class="z-ico" aria-hidden="true">'+b[0]+'</div><h3>'+esc(b[1])+'</h3><p>'+esc(b[2])+'</p></article>';}).join('')+'</div>';
+  h+='<div class="z-benefits">'+benefits.map(function(b){return '<article class="z-benefit"><div class="z-ico" aria-hidden="true">'+ico(b[0])+'</div><h3>'+esc(b[1])+'</h3><p>'+esc(b[2])+'</p></article>';}).join('')+'</div>';
   h+='<div class="z-wide"><div class="mock" aria-hidden="true"><div class="mock-bar"><i></i><i></i><i></i><span class="mock-url">orbit.nx.sa/yourname</span></div><div class="mock-body">'+
      '<div style="display:grid;gap:12px">'+mockRows(ar?[['ص','صفحتك منشورة','orbit.nx.sa/اسمك','حية'],['م','مقال مجدول غدًا','المدونة','مجدول','violet'],['ر','رابط دفع مرسل','طلب #1042','بانتظار الدفع','amber']]:
        [['P','Your page is live','orbit.nx.sa/you','Live'],['B','Post scheduled tomorrow','Blog','Scheduled','violet'],['L','Payment link sent','Order #1042','Awaiting payment','amber']])+'</div>'+
@@ -1010,11 +1087,11 @@ function zidSections(lang,sectorKey){
   h+='<div class="z-pay" aria-label="'+(ar?'وسائل الدفع':'Payment methods')+'"><p>'+(ar?'استقبل مدفوعاتك عبر':'Accept payments via')+'</p>'+
      ['Tap','مدى','Visa','Mastercard','Apple Pay','STC Pay'].map(function(x){return '<span>'+esc(x)+'</span>';}).join('')+'</div>';
   h+='<section class="section"><div class="section-head"><span class="eyebrow">'+(ar?'الوحدات':'Modules')+'</span><h2>'+(ar?'كل اللي تحتاجه، جاهز':'Every module built for your work')+'</h2></div><div class="z-features">'+
-     feats.map(function(f,i){return '<article class="z-feature"><div class="z-feature-text"><div class="z-num" aria-hidden="true">'+String(i+1).padStart(2,'0')+'</div><h3>'+icons[i]+' '+esc(f[0])+'</h3><p>'+esc(f[1])+'</p><ul>'+f[2].map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ul></div>'+featMock(i)+'</article>';}).join('')+'</div></section>';
+     feats.map(function(f,i){return '<article class="z-feature"><div class="z-feature-text"><div class="z-num" aria-hidden="true">'+String(i+1).padStart(2,'0')+'</div><h3><span class="z-feat-ico" aria-hidden="true">'+ico(icons[i])+'</span>'+esc(f[0])+'</h3><p>'+esc(f[1])+'</p><ul>'+f[2].map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ul></div>'+featMock(i)+'</article>';}).join('')+'</div></section>';
   h+='<section class="section"><div class="section-head"><span class="eyebrow">'+(ar?'البداية':'Getting started')+'</span><h2>'+(ar?'ابدأ في أربع خطوات':'Start in four steps')+'</h2></div><div class="z-steps">'+
-     steps.map(function(st){return '<article class="z-step"><div class="z-ico" aria-hidden="true">'+st[0]+'</div><h3>'+esc(st[1])+'</h3><p>'+esc(st[2])+'</p></article>';}).join('')+'</div></section>';
+     steps.map(function(st){return '<article class="z-step"><div class="z-ico" aria-hidden="true">'+ico(st[0])+'</div><h3>'+esc(st[1])+'</h3><p>'+esc(st[2])+'</p></article>';}).join('')+'</div></section>';
   h+='<section class="section"><div class="section-head"><span class="eyebrow">'+(ar?'لمن Orbit؟':'Who is Orbit for?')+'</span><h2>'+(ar?'مهما كان نشاطك':'Whatever your activity')+'</h2></div><div class="z-audience">'+
-     aud.map(function(a){return '<a class="z-aud" href="'+(ar?'':'/en')+'/solutions/'+a[3]+'" data-nav style="text-decoration:none;color:inherit"><div class="z-aud-visual" aria-hidden="true">'+a[0]+'</div><div class="z-aud-body"><h3>'+esc(a[1])+'</h3><p>'+esc(a[2])+'</p></div></a>';}).join('')+'</div></section>';
+     aud.map(function(a){return '<a class="z-aud" href="'+(ar?'':'/en')+'/solutions/'+a[3]+'" data-nav style="text-decoration:none;color:inherit"><div class="z-aud-visual" aria-hidden="true">'+ico(a[0])+'</div><div class="z-aud-body"><h3>'+esc(a[1])+'</h3><p>'+esc(a[2])+'</p></div></a>';}).join('')+'</div></section>';
   return h;
 }
 
@@ -1023,13 +1100,13 @@ function zidSections(lang,sectorKey){
    sector-specific hero/benefits/features/copy. Tenant pages by activity
    use the same presentation language on their own page. */
 var SECTORS={
- services:{icon:'💼',ar:{name:'الخدمات',title:'خدماتك تنباع وانت مرتاح',lead:'صفحة تعرض خدماتك بأسعار واضحة، وطلبات وحجوزات استشارات تصلك منظمة وتدفع لك مباشرة.'},
+ services:{icon:'briefcase',ar:{name:'الخدمات',title:'خدماتك تنباع وانت مرتاح',lead:'صفحة تعرض خدماتك بأسعار واضحة، وطلبات وحجوزات استشارات تصلك منظمة وتدفع لك مباشرة.'},
    en:{name:'Services',title:'Sell your services with ease',lead:'A page that shows your services with clear prices, organised orders and consultation bookings paid straight to you.'}},
- stores:{icon:'🛍️',ar:{name:'المتاجر',title:'متجرك يبيع طول اليوم',lead:'منتجاتك ومخزونك وطلباتك وشحنك ومدفوعاتك في لوحة وحدة، وعميلك يطلب ويدفع بلمسة زر.'},
+ stores:{icon:'bag',ar:{name:'المتاجر',title:'متجرك يبيع طول اليوم',lead:'منتجاتك ومخزونك وطلباتك وشحنك ومدفوعاتك في لوحة وحدة، وعميلك يطلب ويدفع بلمسة زر.'},
    en:{name:'Stores',title:'Your store sells all day',lead:'Products, stock, orders, shipping and payments in one panel; customers order and pay in one tap.'}},
- clinics:{icon:'🏥',ar:{name:'العيادات والحجوزات',title:'مواعيدك منظمة بدون تعارض',lead:'مرضاك وعملاؤك يحجزون بأنفسهم، والتأكيد يوصلهم لحاله، وجدولك واضح قدامك.'},
+ clinics:{icon:'heart',ar:{name:'العيادات والحجوزات',title:'مواعيدك منظمة بدون تعارض',lead:'مرضاك وعملاؤك يحجزون بأنفسهم، والتأكيد يوصلهم لحاله، وجدولك واضح قدامك.'},
    en:{name:'Clinics & bookings',title:'Appointments with no clashes',lead:'Patients and clients book themselves, confirmation is automatic, and your schedule stays clear.'}},
- subscriptions:{icon:'🔁',ar:{name:'الاشتراكات',title:'دخل يتجدد كل شهر',lead:'باقات اشتراك بسعر واضح وتجديد ومتابعة دفع، وعميلك يدير اشتراكه بنفسه.'},
+ subscriptions:{icon:'refresh',ar:{name:'الاشتراكات',title:'دخل يتجدد كل شهر',lead:'باقات اشتراك بسعر واضح وتجديد ومتابعة دفع، وعميلك يدير اشتراكه بنفسه.'},
    en:{name:'Subscriptions',title:'Income that renews monthly',lead:'Clear subscription plans with renewal and payment tracking; clients manage their own plan.'}}
 };
 function viewSector(route,main,token){
@@ -2146,6 +2223,10 @@ function applyBrand() {
   }
 }
 render();
+api('/api/session-status').then(function (data) {
+  sessionState = data || null;
+  renderChrome(parseRoute());
+}).catch(function () {});
 api('/api/orbit/auth/me').then(function (data) {
   client = (data && data.client) || null;
   authChecked = true;
