@@ -1,3 +1,4 @@
+:root{--font-display:"Thmanyah Serif Display","Tajawal","Segoe UI",Tahoma,sans-serif}
 /* NX Orbit Blog: extends the main site design system (orbit.css). Classes are prefixed bx-. */
 
 /* ================= blog home ================= */
@@ -288,3 +289,5 @@ html[dir="rtl"] .bx-article h2,html[dir="rtl"] .bx-article h3,html[dir="rtl"] .b
 html[dir="rtl"] .bx-post-hero h1{line-height:1.4}
 html[dir="rtl"] .bx-toc b,html[dir="rtl"] .bx-share b,html[dir="rtl"] .bx-summary b{letter-spacing:0;font-size:.84rem;font-weight:800}
 html[dir="rtl"] .bx-read svg,html[dir="rtl"] .bx-cta-sec .btn svg,html[dir="rtl"] .bx-hero .btn svg,html[dir="rtl"] .bx-about a svg{transform:scaleX(-1)}
+
+.bx-hero h1,.bx-post-hero h1,.bx-sec-h h2,.bx-article h2,.bx-article h3{font-family:var(--font-display)}

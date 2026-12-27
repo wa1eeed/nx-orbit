@@ -11,6 +11,7 @@
   --focus:#0F766E;--shadow:0 1px 2px rgba(11,37,69,.06),0 8px 24px rgba(11,37,69,.06);
   --side-w:264px;
   --font:'Tajawal',system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;
+  --font-display:'Thmanyah Serif Display','Tajawal','Segoe UI',Tahoma,sans-serif;
 }
 html[data-app-theme="dark"]{
   --nx-navy:#081426;--nx-brand:#7FB3E8;--nx-brand-2:#9CC4F2;--nx-hi:#38BDF8;
@@ -24,7 +25,7 @@ html[data-app-theme="dark"]{
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--nx-canvas);color:var(--nx-ink);font-family:var(--font);
   font-size:16px;line-height:1.7;overflow-x:hidden}
-h1,h2,h3{line-height:1.25;margin:0 0 12px;font-weight:800}
+h1,h2,h3{line-height:1.25;margin:0 0 12px;font-weight:800;font-family:var(--font-display)}
 h1{font-size:32px}h2{font-size:24px}h3{font-size:20px}
 p{margin:0 0 16px}
 a{color:var(--nx-brand-2)}

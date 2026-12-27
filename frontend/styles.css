@@ -26,7 +26,8 @@
   --radius-sm:12px;
   --shadow:0 24px 60px rgba(0,0,0,.45);
   --header-h:64px;
-  --font:"Segoe UI",Tahoma,"Noto Kufi Arabic","Noto Sans Arabic",Arial,-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;
+  --font:"Tajawal","Segoe UI",Tahoma,"Noto Kufi Arabic","Noto Sans Arabic",Arial,sans-serif;
+  --font-display:"Thmanyah Serif Display","Tajawal","Segoe UI",Tahoma,sans-serif;
   --header-bg:rgba(7,11,22,.88); --footer-bg:rgba(9,14,26,.78);
   --glass:rgba(16,26,46,.92); --chip-bg:rgba(20,33,58,.75);
   --glow-gold:rgba(233,196,106,.16); --glow-teal:rgba(64,145,160,.18);
@@ -53,7 +54,7 @@ a{color:var(--gold-strong)}
 a:hover{color:var(--link-hover)}
 :focus-visible{outline:3px solid var(--teal);outline-offset:3px;border-radius:8px}
 img{max-width:100%}
-h1,h2,h3{line-height:1.25;margin:0 0 12px;font-weight:800;letter-spacing:0}
+h1,h2,h3{line-height:1.25;margin:0 0 12px;font-weight:800;letter-spacing:0;font-family:var(--font-display)}
 h1{font-size:clamp(32px,5.2vw,56px)}
 h2{font-size:clamp(24px,3.4vw,40px)}
 h3{font-size:20px}

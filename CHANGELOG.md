@@ -14,6 +14,10 @@
   skippable first-visit preloader, and a desktop section indicator.
 - Dashboards keep fast micro-interactions plus blur/scale view
   transitions; auth gains a light orbiting-particle canvas backdrop.
+- Typography: Tajawal body/UI everywhere (storefront now loads it);
+  headings on a display stack headed by Thmanyah Serif Display with
+  Tajawal fallback — font files not embedded pending thmanyah written
+  webfont permission (licence forbids redistribution/extraction).
 - `prefers-reduced-motion` renders everything static and complete
   (cinematic scenes removed); mobile 390 verified zero overflow, no
   cursor effects on touch; content visible if libraries fail.

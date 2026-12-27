@@ -169,7 +169,7 @@ input[type="checkbox"][role="switch"]::after,.switch::after{transition:transform
 .hero{transform-origin:50% 40%}
 .hero-visual{transform-style:preserve-3d}
 .m-kinetic{overflow:hidden;padding-block:26px;margin-top:8px;pointer-events:none;user-select:none}
-.m-kin-line{white-space:nowrap;font-weight:900;line-height:1.15;letter-spacing:.01em;
+.m-kin-line{font-family:var(--font-display,"Tajawal",sans-serif);white-space:nowrap;font-weight:900;line-height:1.15;letter-spacing:.01em;
   font-size:clamp(44px,7.5vw,104px);color:transparent;
   -webkit-text-stroke:1.5px rgba(125,211,200,.55)}
 .m-kin-line--b{-webkit-text-stroke-color:rgba(233,196,106,.5);opacity:.75}
@@ -184,7 +184,7 @@ input[type="checkbox"][role="switch"]::after,.switch::after{transition:transform
   border:1px solid rgba(125,211,200,.4);backdrop-filter:blur(16px) saturate(1.35);
   -webkit-backdrop-filter:blur(16px) saturate(1.35);box-shadow:0 34px 80px rgba(2,10,26,.45);
   will-change:transform,opacity}
-.m-scene-card strong{font-size:clamp(30px,5.4vw,54px);line-height:1.25;font-weight:900}
+.m-scene-card strong{font-family:var(--font-display,"Tajawal",sans-serif);font-size:clamp(30px,5.4vw,54px);line-height:1.25;font-weight:900}
 .m-scene-num{font-size:15px;font-weight:800;letter-spacing:.35em;color:var(--gold,#e9c46a)}
 .m-scene-card i{display:block;width:72px;height:4px;border-radius:4px;
   background:linear-gradient(90deg,#38bdf8,#7dd3c8,#e9c46a)}
