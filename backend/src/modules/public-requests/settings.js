@@ -9,9 +9,9 @@ const ALL_TOOLS = ['list_services', 'list_sectors', 'list_offers', 'get_offer', 
   'search_site', 'ask_and_recommend', 'start_request', 'submit_request', 'track_request'];
 
 const DEFAULTS = {
-  enabled: true,
+  enabled: false, // NX Orbit does not expose the public assistant
   name_ar: 'مساعدك التقني من NX Orbit',
-  name_en: 'Your Tech Assistant by NX',
+  name_en: 'Your Tech Assistant by NX Orbit',
   description_ar: 'مساعدك التقني بأقل التكاليف، بدون توظيف فريق تقني. اسأل عن أي احتياج تقني، واستعرض القطاعات والعروض والمدونة، واطلب وتابع من داخل محادثتك.',
   description_en: 'Your tech assistant at the lowest cost, without hiring a tech team. Ask about any technical need, browse sectors, offers and articles, then request and track inside your chat.',
   tools_enabled: [...ALL_TOOLS],
@@ -19,8 +19,8 @@ const DEFAULTS = {
   write_limit_per_min: 20,
   max_requests_10min: 3,
   spam_link_threshold: 3,
-  response_time_ar: 'بيوصلك رد NX على وسيلة التواصل اللي عطيتنا.',
-  response_time_en: 'NX replies on the contact you gave.',
+  response_time_ar: 'بيوصلك رد NX Orbit على وسيلة التواصل اللي عطيتنا.',
+  response_time_en: 'NX Orbit replies on the contact you gave.',
   show_prices: true,
   show_referral: true,
   icon_path: '/assets/images/connector/nx-tech-assistant-connector-icon-v2.png',

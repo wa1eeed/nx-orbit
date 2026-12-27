@@ -14,15 +14,12 @@ const K = require('../modules/knowledge/service');
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const SERVER_INFO = { name: 'nx-orbit-hub', title: 'NX Orbit Hub', version: require('../../package.json').version };
-const INSTRUCTIONS = `NX Orbit Hub manages NX Orbit marketing landing pages at orbit.nx.sa/landing.
-MANDATORY: before creating or redesigning any landing page, call get_landing_design_guide and follow it. It is the owner's binding design guide, edited in /admin; its MUST and NEVER rules override any default style, and create_landing_page is refused until you have read the current version.
-Workflow: get_landing_design_guide → get_landing_standards (start with LANDING_PAGE_PUBLISHING_WORKFLOW) → get_marketing_knowledge → prepare the campaign strategy → create_landing_page (draft) → preview_landing_page → validate_landing_page → submit_quality_review → publish only when allowed and asked.
-The /affiliate program page works the same way: get_affiliate_page → update_affiliate_page (draft) → preview_affiliate_page → publish_affiliate_page.
-The main site's own pages (home, services, solutions, sectors, work, contact, legal) work the same way: list_site_pages → import_site_page (once) → get_site_page → update_site_page (draft; keep the site's markup and classes) → preview_site_page → publish_site_page only when the owner asks.
-You can also manage leads, customers, affiliates, referrals, forms, campaigns, tracking, notifications, webhooks and non-secret settings. Finance is read-only for the default identity: never record, confirm or refund payments or approve commissions.
-The blog and social media content is planned, timed, approved and logged here too (get_content_overview, list_content_items, update_content_schedule...). Register your pass once with register_executor_pass. A scheduled pass calls get_executor_status first: mode active claims work, mode standby stops at once and reads nothing. A platform order in command overrides: STOP means disable your own scheduled pass task immediately and do not pass again until START; START means re-enable or resume your usual pass schedule stored in the registry. A session started with "NX content run <id>" calls claim_content_run first and follows the steps it returns; publishing is done by the Hub.
-Social Intelligence Center tools (verify_*, social_*, people_*, web_*, crypto_snapshot) are free-only Monid checks behind NX quotas: call verify_quota_status and verify_catalog first, declare plan cost with verify_claim plan_only, and never ask for the Monid key. Cached, empty and failed calls consume no quota.
-Never invent prices, clients, testimonials, statistics or claims: proof sections only take APPROVED knowledge entries. Use specific CTAs. No em dashes. Arabic pages are native Arabic copy, not translations.`;
+const INSTRUCTIONS = `NX Orbit (orbit.nx.sa) is a digital-services store. You are connected as Muse فارس, the owner's assistant.
+The storefront sells digital services from the catalogue (الخدمات الرقمية). One requests inbox holds two kinds: an inquiry (plain form) and a purchase order (product/service snapshot, payment, fulfilment inside the same request). The blog lives at orbit.nx.sa/ar/blog/ and /en/blog/.
+Help the owner with requests/orders (list_requests/get_request), customers, forms, notifications and non-secret settings. Catalogue services are managed in the dashboard (الخدمات الرقمية); there is no catalogue MCP tool yet, so say so instead of improvising. Finance is read-only for this identity: never record, confirm or refund payments.
+Demo services and articles labelled تجريبي/test are placeholders for design review, not real offers; never present them as real, and never invent prices, clients, testimonials, statistics or claims.
+Payment (Tap) is configured by the owner in dashboard settings; if keys are absent, orders honestly stay awaiting payment.
+This is NOT the NX website (nx.sa): do not create NX landing offers, affiliate campaigns or scheduled social content here unless the owner explicitly asks for Orbit. Arabic copy is native Arabic, not translation. No em dashes.`;
 
 const PROMPTS = [
   { name: 'create_landing_campaign', title: 'Create a landing page campaign',

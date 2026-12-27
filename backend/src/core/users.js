@@ -40,26 +40,27 @@ async function createToken({ userId, name, scopes = [], expiresAt = null, rawTok
 // so the connector works on first deploy exactly like the blog's (D-10).
 // MCP_TOKEN_SCOPES narrows it further; add landing.publish there only if publishing via AI is wanted.
 const MCP_AGENT_EMAIL = 'mcp-agent@system.orbit.nx.sa';
-const mcpAgent = () => createUser({ email: MCP_AGENT_EMAIL, full_name: 'MCP agent', roles: ['ai_agent'], is_system: true });
+const mcpAgent = () => createUser({ email: MCP_AGENT_EMAIL, full_name: 'Muse فارس', roles: ['ai_agent'], is_system: true });
 async function ensureMcpTokenFromEnv() {
   const raw = String(process.env.MCP_TOKEN || '').trim().replace(/^['"]|['"]$/g, '');
   if (!raw) return null;
   const u = await mcpAgent();
   const extra = String(process.env.MCP_EXTRA_ROLES || '').split(',').map(s => s.trim()).filter(Boolean);
   for (const r of extra) await query('INSERT INTO user_roles(user_id, role_key) VALUES ($1,$2) ON CONFLICT DO NOTHING', [u.id, r]);
-  // The env key is Claude's connection (owner, 2026-12-18). Once its row
-  // exists, boot never rewrites its name, scopes, expiry or revocation:
-  // edits and إلغاء from «اتصالات MCP» are permanent, and a restart does
-  // not resurrect a revoked Claude key. MCP_TOKEN_SCOPES only seeds the
-  // first creation.
+  // The env key is Muse فارس's connection (owner, 2026-12-27). Once its row
+  // exists, boot never rewrites its scopes, expiry or revocation: edits and
+  // إلغاء from «اتصالات MCP» are permanent, and a restart does not resurrect
+  // a revoked key. MCP_TOKEN_SCOPES only seeds the first creation. The one
+  // exception is the one-time identity rename from the copied hub's
+  // 'Claude' seed to 'Muse فارس' below.
   const { rows } = await query('SELECT id, client_type FROM api_tokens WHERE token_hash=$1', [sha256(raw)]);
   if (rows[0]) {
-    if (rows[0].client_type === 'env')
-      await query(`UPDATE api_tokens SET client_type='claude' WHERE id=$1`, [rows[0].id]);
+    await query(`UPDATE api_tokens SET name='Muse فارس', client_type='muse'
+      WHERE id=$1 AND name IN ('Claude', 'MCP agent') AND client_type IN ('claude', 'env')`, [rows[0].id]);
     return u.id;
   }
   const scopes = String(process.env.MCP_TOKEN_SCOPES || '').split(',').map(s => s.trim()).filter(Boolean);
-  await createToken({ userId: u.id, name: 'Claude', scopes, rawToken: raw, clientType: 'claude' });
+  await createToken({ userId: u.id, name: 'Muse فارس', scopes, rawToken: raw, clientType: 'muse' });
   return u.id;
 }
 
@@ -397,7 +398,7 @@ async function connectorKeys(actor) {
     for (const name of ['content', 'landing']) if (eq(MCP_PERMISSION_PRESETS[name].filter(x => allowed.has(x)))) return name;
     return 'custom'; };
   return { mcp_url: publicMcpUrl(), client_types: MCP_CLIENT_TYPES, permission_presets: Object.keys(MCP_PERMISSION_PRESETS),
-    items: rows.map(({ token_hash, ...r }) => ({ ...r, id: Number(r.id), client_type: r.client_type === 'env' ? 'claude' : r.client_type, from_env: token_hash === envHash,
+    items: rows.map(({ token_hash, ...r }) => ({ ...r, id: Number(r.id), client_type: r.client_type === 'env' ? 'muse' : r.client_type, from_env: token_hash === envHash,
       permission_preset: presetOf(r.scopes),
       active: !r.revoked_at && !(r.expires_at && new Date(r.expires_at) < new Date()) })) };
 }
@@ -465,7 +466,7 @@ async function testConnectorKey(actor, id) {
     : ['content', 'landing'].find(n => { const a = MCP_PERMISSION_PRESETS[n].filter(x => allowed.has(x));
         return a.length === scopes.length && a.every(x => scopes.includes(x)); }) || 'custom';
   return { ok: active, status: r.revoked_at ? 'revoked' : active ? 'active' : 'expired',
-    id: Number(r.id), name: r.name, client_type: r.client_type === 'env' ? 'claude' : r.client_type, permission_preset: preset,
+    id: Number(r.id), name: r.name, client_type: r.client_type === 'env' ? 'muse' : r.client_type, permission_preset: preset,
     scopes, from_env: r.token_hash === envKeyHash(),
     eligible: active && (!scopes.length || scopes.includes('content.write')),
     last_used_at: r.last_used_at, expires_at: r.expires_at };
