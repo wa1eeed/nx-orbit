@@ -6,7 +6,53 @@
   'use strict';
   const $app = document.getElementById('app');
   const S = { me: null, cache: {} };
+  // Admin theme: light by default (owner choice), dark via header toggle, saved choice wins.
+  const THEME_KEY = 'orbit-admin-theme';
+  const adminTheme = () => { try { return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'; } catch (_) { return 'light'; } };
+  const applyAdminTheme = (t) => { document.documentElement.dataset.adminTheme = t; document.documentElement.style.colorScheme = t; };
+  applyAdminTheme(adminTheme());
+  function themeIcon(dark) {
+    const s = document.createElementNS(SVGNS, 'svg');
+    s.setAttribute('class', 'icon'); s.setAttribute('aria-hidden', 'true');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'none');
+    s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2');
+    s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round');
+    const p = document.createElementNS(SVGNS, 'path');
+    p.setAttribute('d', dark
+      ? 'M12 3v2m0 14v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M3 12h2m14 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4'
+      : 'M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5Z');
+    s.appendChild(p);
+    if (dark) { const c = document.createElementNS(SVGNS, 'circle');
+      c.setAttribute('cx', '12'); c.setAttribute('cy', '12'); c.setAttribute('r', '4'); s.appendChild(c); }
+    return s;
+  }
+  function themeToggleBtn() {
+    const dark = adminTheme() === 'dark';
+    const label = dark ? 'الوضع الفاتح' : 'الوضع الداكن';
+    return h('button', { class: 'tb-btn theme-toggle', type: 'button', 'aria-label': label, title: label,
+      'aria-pressed': dark ? 'true' : 'false',
+      onclick: () => { const next = adminTheme() === 'dark' ? 'light' : 'dark';
+        try { localStorage.setItem(THEME_KEY, next); } catch (_) {}
+        applyAdminTheme(next); route(); } }, themeIcon(dark));
+  }
 
+  // Link admin accent to storefront brand colours when set, with contrast guard.
+  function applyBrandAccent(brand) {
+    const hex = (v) => /^#[0-9a-f]{6}$/i.test(String(v || '')) ? String(v) : null;
+    const lum = (c) => { const f = (x) => { x /= 255; return x <= .03928 ? x / 12.92 : Math.pow((x + .055) / 1.055, 2.4); };
+      return .2126 * f(parseInt(c.slice(1, 3), 16)) + .7152 * f(parseInt(c.slice(3, 5), 16)) + .0722 * f(parseInt(c.slice(5, 7), 16)); };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + .05) / (y + .05); };
+    const root = document.documentElement.style;
+    const primary = hex(brand.primary), accent = hex(brand.accent);
+    // Primary buttons carry white text: only adopt if white on it passes 4.5:1.
+    if (primary && ratio(primary, '#ffffff') >= 4.5) {
+      root.setProperty('--nx-brand', primary);
+      root.setProperty('--tblr-primary', primary);
+      const n = parseInt(primary.slice(1), 16);
+      root.setProperty('--tblr-primary-rgb', `${n >> 16 & 255},${n >> 8 & 255},${n & 255}`);
+    }
+    if (accent && ratio(accent, '#ffffff') >= 3) root.setProperty('--orb-accent', accent);
+  }
   // ---------------- helpers ----------------
   // Legacy short class names map onto the Tabler design system (vendor/tabler.rtl.min.css),
   // so every view gets the same buttons, fields, tables and alerts.
@@ -364,7 +410,7 @@
         h('button', { type: 'button', onclick: logout }, icon('logout'), 'تسجيل الخروج')));
     const top = h('header', { class: 'topbar' },
       h('button', { class: 'tb-btn menu-btn', type: 'button', 'aria-label': 'فتح القائمة', 'aria-controls': 'side', onclick: () => document.body.classList.toggle('nav-open') }, icon('menu-2')),
-      h('span', { class: 'orb-mark', 'aria-hidden': 'true' }), h('span', { class: 'spacer' }), cmdBtn, bell, menu);
+      h('span', { class: 'orb-mark', 'aria-hidden': 'true' }), h('span', { class: 'spacer' }), cmdBtn, themeToggleBtn(), bell, menu);
     const acts = actions ? [].concat(actions).filter(Boolean) : [];
     const bold = boldSection(cur);
     const head = h('div', { class: 'page-head' + (bold ? ' nx-hero' : '') },
@@ -380,7 +426,7 @@
     api('GET', '/notifications?unread=1').then(n => { if (n.unread) bell.appendChild(h('span', { class: 'tb-count' }, n.unread > 99 ? '99+' : n.unread)); }).catch(() => {});
     if (S.storeLogo === undefined) { S.storeLogo = null;
       api('GET', '/orbit/store-settings').then(st => {
-        if (st && st.brand && st.brand.logo_url) { S.storeLogo = st.brand.logo_url; route(); }
+        if (st && st.brand) { applyBrandAccent(st.brand); if (st.brand.logo_url) { S.storeLogo = st.brand.logo_url; route(); } }
         if (st && st.site && st.site.name_ar) S.storeName = st.site.name_ar;
       }).catch(() => {}); }
     closeNav();
@@ -862,7 +908,7 @@
       h('label', { class: 'f' }, h('span', null, 'كلمة المرور'), pw),
       h('button', { class: 'btn primary w-100', type: 'submit' }, icon('lock'), 'دخول'));
     clear($app).appendChild(h('div', { class: 'login-wrap' }, h('div', { class: 'login-side' }, h('span', { class: 'orb-mark orb-mark-lg', 'aria-hidden': 'true' }),
-      h('h2', null, 'NX Orbit'), h('p', null, 'الخدمات الرقمية، الطلبات والدفع، العملاء والمدونة في مكان واحد.')), h('div', { class: 'login-main' }, form)));
+      h('h2', null, 'NX Orbit'), h('p', null, 'الخدمات الرقمية، الطلبات والدفع، العملاء والمدونة في مكان واحد.')), h('div', { class: 'login-main' }, h('div', { class: 'login-theme' }, themeToggleBtn()), form)));
     document.title = 'تسجيل الدخول · لوحة تحكم NX Orbit';
     email.focus();
   }
@@ -878,7 +924,7 @@
       h('button', { class: 'btn primary w-100', type: 'submit' }, icon('shield-lock'), 'تحقق'),
       h('button', { class: 'btn w-100 mt-2', type: 'button', onclick: renderLogin }, 'رجوع'));
     clear($app).appendChild(h('div', { class: 'login-wrap' }, h('div', { class: 'login-side' }, h('span', { class: 'orb-mark orb-mark-lg', 'aria-hidden': 'true' }),
-      h('h2', null, 'NX Orbit'), h('p', null, 'حماية إضافية لحسابك: كلمة المرور وحدها لا تكفي للدخول.')), h('div', { class: 'login-main' }, form)));
+      h('h2', null, 'NX Orbit'), h('p', null, 'حماية إضافية لحسابك: كلمة المرور وحدها لا تكفي للدخول.')), h('div', { class: 'login-main' }, h('div', { class: 'login-theme' }, themeToggleBtn()), form)));
     document.title = 'التحقق بخطوتين · لوحة تحكم NX Orbit';
     code.focus();
   }
