@@ -1,0 +1,242 @@
+[
+  {
+    "file": "onboarding-1-account-light-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-2-username-light-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-3-activity-light-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-4-plan-light-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-5-done-light-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "login-light-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-overview-light-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-blog-light-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-social-light-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-analytics-light-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-billing-light-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-locked-feature-light-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-1-account-light-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-2-username-light-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-3-activity-light-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-4-plan-light-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-5-done-light-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "login-light-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-overview-light-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-blog-light-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-social-light-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-analytics-light-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-billing-light-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-locked-feature-light-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-1-account-dark-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-2-username-dark-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-3-activity-dark-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-4-plan-dark-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-5-done-dark-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "login-dark-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-overview-dark-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-blog-dark-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-social-dark-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-analytics-dark-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-billing-dark-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-locked-feature-dark-desktop.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-1-account-dark-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-2-username-dark-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-3-activity-dark-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-4-plan-dark-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "onboarding-5-done-dark-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "login-dark-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-overview-dark-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-blog-dark-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-social-dark-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-analytics-dark-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-billing-dark-mobile.png",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "file": "app-locked-feature-dark-mobile.png",
+    "overflow": 0,
+    "errors": []
+  }
+]

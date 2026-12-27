@@ -1,5 +1,123 @@
 # Changelog
 
+## [1.1.0] — 2026-12-27 (SaaS parity, billing, username pages)
+
+- Subscriber panel parity: overview statistics with 14-day charts and
+  conversion funnel, blog management (tenant blog served on the tenant
+  page), content calendar, social accounts/posts, tenant media library,
+  customers/leads, finance with manual invoices, affiliate partners with
+  referral commissions, analytics, tracking links, campaigns,
+  verification center (free-only, tenant-scoped), assistant (MCP)
+  connections with named revocable tokens, team invites/roles, custom
+  domain DNS-TXT verification, settings sections, tenant audit log.
+  17 entitlement modules; locked modules stay visible with an upgrade
+  prompt and are enforced server-side (`403 upgrade_required`).
+- Subscription billing: plan subscribe → invoice (+15% VAT) → Tap hosted
+  payment on platform keys (honest `payment_not_configured` until keys
+  exist), trial conversion, prorated upgrade, scheduled downgrade,
+  renewal invoice + pay link (no saved cards, no silent charging),
+  7-day grace, suspension with billing-only recovery, billing history in
+  the panel, super-admin billing view (totals, run cycle, mark paid,
+  void). Only signature-verified live exact-amount captures pay.
+- Per-tenant store Tap keys (sealed at rest) drive each tenant's
+  storefront checkout and webhook verification; never platform keys.
+- Username pages: every subscriber gets `orbit.nx.sa/{username}`
+  (subdomain and verified custom domain also resolve). Multi-step
+  onboarding (account → username/page with live URL preview and
+  availability → activity → plan/trial → done with page link), login
+  with remember-me and show/hide password, forgot/reset password,
+  invite acceptance; RTL, light/dark, mobile and desktop.
+- Tenant storefront client accounts isolated per store; affiliate
+  `?ref=` capture with commission approval on verified payment;
+  first-party visit statistics feeding the panel.
+- `/api/v1/*` alias for every API route; documentation is first-class:
+  `docs/` (architecture, database, API, decisions), `docs/openapi.json`
+  (OpenAPI 3.0, validated by test), generated admin references.
+- Migration `070_orbit_saas_parity`: billing invoices/payments, invites,
+  password resets, API tokens, social accounts, referrals, domain
+  verification, per-tenant Tap keys, `tenant_id` on media, customers,
+  leads, manual invoices, visits, tracking links, campaigns, affiliate
+  profiles and verification tables; new modules/limits on demo plans.
+- Tests: `hub-saas-parity` suite (username/storefront resolution,
+  per-surface tenant isolation, entitlement gates, billing lifecycle
+  with a local fake Tap, invite/reset expiry, domain verification,
+  client-account isolation, `/api/v1`, OpenAPI parse).
+
+## Migration index
+
+Every migration in `backend/src/db/migrations/` (docs-sync enforced):
+
+- `001_hub_core`
+- `002_landing_engine`
+- `003_tracking`
+- `004_leads`
+- `005_affiliates`
+- `006_payments_commissions`
+- `007_analytics_integrations`
+- `008_site_forms`
+- `009_retire_legacy_partners`
+- `010_payment_gateways`
+- `011_ai_jobs`
+- `012_security`
+- `013_ai_agent_scope`
+- `014_affiliate_city`
+- `015_site_pages`
+- `016_site_requests`
+- `017_media_public_url`
+- `018_requests`
+- `019_request_context`
+- `020_request_replies`
+- `021_email_events`
+- `022_email_center`
+- `023_landing_guide`
+- `024_analytics_360`
+- `025_knowledge_revisions`
+- `026_pricing`
+- `027_content_engine`
+- `028_commands`
+- `029_article_edits`
+- `030_mcp_connections`
+- `031_blog_keys`
+- `032_muse_client_type`
+- `033_blog_key_values_claude_type`
+- `034_run_assigned_executor`
+- `035_instant_start`
+- `036_request_source`
+- `037_request_followup`
+- `039_db_backups`
+- `040_executor_pass_registry`
+- `041_crm_lifecycle`
+- `042_crm_pipeline`
+- `043_lead_archive`
+- `044_lead_email_replies`
+- `045_media_lifecycle`
+- `046_media_library_tabs`
+- `047_affiliate_wallet`
+- `048_affiliate_terms_v2`
+- `049_invoices_accounting`
+- `050_affiliate_contracts`
+- `051_affiliate_contract_text`
+- `052_affiliate_registration_email`
+- `053_smoke_gap_fixes`
+- `054_lead_contacted_sync`
+- `055_tracking_link_root_destination`
+- `056_deleted_request_lead_visibility`
+- `057_notification_detail_level`
+- `058_landing_service_name`
+- `059_site_offers`
+- `060_page_redirects`
+- `061_remove_work_section`
+- `062_touchpoint_page_unlink`
+- `063_social_intelligence`
+- `064_service_names`
+- `065_public_mcp`
+- `066_orbit`
+- `067_orbit_settings`
+- `068_orbit_storefront`
+- `069_orbit_saas`
+- `070_orbit_saas_parity`
+
+
 ## 1.0.0 — 2026-12-27 (storefront upgrade)
 
 - Storefront header: mobile menu at inline-start (right in Arabic RTL),

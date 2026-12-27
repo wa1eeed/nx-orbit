@@ -1,10 +1,17 @@
 # NX Orbit
 
-NX Orbit is an independent digital-services storefront with its own admin
-hub, copied from the NX Admin Hub codebase and then separated: the original
-hub is untouched, and Orbit runs as its own project, database and domain
-(`orbit.nx.sa`). Only the dashboard and the blog were copied — the NX
-website frontend was not. The storefront frontend is new.
+NX Orbit is a multi-tenant SaaS for businesses: a super-admin dashboard
+(`/admin`), a full subscriber panel (`/app`) mirroring it per business,
+and a public storefront page for every subscriber at
+**`orbit.nx.sa/{username}`** (subdomain and verified custom domain also
+resolve). It began as a copy of the NX Admin Hub dashboard and blog,
+separated into its own project, database and domain (`orbit.nx.sa`); the
+NX website frontend was not copied and the original hub is untouched.
+The storefront and subscriber-panel frontends are new.
+
+Documentation: [docs/](docs/README.md) — architecture, database, API
+reference, [OpenAPI spec](docs/openapi.json), decision notes. Docs update
+in the same batch as code.
 
 ## What it does
 
@@ -167,3 +174,40 @@ throwaway database and a local fake Tap — never a live service. The copied
 legacy suite still contains tests that assert NX-website behaviour
 (landing offers, site forms, affiliate referral flow); those fail by
 design in Orbit and are reported, not hidden.
+
+
+## Multi-tenant SaaS
+
+- **Onboarding** (`/app/#/register`): account → username/page (live
+  `orbit.nx.sa/{username}` preview + availability check; a custom domain
+  can be chosen later from panel settings) → activity type → plan/trial →
+  done with the page link. Login supports remember-me, show/hide
+  password, forgot-password reset by email, and team-invite acceptance.
+- **Subscriber panel** (`/app`): overview statistics with charts and
+  funnel, blog (served on the tenant page), content calendar, social,
+  media library, orders/inquiries, services, products, selling plans,
+  bookings, leads, customers, analytics, tracking links, campaigns,
+  verification center, affiliate partners with commissions, finance and
+  manual invoices, subscription billing, assistant (MCP) connections with
+  named tokens, team invites/roles, custom-domain verification, settings
+  (including the tenant's own Tap keys), audit log. Modules outside the
+  plan stay visible with a lock and upgrade prompt; the server enforces
+  the same gate (`403 upgrade_required`). 17 modules, per-plan limits,
+  super-admin overrides.
+- **Subscription billing**: plan → invoice (+15% VAT) → Tap hosted
+  payment with the platform keys; trial conversion, prorated upgrade,
+  scheduled downgrade, renewal invoice + pay link (cards are not saved,
+  so no silent charging), 7-day grace, suspension with billing-only
+  recovery. Honest disabled state until platform Tap keys are entered.
+  Super admin: المشتركون والباقات → فوترة الاشتراكات (totals, tenant
+  states, invoices, run cycle, mark paid, void).
+- **Tenant store payments** use each tenant's own Tap keys (sealed at
+  rest, never the platform's). Affiliate `?ref=` capture, first-party
+  visit statistics, and per-tenant client accounts are built in.
+- **API**: `/api/orbit` storefront, `/api/saas` tenant auth,
+  `/api/app` panel, `/api/hub/saas` super admin, `POST /mcp/tenant`
+  assistant endpoint. `/api/v1/*` aliases the same handlers. See
+  [docs/API.md](docs/API.md) and [docs/openapi.json](docs/openapi.json).
+- **Wildcard subdomains** (`{username}.orbit.nx.sa`) are code-ready and
+  need one-time owner DNS/Coolify/TLS steps — exact records in
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Username pages need none.
