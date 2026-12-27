@@ -60,3 +60,32 @@ Dashboard motion stays within 150–350ms and never blocks work.
   progress origin, marquee direction, tilt sign).
 - Mobile 390px verified with zero horizontal overflow; touch targets and
   contrast follow the NX Design System.
+
+## Cinematic layer (2026-12-28, maximum level)
+
+On top of the base layer, storefront/landing surfaces (platform and
+tenant alike) run a scroll-storytelling film:
+
+- **Pinned hero scene** (~1.3 viewport heights of scroll): points,
+  actions and lead exit upward, the headline scales up, the orbit
+  visual zooms/rotates in 3D, glass cards fly out sideways, then the
+  whole scene blurs and fades into the next act.
+- **Word-assembled headline**: split by words only (Arabic letter
+  joining is never broken), each word rises with rotateX stagger.
+- **Aurora backdrop**: three blurred gradient orbs morph position,
+  scale and rotation scrubbed across the full page scroll.
+- **Kinetic typography**: two huge outline-text bands translating in
+  opposite directions, scrubbed.
+- **Pinned module scene**: glass cards crossfade/scale/rotateX through
+  the store's modules with a rotating orbit ring and progress dots.
+- **Scrubbed section heads + card fan-outs**, velocity-reactive
+  marquee speed, morphing cursor follower (desktop fine pointers),
+  brief skippable first-visit preloader, section indicator dots.
+- Dashboards: blur/scale view transitions; auth: orbiting-particle
+  canvas. Daily work is never slowed.
+
+Degradation: `prefers-reduced-motion` removes cinematic scenes and
+renders complete static content; touch devices get no cursor and
+shorter pinned distances; if GSAP fails, the IntersectionObserver
+fallback still reveals everything. Verified with recorded scroll
+journeys (desktop + mobile) in `screenshots/motion-max-2026-12-28/`.

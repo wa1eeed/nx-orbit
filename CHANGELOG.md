@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased] — 2026-12-28 (cinematic motion, maximum level)
+
+- Award-site scroll storytelling on the platform landing and every
+  tenant storefront/landing (same engine, tenant identity): pinned hero
+  scene scrubbed by scroll (headline scales, orbit visual zooms/rotates,
+  glass cards fly out, scene blurs away), word-assembled headline
+  (Arabic-safe word splitting), aurora backdrop morphing across the
+  page, kinetic outline typography bands moving against each other,
+  a pinned crossfading module scene with progress dots, scrubbed
+  section-head sweeps and card-grid fan-outs, velocity-reactive
+  marquee, morphing cursor follower (fine pointers only), brief
+  skippable first-visit preloader, and a desktop section indicator.
+- Dashboards keep fast micro-interactions plus blur/scale view
+  transitions; auth gains a light orbiting-particle canvas backdrop.
+- `prefers-reduced-motion` renders everything static and complete
+  (cinematic scenes removed); mobile 390 verified zero overflow, no
+  cursor effects on touch; content visible if libraries fail.
+  See `docs/MOTION.md`.
+
 ## [Unreleased] — 2026-12-28 (interactive motion layer + landing redesign)
 
 - Exceptional interactive UX across storefront/tenant landing pages,
