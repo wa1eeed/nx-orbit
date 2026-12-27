@@ -3159,6 +3159,29 @@
   }
   async function settingsGeneral(main) {
     const s = await api('GET', '/settings/hub');
+    // Settings overview (owner-approved clarity): four named sections with a
+    // badge from real config state, each linking to its own settings page.
+    const [tap, mail, keys] = await Promise.all([
+      api('GET', '/settings/tap').catch(() => null),
+      api('GET', '/settings/mail').catch(() => null),
+      can('users.manage') ? api('GET', '/mcp/connector-keys').catch(() => null) : null]);
+    const identityOk = !!(s.hub_contact && (s.hub_contact.email || s.hub_contact.whatsapp));
+    const tapOk = !!(tap && tap.enabled && tap.ready && tap.ready[tap.mode]);
+    const mailOk = !!(mail && mail.status && mail.status.configured);
+    const activeKeys = keys ? keys.items.filter(t => t.active) : [];
+    const usedKeys = activeKeys.filter(t => t.last_used_at);
+    const sec = (href, title, ok, okText, missingText) => h('a', { class: 'set-sec', href },
+      h('div', { class: 'row' }, h('h3', null, title), h('span', { class: 'spacer' }), badge(ok ? 'active' : 'pending', ok ? 'جاهز' : 'يحتاج ضبط')),
+      h('p', null, ok ? okText : missingText));
+    main.appendChild(h('section', { class: 'card' }, h('h2', null, 'أقسام الإعدادات'),
+      h('p', { class: 'small muted' }, 'كل قسم يقول وش ناقصه بعلامة واضحة، واضغطه يودّيك لصفحته.'),
+      h('div', { class: 'set-overview' },
+        sec('#/settings/general', 'هوية المتجر', identityOk, 'بيانات التواصل المعتمدة موجودة تحت.', 'ناقص: أضف بريد التواصل أو رقم واتساب الأعمال تحت.'),
+        sec('#/settings/payments', 'الدفع Tap', tapOk, `الدفع مفعّل ببيئة ${tap && tap.mode === 'live' ? 'حقيقية' : 'تجريبية'} ومفاتيحها جاهزة.`, 'الدفع غير مفعّل: أضف مفاتيح Tap وفعّل البوابة.'),
+        sec('#/settings/email', 'البريد', mailOk, 'إرسال البريد مفعّل.', 'البريد غير مفعّل: أضف مفتاح Resend لتصل التنبيهات.'),
+        sec('#/ai', 'الربط MCP', usedKeys.length > 0,
+          `${num(usedKeys.length)} مساعد متصل فعلياً من ${num(activeKeys.length)} مفتاحاً فعّالاً.`,
+          activeKeys.length ? `${num(activeKeys.length)} مفتاح فعّال لكن لا مساعد اتصل بعد: الصق المفتاح في صفحة الربط الآمنة عند المساعد.` : 'لا مفاتيح بعد: أنشئ مفتاحاً لكل مساعد من صفحة الربط.'))));
     const out = h('div');
     const wa = h('input', { type: 'text', class: 'ltr', inputmode: 'tel', value: s.hub_contact.whatsapp || '', placeholder: '9665XXXXXXXX', pattern: '9665[0-9]{8}' });
     const em = h('input', { type: 'email', class: 'ltr', value: s.hub_contact.email || '', placeholder: 'hello@orbit.nx.sa' });
@@ -3174,6 +3197,15 @@
   // permission preset, expiry and revocation, plus who runs scheduled work.
   const MCP_CLIENT_AR = { muse: 'Muse', claude: 'Claude', chatgpt: 'ChatGPT', custom: 'مساعد آخر', env: 'Claude' };
   const MCP_PRESET_AR = { full: 'كاملة (كل صلاحيات MCP agent)', content: 'المحتوى والمدونة والسوشال', landing: 'صفحات الهبوط والتسويق', read_only: 'قراءة فقط' };
+  const MCP_SCOPE_AR = { 'content.read': 'يقرأ المحتوى', 'content.write': 'يكتب المحتوى', 'content.approve': 'يعتمد المحتوى', 'knowledge.read': 'يقرأ المعرفة', 'knowledge.write': 'يعدّل المعرفة', 'media.write': 'يرفع الصور والمقاطع', 'landing.read': 'يقرأ صفحات الهبوط', 'landing.write': 'يعدّل صفحات الهبوط', 'landing.publish': 'ينشر صفحات الهبوط', 'analytics.read': 'يقرأ الإحصائيات', 'hub.manage': 'يدير اللوحة', 'campaigns.read': 'يقرأ الحملات', 'campaigns.write': 'يعدّل الحملات', 'tracking.read': 'يقرأ التتبع', 'tracking.write': 'يعدّل التتبع', 'forms.read': 'يقرأ النماذج والطلبات', 'forms.write': 'يعدّل النماذج', 'site.read': 'يقرأ صفحات الموقع', 'site.write': 'يعدّل صفحات الموقع', 'pricing.read': 'يقرأ الأسعار', 'pricing.write': 'يعدّل الأسعار والخدمات', 'finance.read': 'يقرأ المالية', 'finance.write': 'يعدّل المالية والدفع', 'settings.manage': 'يعدّل الإعدادات', 'users.manage': 'يدير المستخدمين والمفاتيح' };
+  const MCP_DANGER_SCOPES = ['finance.write', 'users.manage', 'settings.manage'];
+  const MCP_PRESET_DESC = { full: 'كل ما يقدر عليه مساعد MCP: الطلبات والخدمات والمحتوى والإعدادات غير السرية. المالية قراءة فقط.', content: 'يقرأ ويكتب المحتوى والمدونة ويرفع الصور والمقاطع، بدون نشر صفحات هبوط أو تعديل أسعار.', landing: 'صفحات الهبوط والحملات والأسعار والنماذج، بدون إدارة مستخدمين أو مفاتيح.', read_only: 'يقرأ فقط ولا يغيّر شيئاً.' };
+  const scopeChips = (t) => {
+    if (!t.scopes || !t.scopes.length) return h('div', { class: 'perm-chips' }, h('span', { class: 'perm-chip danger' }, 'صلاحيات كاملة'), h('span', { class: 'perm-chip' }, 'يقرأ الطلبات'), h('span', { class: 'perm-chip' }, 'يعدّل الخدمات'), h('span', { class: 'perm-chip' }, 'ينشر مقالات'));
+    const shown = t.scopes.slice(0, 8);
+    return h('div', { class: 'perm-chips' }, shown.map(x => h('span', { class: 'perm-chip' + (MCP_DANGER_SCOPES.includes(x) ? ' danger' : '') }, MCP_SCOPE_AR[x] || x)),
+      t.scopes.length > shown.length ? h('span', { class: 'perm-chip' }, `+ ${num(t.scopes.length - shown.length)} صلاحية أخرى`) : null);
+  };
   // Executor scope (owner 6.97): one shared, scannable block in both cards so
   // nobody mistakes scheduled-work execution for platform control.
   const executorScope = () => h('div', { class: 'exec-scope' },
@@ -3186,7 +3218,10 @@
     h('p', { class: 'small muted' }, 'صلاحيات كل مساعد هي حزمة صلاحيات اتصال MCP الخاصة به، والتثبيت يقرر فقط من يستلم العمل المجدول.'));
   async function aiMcp(main, st) {
     const mcp = S.mcpUrl || 'https://orbit.nx.sa/mcp';
-    main.appendChild(h('p', { class: 'small muted' }, 'اللوحة تستخدم معيار MCP المفتوح: أنشئ اتصالاً مستقلاً لكل مساعد، وكل اتصال له مفتاحه وصلاحياته وحالته، ويمكنك إيقافه وحده دون أن يتأثر غيره.'));
+    main.appendChild(h('section', { class: 'card mcp-explain' }, h('h2', null, 'الربط MCP باختصار'),
+      h('p', null, 'كل مساعد له مفتاحه الخاص وصلاحياته، وتقدر توقفه وحده دون أن يتأثر غيره. المفتاح يظهر مرة واحدة فقط عند إنشائه، ثم ينحفظ في قاعدة البيانات مشفراً بالتجزئة ولا يقدر أحد يقرأ قيمته بعدها.'),
+      h('p', null, 'المفاتيح المنشأة من هنا لا تنضاف لمتغيرات الخادم أبداً. الاستثناء الوحيد مفتاح التأسيس MCP_TOKEN الموجود أصلاً في متغيرات Coolify.'),
+      h('p', { class: 'small' }, h('b', null, 'عنوان الاتصال:')), copyRow(mcp)));
     if (!can('users.manage')) {
       main.appendChild(h('section', { class: 'card' }, h('h2', null, 'اتصالات MCP'), h('p', { class: 'small' }, 'إنشاء الاتصالات والمفاتيح عند مدير النظام، لأنها تحتاج صلاحية إدارة المستخدمين.')));
       const acts0 = await assistantActionsCard(); if (acts0) main.appendChild(acts0);
@@ -3209,6 +3244,7 @@
         custom: 'في أي مساعد يدعم MCP: أضف خادم MCP بعيداً (Streamable HTTP) برابط الموصل كاملاً، أو بالرابط الأساسي مع ترويسة Authorization: Bearer ثم المفتاح.',
       }[type.value]; };
       type.addEventListener('change', paintHow); paintHow();
+      preset.addEventListener('change', () => { const d = document.getElementById('mcp-preset-desc'); if (d) d.textContent = MCP_PRESET_DESC[preset.value] || ''; });
       const scopeText = (t) => !t.scopes || !t.scopes.length ? 'كاملة' : `${num(t.scopes.length)} صلاحية`;
       const eligible = k.items.filter(t => t.active && (!t.scopes.length || t.scopes.includes('content.write')));
       const workerSel = h('select', null, h('option', { value: '' }, 'أي اتصال مؤهل (الأول الذي يمر)'),
@@ -3234,8 +3270,15 @@
         h('td', { class: 'small' }, e.last_checkin_at ? ctWhen(e.last_checkin_at) : 'لم يفحص بعد'),
         h('td', { class: 'small' }, e.last_claim_at ? ctWhen(e.last_claim_at) : 'لم يستلم بعد'));
       box.replaceChildren(
-        h('section', { class: 'card' }, h('h2', null, 'إضافة اتصال MCP'),
+        h('section', { class: 'card' }, h('h2', null, 'إنشاء مفتاح جديد'),
+          h('ol', { class: 'steps-num' },
+            h('li', null, 'سمِّ المساعد واختر نوعه.'),
+            h('li', null, 'اختر صلاحياته بلغة واضحة تحت كل خيار.'),
+            h('li', null, 'انسخ المفتاح فور ظهوره، فلن يظهر مرة أخرى.'),
+            h('li', null, 'الصقه في صفحة الربط الآمنة عند المساعد، ولا ترسله في محادثة.')),
           h('p', { class: 'small' }, 'كل مفتاح يعمل بهوية «MCP agent» لكن بصلاحيات الاتصال الذي تختاره: المالية قراءة فقط، والمستخدمون والمفاتيح واعتماد المعلومات تبقى عندك.'),
+          h('p', { class: 'small', id: 'mcp-preset-desc' }, MCP_PRESET_DESC[preset.value] || ''),
+          preset.value === 'full' ? h('p', { class: 'msg err small' }, 'تنبيه: الصلاحيات الكاملة تشمل تعديل الخدمات والأسعار والإعدادات غير السرية. اخترها فقط لمساعد تثق به تماماً.') : null,
           h('div', { class: 'grid2' }, fld('نوع المساعد', type), fld('اسم الاتصال', nm, 'اسم يميّزه في القائمة وسجل التدقيق')),
           h('div', { class: 'grid2' }, fld('الصلاحيات', preset), fld('انتهاء المفتاح', expiry)),
           h('label', { class: 'check' }, rot, h('span', null, 'إلغاء مفاتيح نفس النوع السابقة (تدوير، لا يمس المساعدين الآخرين)')),
@@ -3250,6 +3293,30 @@
               h('p', { class: 'small' }, h('b', null, 'المفتاح وحده (لمن يطلب جزء المفتاح فقط):')), copyRow(r.token),
               h('p', { class: 'small muted' }, 'الرابط فيه المفتاح، فعامله ككلمة مرور ولا تصوّره.')], async () => true, 'تم');
             paint(); } }, icon('key'), 'إنشاء الاتصال والمفتاح'), out),
+        h('section', { class: 'card' }, h('h2', null, 'مساعدوك المربوطون'),
+          k.items.length ? h('div', { class: 'mcp-cards' }, k.items.map(t => {
+            const status = !t.active ? badge('suspended', t.revoked_at ? 'ملغى' : 'منتهي')
+              : t.last_used_at ? badge('active', 'مربوط') : badge('scheduled', 'لم يُستخدم بعد — بانتظار أول اتصال');
+            return h('article', { class: 'mcp-card' },
+              h('div', { class: 'row' }, h('h3', null, t.name), h('span', { class: 'spacer' }), status),
+              h('p', { class: 'small muted' }, `${MCP_CLIENT_AR[t.client_type] || t.client_type} · ${MCP_PRESET_AR[t.permission_preset] || t.permission_preset}${t.from_env ? ' · مفتاح التأسيس من MCP_TOKEN' : ''}`),
+              scopeChips(t),
+              h('p', { class: 'small' }, t.last_used_at ? `آخر نشاط: ${fmtDate(t.last_used_at)}` : 'لا نشاط مسجل بعد، فلا نعتبره مربوطاً حتى يتصل فعلياً.'),
+              h('p', { class: 'small muted' }, `أُنشئ ${fmtDate(t.created_at)} · ${t.expires_at ? 'ينتهي ' + fmtDate(t.expires_at) : 'بدون انتهاء'}`),
+              t.active ? h('div', { class: 'row' },
+                h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+                  if (!confirm(`تجديد مفتاح «${t.name}»؟ ينشأ مفتاح جديد بنفس الاسم والصلاحيات ويُلغى القديم فوراً، فيتوقف الربط الحالي حتى تلصق الجديد.`)) return;
+                  const body = { name: t.name, client_type: t.client_type, permission_preset: t.permission_preset === 'custom' ? 'full' : t.permission_preset };
+                  if (t.permission_preset === 'custom' && t.scopes && t.scopes.length) body.scopes = t.scopes;
+                  const r = await act(() => api('POST', '/mcp/connector-keys', body), null, out); if (!r) return;
+                  await act(() => api('POST', `/tokens/${t.id}/revoke`), null, out);
+                  dialog(`مفتاح «${t.name}» الجديد جاهز`, [h('p', null, 'انسخ الآن، فلن يظهر مرة أخرى، والصقه في صفحة الربط الآمنة. المفتاح القديم أُلغي.'),
+                    h('p', { class: 'small' }, h('b', null, 'المفتاح وحده:')), copyRow(r.token),
+                    h('p', { class: 'small' }, h('b', null, 'رابط الموصل الكامل:')), copyRow(r.connector_url)], async () => true, 'تم');
+                  paint(); } }, icon('refresh'), 'تجديد المفتاح'),
+                h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
+                  if (confirm(`إلغاء اتصال «${t.name}»؟ سيتوقف فوراً وحده دون غيره.`) && await act(() => api('POST', `/tokens/${t.id}/revoke`), 'أُلغي الاتصال', out)) paint(); } }, 'إلغاء')) : null);
+          })) : h('p', { class: 'muted' }, 'لا يوجد مساعدون بعد. أنشئ أول مفتاح من الأعلى.')),
         h('section', { class: 'card' }, h('h2', null, 'الاتصالات الحالية'),
           k.items.length ? h('div', { class: 'table-responsive' }, h('table', { class: 'table' },
             h('thead', null, h('tr', null, ['الاتصال', 'النوع', 'الصلاحيات', 'الحالة', 'أُنشئ', 'آخر استخدام', 'ينتهي', ''].map(x => h('th', null, x)))),
