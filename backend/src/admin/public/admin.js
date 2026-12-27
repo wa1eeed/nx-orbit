@@ -330,6 +330,7 @@
       ['#/verification-center', 'مركز التحقق والرصد الذكي', 'shield-check', 'verify.read']]],
     ['شركاء التسويق', [['#/affiliates', 'المسوقون', 'users-group', 'affiliates.read'], ['#/referrals', 'الإحالات', 'arrows-split-2', 'referrals.read'], ['#/affiliate-program', 'برنامج التسويق بالعمولة', 'award', 'affiliates.read']]],
     ['المالية', [['#/invoices', 'الفواتير والقيود', 'receipt', 'payments.read'], ['#/payments', 'المدفوعات', 'credit-card', 'payments.read'], ['#/commissions', 'العمولات', 'coins', 'commissions.read'], ['#/payouts', 'الصرف والسحب', 'cash', 'commissions.read']]],
+    ['المشتركون', [['#/saas', 'المشتركون والباقات', 'users-group', 'users.manage']]],
     ['النظام', [['#/ai', 'الذكاء الاصطناعي والربط', 'sparkles', 'content.manage'], ['#/health', 'حالة المنصة', 'server', 'content.manage'], ['#/settings', 'الإعدادات', 'settings', '*settings'], ['#/audit', 'سجل التدقيق', 'history', 'audit.read']]],
   ];
   // Every setting lives in one place: /admin → الإعدادات, grouped and searchable by its side menu.
@@ -1390,7 +1391,7 @@
     [/^#\/orbit-products$/, viewOrbitProducts], [/^#\/orbit-physical$/, viewOrbitPhysical], [/^#\/orbit-plans$/, viewOrbitPlans], [/^#\/orbit-booking$/, viewOrbitBooking], [/^#\/requests$/, viewRequests], [/^#\/requests\/(\d+)$/, viewRequest], [/^#\/leads$/, viewLeads], [/^#\/leads\/(\d+)$/, viewLead], [/^#\/forms$/, viewForms], [/^#\/forms\/([a-z0-9-]+)$/, viewForm], [/^#\/notifications$/, viewNotifications],
     [/^#\/invoices$/, viewInvoices], [/^#\/invoices\/(\d+)$/, viewInvoice], [/^#\/payments$/, viewPayments], [/^#\/payments\/(\d+)$/, viewPayment], [/^#\/commissions$/, viewCommissions], [/^#\/commissions\/(\d+)$/, viewCommission],
      [/^#\/payouts$/, viewPayouts],
-    [/^#\/verification-center$/, viewSocialIntel], [/^#\/analytics$/, viewAnalytics], [/^#\/landing-performance$/, viewLandingPerformance], [/^#\/campaigns$/, viewCampaigns], [/^#\/campaigns\/(\d+)$/, viewCampaign], [/^#\/customers$/, viewCustomers], [/^#\/customers\/(\d+)$/, viewCustomer],
+    [/^#\/saas$/, viewSaas], [/^#\/verification-center$/, viewSocialIntel], [/^#\/analytics$/, viewAnalytics], [/^#\/landing-performance$/, viewLandingPerformance], [/^#\/campaigns$/, viewCampaigns], [/^#\/campaigns\/(\d+)$/, viewCampaign], [/^#\/customers$/, viewCustomers], [/^#\/customers\/(\d+)$/, viewCustomer],
      [/^#\/ai-jobs\/(\d+)$/, viewAiJob],
   ];
   // ---- scroll position (owner 6.59) ----
@@ -6832,7 +6833,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     content_guide: 'تعليمات المحتوى', content_item: 'عنصر محتوى', content_run: 'تشغيل محتوى', content_stream: 'قسم محتوى', content: 'محتوى', withdrawal: 'طلب سحب',
     invoice: 'فاتورة', knowledge_entry: 'عنصر معرفة', email_campaign: 'حملة بريد', campaign: 'حملة', ai_job: 'مهمة ذكاء اصطناعي', db_backup: 'نسخة احتياطية',
     affiliate_contract: 'عقد مسوق', affiliate_terms: 'شروط التسويق بالعمولة', blog_key: 'مفتاح مدونة', landing_guide: 'دليل صفحات الهبوط', media_asset: 'ملف وسائط',
-    pricing_service: 'خدمة تسعير', setting: 'إعداد', site_page: 'صفحة موقع', tracking_parameter: 'معامل تتبع', webhook_endpoint: 'Webhook' };
+    pricing_service: 'خدمة تسعير', tenant: 'منشأة مشتركة', saas_plan: 'باقة اشتراك', plan: 'باقة', setting: 'إعداد', site_page: 'صفحة موقع', tracking_parameter: 'معامل تتبع', webhook_endpoint: 'Webhook' };
   const AUD_V = { login: 'تسجيل دخول', logout: 'تسجيل خروج', confirm: 'تأكيد', record: 'تسجيل', convert: 'تحويل لعميل', update: 'تعديل', create: 'إنشاء', status: 'تغيير الحالة', publish: 'نشر', email: 'رسالة للعميل',
     note: 'ملاحظة', save: 'حفظ', delete: 'حذف', approve: 'اعتماد', reverse: 'عكس', adjust: 'تعديل مبلغ', recalculate: 'إعادة احتساب', review: 'مراجعة', fail: 'فشل', archive: 'أرشفة', upsert: 'حفظ', revoke: 'إلغاء',
     secret_reveal: 'كشف مفتاح', secret_reveal_denied: 'محاولة كشف مفتاح مرفوضة', password_change: 'تغيير كلمة المرور', mfa_enable: 'تفعيل التحقق بخطوتين', mfa_disable: 'إيقاف التحقق بخطوتين', unlock: 'فك القفل',
@@ -8448,5 +8449,219 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     main.appendChild(h('p', { class: 'small muted' },
       'تُفحص هذه العناصر عند بدء الخدمة وكل ثلاثين دقيقة، ويصلك إشعار واحد في اليوم عن كل مشكلة مستمرة. تنبيهات الإشعارات تُعدل من الإعدادات ثم الإشعارات.'));
   }
+  // ---------------- SaaS: subscribers & plans (super admin) ----------------
+  // Contract: GET /saas/tenants, POST /saas/tenants/:id/suspend|activate,
+  // PUT /saas/tenants/:id/plan {plan}, PUT /saas/tenants/:id/overrides
+  // {modules:{key:true|false|null}}, GET/PUT /saas/plans, GET /saas/audit.
+  // (api() prefixes /api/hub; the admin session cookie authorises.)
+  const SAAS_MODULES = [
+    ['services', 'الخدمات والمنتجات', 'shopping-cart'],
+    ['orders', 'الطلبات', 'inbox'],
+    ['bookings', 'الحجوزات', 'calendar'],
+    ['plans', 'الاشتراكات', 'repeat'],
+    ['content', 'المحتوى والمدونة', 'book'],
+  ];
+  const SAAS_LIMITS = [['products', 'حد الخدمات والمنتجات'], ['orders_month', 'حد طلبات الشهر'],
+    ['bookings', 'حد الحجوزات'], ['users', 'حد المستخدمين']];
+  const saasItems = (d, ...keys) => Array.isArray(d) ? d
+    : (['items', ...keys].map(k => d && d[k]).find(Array.isArray) || []);
+  const saasPlanSlug = (t) => { const p = t && t.plan;
+    return !p ? '' : typeof p === 'string' ? p : (p.slug || p.id || ''); };
+  const saasPlanName = (p) => !p ? '—' : typeof p === 'string' ? p : (p.name_ar || p.name || p.slug || '—');
+  const saasModOn = (mods, key) => { const m = mods && mods[key];
+    return m == null ? null : typeof m === 'boolean' ? m : m.enabled !== false; };
+  async function viewSaas() {
+    dirtyCheck = null;
+    const qs = new URLSearchParams((location.hash.split('?')[1]) || '');
+    const tab = ['tenants', 'plans', 'audit'].includes(qs.get('tab')) ? qs.get('tab') : 'tenants';
+    const main = shell('المشتركون والباقات', [h('a', { class: 'btn', href: '/app', target: '_blank', rel: 'noopener' },
+      icon('external-link'), 'لوحة المشترك')]);
+    main.classList.add('saas');
+    const out = h('div'); main.appendChild(out);
+    main.appendChild(h('p', { class: 'small muted' },
+      'منشآت مشتركة في NX Orbit: باقتها وحالتها واستخدامها، وتفعيل الوحدات أو تعطيلها لكل منشأة على حدة. الإيقاف يمنع دخول المنشأة دون حذف بياناتها.'));
+    main.appendChild(h('nav', { class: 'tabs', 'aria-label': 'أقسام المشتركين والباقات' },
+      [['tenants', 'المشتركون'], ['plans', 'الباقات'], ['audit', 'سجل التدقيق']].map(([k, l]) =>
+        h('a', { href: `#/saas?tab=${k}`, class: tab === k ? 'on' : '', 'aria-current': tab === k ? 'page' : null }, l))));
+    if (tab === 'audit') return saasAudit(main, out);
+    const [tenantsD, plansD] = await Promise.all([
+      api('GET', '/saas/tenants'), api('GET', '/saas/plans')]);
+    const tenants = saasItems(tenantsD, 'tenants');
+    const plans = saasItems(plansD, 'plans');
+    if (tab === 'plans') return saasPlans(main, out, plans);
+    // ---- tenants ----
+    const counts = { total: tenants.length,
+      active: tenants.filter(t => t.status === 'active').length,
+      suspended: tenants.filter(t => t.status === 'suspended').length };
+    main.appendChild(h('div', { class: 'nx-grid' },
+      [['users-group', 'كل المشتركين', counts.total], ['circle-check', 'نشطون', counts.active],
+       ['lock', 'موقوفون', counts.suspended], ['award', 'الباقات المعرفة', plans.length]]
+        .map(([ic, t, v]) => h('div', { class: 'card' },
+          h('div', { class: 'small muted' }, icon(ic), ' ', t), h('div', { class: 'stat' }, num(v))))));
+    if (!tenants.length) {
+      main.appendChild(h('div', { class: 'card' }, emptyState('users-group', 'لا مشتركون بعد',
+        'عندما تسجل أول منشأة حسابها من لوحة المشترك ستظهر هنا بباقتها وحالتها واستخدامها.')));
+      return;
+    }
+    const usageTxt = (t) => { const u = t.usage || {};
+      const parts = [['products', 'عنصر'], ['orders_month', 'طلب هذا الشهر'], ['bookings', 'حجز'], ['users', 'مستخدم']]
+        .filter(([k]) => u[k] != null).map(([k, l]) => `${num(u[k])} ${l}`);
+      return parts.length ? parts.join(' · ') : '—'; };
+    const overridesDialog = (t) => {
+      const cur = t.overrides || (t.entitlements && t.entitlements.overrides) || {};
+      const curMods = cur.modules || cur;
+      const sels = {};
+      const body = h('div', null,
+        h('p', { class: 'small muted' },
+          `تجاوزات وحدات «${t.name || t.slug}» فوق باقتها (${saasPlanName(t.plan)}). «حسب الباقة» يلغي التجاوز ويعيد الوحدة لما تقرره الباقة.`),
+        SAAS_MODULES.map(([key, label, ic]) => {
+          const v = saasModOn(curMods, key);
+          const sel = h('select', null,
+            h('option', { value: '' }, 'حسب الباقة'),
+            h('option', { value: '1' }, 'مفعّلة دائمًا'),
+            h('option', { value: '0' }, 'معطّلة دائمًا'));
+          sel.value = v == null ? '' : v ? '1' : '0';
+          sels[key] = sel;
+          return fld(`${label}`, sel);
+        }));
+      dialog(`وحدات ${t.name || t.slug}`, body, async () => {
+        const modules = {};
+        for (const [key] of SAAS_MODULES)
+          modules[key] = sels[key].value === '' ? null : sels[key].value === '1';
+        const r = await api('PUT', `/saas/tenants/${t.id}/overrides`, { modules });
+        toast('حُفظت تجاوزات الوحدات'); route(); return r;
+      }, 'حفظ التجاوزات');
+    };
+    main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+      h('thead', null, h('tr', null, ['المنشأة', 'الباقة', 'الحالة', 'الاستخدام', 'إجراءات'].map(x => h('th', null, x)))),
+      h('tbody', null, tenants.map((t) => {
+        const planSel = h('select', { 'aria-label': `باقة ${t.name || t.slug}`,
+          onchange: async () => {
+            const next = planSel.value;
+            if (!confirm(`تغيير باقة «${t.name || t.slug}» إلى «${saasPlanName(plans.find(p => (p.slug || p.id) === next) || next)}»؟ ستتغير وحداتها وحدودها فورًا.`)) { route(); return; }
+            if (await act(() => api('PUT', `/saas/tenants/${t.id}/plan`, { plan: next }), 'حُدّثت الباقة', out)) route();
+            else route();
+          } },
+          plans.length ? plans.map(p => h('option', { value: p.slug || p.id }, saasPlanName(p)))
+            : h('option', { value: saasPlanSlug(t) }, saasPlanName(t.plan)));
+        planSel.value = saasPlanSlug(t);
+        const suspended = t.status === 'suspended';
+        return h('tr', null,
+          h('td', { 'data-label': 'المنشأة' }, h('div', null, h('b', null, t.name || t.business_name || t.slug),
+            h('div', { class: 'small muted mono ltr' }, t.slug || ''),
+            t.owner_email || t.email ? h('div', { class: 'small muted ltr' }, t.owner_email || t.email) : null,
+            t.created_at ? h('div', { class: 'small muted' }, `منذ ${fmtDate(t.created_at)}`) : null)),
+          h('td', { 'data-label': 'الباقة' }, planSel),
+          h('td', { 'data-label': 'الحالة' }, badge(t.status || 'active',
+            { active: 'نشط', suspended: 'موقوف', trial: 'تجريبي', past_due: 'متأخر السداد' }[t.status] || t.status)),
+          h('td', { 'data-label': 'الاستخدام', class: 'small' }, usageTxt(t)),
+          h('td', { class: 'saas-actions' },
+            h('button', { class: 'btn sm', type: 'button', onclick: () => overridesDialog(t) },
+              icon('layout-grid'), 'الوحدات'),
+            suspended
+              ? h('button', { class: 'btn sm primary', type: 'button', onclick: async () => {
+                  if (await act(() => api('POST', `/saas/tenants/${t.id}/activate`, {}), 'أُعيد تفعيل المنشأة', out)) route(); } },
+                  icon('circle-check'), 'تفعيل')
+              : h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
+                  if (!confirm(`إيقاف منشأة «${t.name || t.slug}»؟ لن تستطيع الدخول إلى لوحتها حتى تعيد تفعيلها، وبياناتها تبقى كما هي.`)) return;
+                  if (await act(() => api('POST', `/saas/tenants/${t.id}/suspend`, {}), 'أُوقفت المنشأة', out)) route(); } },
+                  icon('lock'), 'إيقاف')));
+      })))));
+  }
+  function saasPlans(main, out, plans) {
+    const f = {
+      slug: h('input', { type: 'text', class: 'ltr', placeholder: 'growth' }),
+      name_ar: h('input', { type: 'text', placeholder: 'اسم الباقة بالعربية' }),
+      name_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Plan name (English)' }),
+      price: h('input', { type: 'number', min: 0, step: '0.01', class: 'ltr', placeholder: 'السعر الشهري بالريال' }),
+      description_ar: h('textarea', { rows: 2, placeholder: 'وصف الباقة ولمن تناسب' }),
+      features_ar: h('textarea', { rows: 3, placeholder: 'مزايا تسويقية، كل ميزة في سطر (تظهر في صفحة الأسعار)' }),
+      status: h('select', null, [['published', 'منشورة — تظهر في صفحة الأسعار'], ['draft', 'مسودة — لا تظهر للزوار'], ['archived', 'مؤرشفة']]
+        .map(([k, l]) => h('option', { value: k }, l))),
+    };
+    const modChecks = {}; const limitIns = {};
+    for (const [key, label, ic] of SAAS_MODULES)
+      modChecks[key] = h('input', { type: 'checkbox', checked: true });
+    for (const [key] of SAAS_LIMITS)
+      limitIns[key] = h('input', { type: 'number', min: 0, step: 1, class: 'ltr', placeholder: 'فارغ = بلا حد' });
+    const form = h('div', { class: 'card' }, h('h3', null, icon('award'), ' إضافة باقة أو تعديلها'),
+      h('p', { class: 'small muted' }, 'الباقة تحدد الوحدات المفعّلة وحدود الاستخدام لكل مشترك عليها. تعديل باقة قائمة ينعكس على مشتركيها.'),
+      h('div', { class: 'grid2' },
+        fld('الرابط (slug)', f.slug, 'معرّف ثابت للباقة، لا تغيّره بعد إسنادها لمشتركين'),
+        fld('الحالة', f.status),
+        fld('الاسم بالعربية', f.name_ar), fld('الاسم بالإنجليزية', f.name_en),
+        fld('السعر الشهري بالريال', f.price)),
+      fld('وصف الباقة', f.description_ar), fld('المزايا التسويقية (سطر لكل ميزة)', f.features_ar),
+      h('fieldset', null, h('legend', null, 'الوحدات المشمولة في الباقة'),
+        h('div', { class: 'saas-mod-grid' }, SAAS_MODULES.map(([key, label, ic]) =>
+          h('label', { class: 'check' }, modChecks[key], icon(ic), h('span', null, label))))),
+      h('fieldset', null, h('legend', null, 'حدود الاستخدام'),
+        h('div', { class: 'grid2' }, SAAS_LIMITS.map(([key, label]) => fld(label, limitIns[key])))),
+      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        if (!f.slug.value.trim() || !f.name_ar.value.trim()) {
+          clear(out).appendChild(h('div', { class: 'msg err', role: 'alert' }, 'فضلًا أدخل رابط الباقة واسمها بالعربية.')); return; }
+        const modules = {}; const limits = {};
+        for (const [key] of SAAS_MODULES) modules[key] = { enabled: modChecks[key].checked };
+        for (const [key] of SAAS_LIMITS)
+          limits[key] = limitIns[key].value === '' ? null : Number(limitIns[key].value);
+        const body = { slug: f.slug.value.trim(), name_ar: f.name_ar.value.trim(),
+          name_en: f.name_en.value.trim(), price_monthly: Number(f.price.value) || 0,
+          description_ar: f.description_ar.value.trim(), features_ar: f.features_ar.value.trim(),
+          status: f.status.value, modules, limits };
+        if (await act(() => api('PUT', '/saas/plans', body), 'حُفظت الباقة', out)) route();
+      } }, 'حفظ الباقة'));
+    main.appendChild(form);
+    const fill = (p) => { f.slug.value = p.slug || ''; f.name_ar.value = p.name_ar || p.name || '';
+      f.name_en.value = p.name_en || '';
+      f.price.value = p.price_monthly != null ? p.price_monthly : (p.price != null ? p.price : '');
+      f.description_ar.value = p.description_ar || p.description || '';
+      f.features_ar.value = Array.isArray(p.features) ? p.features.join('\n') : (p.features_ar || '');
+      f.status.value = p.status || 'published';
+      for (const [key] of SAAS_MODULES) { const on = saasModOn(p.modules, key);
+        modChecks[key].checked = on == null ? true : on; }
+      const lim = p.limits || {};
+      for (const [key] of SAAS_LIMITS) limitIns[key].value = lim[key] == null ? '' : lim[key];
+      form.scrollIntoView({ behavior: 'smooth' }); };
+    if (!plans.length) {
+      main.appendChild(h('div', { class: 'card' }, emptyState('award', 'لا باقات معرفة بعد',
+        'عرّف أول باقة من النموذج أعلاه: سعرها ووحداتها وحدودها، وانشرها لتظهر في صفحة الأسعار.')));
+      return;
+    }
+    main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+      h('thead', null, h('tr', null, ['الباقة', 'السعر الشهري', 'الوحدات', 'الحدود', 'الحالة', 'المشتركون', ''].map(x => h('th', null, x)))),
+      h('tbody', null, plans.map((p) => {
+        const mods = SAAS_MODULES.filter(([key]) => saasModOn(p.modules, key) !== false).map(([, l]) => l);
+        const lim = Object.entries(p.limits || {}).filter(([, v]) => v != null)
+          .map(([k, v]) => `${(SAAS_LIMITS.find(([x]) => x === k) || [k, k])[1].replace('حد ', '')}: ${num(v)}`);
+        return h('tr', null,
+          h('td', { 'data-label': 'الباقة' }, h('div', null, h('b', null, saasPlanName(p)),
+            h('div', { class: 'small muted mono ltr' }, p.slug || ''))),
+          h('td', { 'data-label': 'السعر الشهري' }, moneyEl(p.price_monthly != null ? p.price_monthly : p.price, p.currency)),
+          h('td', { 'data-label': 'الوحدات', class: 'small' }, mods.length ? mods.join('، ') : '—'),
+          h('td', { 'data-label': 'الحدود', class: 'small' }, lim.length ? lim.join(' · ') : 'بلا حدود معلنة'),
+          h('td', { 'data-label': 'الحالة' }, badge(p.status || 'published')),
+          h('td', { 'data-label': 'المشتركون' }, p.tenants != null ? num(p.tenants) : p.subscribers != null ? num(p.subscribers) : '—'),
+          h('td', null, h('button', { class: 'btn sm', type: 'button', onclick: () => fill(p) }, 'تعديل')));
+      })))));
+  }
+  async function saasAudit(main, out) {
+    let d;
+    try { d = await api('GET', '/saas/audit'); }
+    catch (e) { out.appendChild(errBox(e)); return; }
+    const items = saasItems(d, 'audit', 'events').map((a) => ({
+      at: a.at || a.created_at, actor_label: a.actor_label || a.actor || a.by || '—',
+      channel: a.channel || 'admin', action: a.action || a.event || '',
+      entity_type: a.entity_type || (a.tenant_id != null ? 'tenant' : null),
+      entity_id: a.entity_id != null ? a.entity_id : a.tenant_id,
+      before: a.before, after: a.after, meta: a.meta || a.details,
+    }));
+    main.appendChild(h('p', { class: 'small muted' },
+      'كل تغيير على المشتركين والباقات: إيقاف وتفعيل وتغيير باقة وتجاوز وحدات وتعديل باقة، بمن نفّذه ومتى.'));
+    main.appendChild(items.length
+      ? h('div', { class: 'table-wrap' }, auditTable(items))
+      : h('div', { class: 'card' }, emptyState('history', 'لا أحداث بعد',
+          'أول إجراء على مشترك أو باقة سيُسجل هنا.')));
+  }
+
   route();
 })();

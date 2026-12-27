@@ -128,6 +128,10 @@ var STR = {
     shippingFee: 'رسوم الشحن', freeShipping: 'شحن مجاني',
     productsTitle: 'منتجات ملموسة تصلك بالشحن', productsLead: 'منتجات حقيقية بمخزون معلن ورسوم شحن واضحة قبل تأكيد الطلب، وتوصيل لعنوانك.',
     productsEmpty: 'لا منتجات منشورة بعد. أرسل استفسارك وسنرد عليك بما يتوفر.',
+    saasEyebrow: 'باقات المنشآت', saasTitle: 'شغّل منشأتك من لوحة واحدة',
+    saasLead: 'أنشئ حساب منشأتك واختر باقتك: خدماتك ومنتجاتك وطلباتك وحجوزاتك واشتراكاتك ومحتواك، كل وحدة تفعّلها باقتك تظهر في لوحتك فورًا.',
+    saasCta: 'ابدأ بإنشاء حساب منشأتك', saasLogin: 'لديك حساب منشأة؟ ادخل لوحتك',
+    saasModules: { services: 'الخدمات والمنتجات', products: 'الخدمات والمنتجات', orders: 'الطلبات', bookings: 'الحجوزات', booking: 'الحجوزات', plans: 'الاشتراكات', subscriptions: 'الاشتراكات', content: 'المحتوى والمدونة', blog: 'المحتوى والمدونة' },
     subsTitle: 'اشتراكات شهرية', subsLead: 'باقات شهرية بسعر معلن ومزايا واضحة؛ اشترك وتابع حالة اشتراكك من حسابك.',
     subsEmpty: 'لا باقات اشتراك منشورة بعد. أرسل استفسارك وسنرد عليك بالمتاح.',
     perMonth: '/ شهريًا', subscribeNow: 'اشترك الآن',
@@ -276,6 +280,10 @@ var STR = {
     shippingFee: 'Shipping fee', freeShipping: 'Free shipping',
     productsTitle: 'Physical products, shipped to you', productsLead: 'Real products with published stock and a clear shipping fee before you confirm, delivered to your address.',
     productsEmpty: 'No products published yet. Send an inquiry and we will reply with what is available.',
+    saasEyebrow: 'Business plans', saasTitle: 'Run your business from one panel',
+    saasLead: 'Create your business account and pick a plan: services, products, orders, bookings, subscriptions and content — every module your plan enables appears in your panel at once.',
+    saasCta: 'Start by creating your business account', saasLogin: 'Already have a business account? Open your panel',
+    saasModules: { services: 'Services & products', products: 'Services & products', orders: 'Orders', bookings: 'Bookings', booking: 'Bookings', plans: 'Subscriptions', subscriptions: 'Subscriptions', content: 'Content & blog', blog: 'Content & blog' },
     subsTitle: 'Monthly subscriptions', subsLead: 'Monthly plans with a published price and clear features; subscribe and track your status from your account.',
     subsEmpty: 'No subscription plans published yet. Send an inquiry and we will reply with what is available.',
     perMonth: '/ month', subscribeNow: 'Subscribe now',
@@ -832,6 +840,35 @@ function planCard(plan, route) {
     '/subscribe/' + encodeURIComponent(plan.slug) + '" data-nav>' + esc(t.subscribeNow) + '</a></div>' +
     '</div></article>';
 }
+/* SaaS business plans (GET /api/saas/plans-public). The section is removed
+   entirely when the endpoint is absent or returns no plans. */
+function saasPlanCard(plan, route) {
+  var t = STR[route.lang], lang = route.lang;
+  var name = localField(plan, 'name', lang) || plan.slug || '';
+  var desc = localField(plan, 'description', lang);
+  var features = String(localField(plan, 'features', lang) || '').split('\n')
+    .map(function (x) { return x.trim(); }).filter(Boolean);
+  if (!features.length && plan.modules && typeof plan.modules === 'object') {
+    features = Object.keys(plan.modules).filter(function (k) {
+      var m = plan.modules[k]; return m === true || (m && m.enabled !== false);
+    }).map(function (k) { return t.saasModules[k] || k; })
+      .filter(function (v, i, a) { return a.indexOf(v) === i; });
+  }
+  var price = plan.price_monthly != null ? plan.price_monthly : plan.price;
+  var href = '/app#/register' + (plan.slug ? '?plan=' + encodeURIComponent(plan.slug) : '');
+  return '<article class="service-card plan-card saas-plan-card"><div class="service-card-body">' +
+    '<p style="margin:0">' + kindBadge('subscription', t) + '</p>' +
+    '<h3>' + esc(name) + '</h3>' +
+    (desc ? '<p class="service-summary">' + esc(desc) + '</p>' : '<p class="service-summary"></p>') +
+    (features.length ? '<ul class="plan-features">' + features.map(function (f) {
+      return '<li>' + esc(f) + '</li>'; }).join('') + '</ul>' : '') +
+    (price != null
+      ? '<div class="service-price-row"><span class="price">' + esc(money(price, plan.currency, lang)) +
+        '</span><span class="per-month">' + esc(t.perMonth) + '</span></div>' : '') +
+    '<div class="service-card-actions"><a class="btn btn--gold" href="' + href + '">' +
+    esc(t.saasCta) + '</a></div>' +
+    '</div></article>';
+}
 function bookingCard(svc, route) {
   var t = STR[route.lang], lang = route.lang;
   var name = localField(svc, 'name', lang);
@@ -898,6 +935,8 @@ function viewHome(route, main, token) {
       ? sectionShell('subscriptions', t.navSubscriptions, t.subsTitle, t.subsLead, 'data-plans-region') : '',
     booking: moduleOn('bookings') && !hidden.booking
       ? sectionShell('booking', t.navBooking, t.bookingTitle, t.bookingLead, 'data-booking-region') : '',
+    saas: !hidden.saas
+      ? sectionShell('saas-plans', t.saasEyebrow, t.saasTitle, t.saasLead, 'data-saas-plans-region') : '',
     how: !hidden.how
       ? '<section class="section" aria-labelledby="how-title"><div class="section-head">' +
         '<span class="eyebrow">' + esc(t.howEyebrow) + '</span><h2 id="how-title">' + esc(t.howTitle) + '</h2></div>' +
@@ -941,7 +980,17 @@ function viewHome(route, main, token) {
         '<li><span class="dot"></span>' + esc(t.heroPoint3) + '</li>' +
       '</ul>' +
     '</div>' + heroVisual(t) + '</section>' +
-    order.map(function (key) { return sections[key] || ''; }).join('') +
+    (function () {
+      var keys = order.slice();
+      if (keys.indexOf('saas') === -1 && sections.saas) {
+        var at = -1;
+        ['subscriptions', 'booking', 'products', 'services'].forEach(function (k) {
+          var i = keys.indexOf(k); if (i > at) at = i;
+        });
+        keys.splice(at + 1, 0, 'saas');
+      }
+      return keys.map(function (key) { return sections[key] || ''; }).join('');
+    })() +
   '</div>';
 
   var scrollBtn = $('[data-scroll-services]', main);
@@ -974,6 +1023,25 @@ function viewHome(route, main, token) {
     function (items) {
       return '<div class="cards-grid">' + items.map(function (b) { return bookingCard(b, route); }).join('') + '</div>';
     }, t, route, t.bookingEmpty);
+  /* SaaS plans: hide the whole section gracefully when the endpoint is
+     absent (404) or no plan is published yet — never an error card here. */
+  (function () {
+    var region = $('[data-saas-plans-region]', main);
+    if (!region) return;
+    var drop = function () {
+      var sec = document.getElementById('saas-plans');
+      if (sec && sec.parentNode) sec.parentNode.removeChild(sec);
+    };
+    api('/api/saas/plans-public').then(function (data) {
+      if (token !== renderToken) return;
+      var items = (data && (data.items || data.plans)) || (Array.isArray(data) ? data : []);
+      items = items.filter(function (p) { return p && p.status !== 'draft' && p.status !== 'archived'; });
+      if (!items.length) { drop(); return; }
+      region.innerHTML = '<div class="cards-grid">' +
+        items.map(function (p) { return saasPlanCard(p, route); }).join('') + '</div>' +
+        '<p class="saas-login-note"><a href="/app#/login">' + esc(t.saasLogin) + '</a></p>';
+    }).catch(function () { if (token === renderToken) drop(); });
+  })();
   if (window.location.hash === '#services') {
     window.setTimeout(function () {
       var el = $('#services');

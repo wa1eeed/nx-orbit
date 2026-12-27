@@ -634,3 +634,9 @@ body .bx-chips{flex-wrap:wrap;overflow-x:visible;margin-inline:0;padding-inline:
   .account-link,.lang-switch{white-space:nowrap;padding-inline:8px}
   .header-actions .btn{white-space:nowrap}
 }
+
+/* SaaS business plans section on the storefront home */
+.saas-plan-card .service-card-actions{margin-top:auto}
+.saas-plan-card .service-card-actions .btn{min-height:48px}
+.saas-login-note{text-align:center;margin:24px 0 0}
+.saas-login-note a{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;font-weight:700}

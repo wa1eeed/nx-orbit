@@ -30,6 +30,22 @@ const FULFILLMENT_AR = { awaiting_payment: 'بانتظار الدفع', in_progr
    in_progress = قيد التجهيز, shipped = تم الشحن, delivered = تم التسليم. */
 const FULFILLMENT_AR_PHYSICAL = { ...FULFILLMENT_AR, in_progress: 'قيد التجهيز' };
 const PRODUCT_KINDS = ['service', 'digital', 'physical'];
+// Multi-tenancy (069): catalogue/order/booking rows carry tenant_id. Public
+// calls resolve a tenant (subdomain/custom domain/?tenant=slug) in
+// modules/orbit/public; everything else defaults to the platform tenant, so
+// the existing storefront and dashboard behaviour is unchanged.
+let platformTenantIdCache = null;
+async function platformTenantId() {
+  if (platformTenantIdCache) return platformTenantIdCache;
+  const r = (await query("SELECT id FROM saas_tenants WHERE slug='orbit'")).rows[0];
+  if (r) platformTenantIdCache = r.id;
+  return platformTenantIdCache;
+}
+async function tenantIdOf(opts) {
+  if (opts && (opts.tenant_id || opts.tenantId)) return opts.tenant_id || opts.tenantId;
+  if (opts && opts.id && opts.slug && opts.status) return opts.id; // a tenant row
+  return platformTenantId();
+}
 const THEMES = ['orbital', 'light', 'teal', 'sand'];
 
 // ---------- storefront settings: «إعدادات الواجهة» ----------
@@ -178,20 +194,23 @@ async function addonsFor(ids) {
   for (const a of rows) { if (!m.has(String(a.product_id))) m.set(String(a.product_id), []); m.get(String(a.product_id)).push(a); }
   return m;
 }
-async function catalog() {
-  const rows = (await query(`SELECT * FROM orbit_products WHERE status='published' ORDER BY sort, id`)).rows;
+async function catalog(tenant) {
+  const tid = await tenantIdOf(tenant);
+  const rows = (await query(`SELECT * FROM orbit_products WHERE tenant_id=$1 AND status='published' ORDER BY sort, id`, [tid])).rows;
   const m = await addonsFor(rows.map(r => r.id));
   return { items: rows.map(p => presentProduct(p, m.get(String(p.id)) || [])) };
 }
-async function productBySlug(slug, { publishedOnly = true } = {}) {
-  const p = (await query(`SELECT * FROM orbit_products WHERE slug=$1 ${publishedOnly ? "AND status='published'" : ''}`, [String(slug || '')])).rows[0];
+async function productBySlug(slug, { publishedOnly = true, tenant } = {}) {
+  const tid = await tenantIdOf(tenant);
+  const p = (await query(`SELECT * FROM orbit_products WHERE tenant_id=$1 AND slug=$2 ${publishedOnly ? "AND status='published'" : ''}`, [tid, String(slug || '')])).rows[0];
   if (!p) fail(404, 'service not found', 'not_found');
   const m = await addonsFor([p.id]);
   return { item: presentProduct(p, m.get(String(p.id)) || []) };
 }
 async function listProducts(actor) {
   requirePerm(actor, 'pricing.read');
-  const rows = (await query('SELECT * FROM orbit_products ORDER BY sort, id')).rows;
+  const tid = await platformTenantId();
+  const rows = (await query('SELECT * FROM orbit_products WHERE tenant_id=$1 ORDER BY sort, id', [tid])).rows;
   const m = await addonsFor(rows.map(r => r.id));
   return { items: rows.map(p => presentProduct(p, m.get(String(p.id)) || [])) };
 }
@@ -215,13 +234,14 @@ async function saveProduct(actor, input = {}) {
   const addons = (Array.isArray(input.addons) ? input.addons : []).slice(0, 20)
     .map(a => ({ name_ar: clean(a.name_ar, 160), name_en: clean(a.name_en, 160), price_amount: money(a.price_amount) }))
     .filter(a => a.name_ar && a.price_amount >= 0);
+  const tid = await platformTenantId();
   return tx(async (db) => {
-    const before = (await db.query('SELECT * FROM orbit_products WHERE slug=$1 FOR UPDATE', [slug])).rows[0];
-    const p = (await db.query(`INSERT INTO orbit_products(slug, name_ar, name_en, summary_ar, summary_en, description_ar, description_en,
+    const before = (await db.query('SELECT * FROM orbit_products WHERE tenant_id=$1 AND slug=$2 FOR UPDATE', [tid, slug])).rows[0];
+    const p = (await db.query(`INSERT INTO orbit_products(tenant_id, slug, name_ar, name_en, summary_ar, summary_en, description_ar, description_en,
         requirements_ar, requirements_en, price_amount, currency, vat_included, delivery_days, image_url, status, sort, created_by,
         kind, stock_qty, weight_grams, shipping_fee)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'SAR',$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
-      ON CONFLICT (slug) DO UPDATE SET name_ar=$2, name_en=$3, summary_ar=$4, summary_en=$5, description_ar=$6, description_en=$7,
+      VALUES ($21,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'SAR',$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+      ON CONFLICT (tenant_id, slug) DO UPDATE SET name_ar=$2, name_en=$3, summary_ar=$4, summary_en=$5, description_ar=$6, description_en=$7,
         requirements_ar=$8, requirements_en=$9, price_amount=$10, vat_included=$11, delivery_days=$12, image_url=$13,
         status=$14, sort=$15, kind=$17, stock_qty=$18, weight_grams=$19, shipping_fee=$20, updated_at=now()
       RETURNING *`,
@@ -230,7 +250,7 @@ async function saveProduct(actor, input = {}) {
       clean(input.requirements_en, 2000), price, input.vat_included !== false,
       Number.isInteger(input.delivery_days) && input.delivery_days > 0 ? input.delivery_days : null,
       clean(input.image_url, 500), status, Number.isInteger(input.sort) ? input.sort : 0, actor.label,
-      kind, stockQty, weightGrams, shippingFee])).rows[0];
+      kind, stockQty, weightGrams, shippingFee, tid])).rows[0];
     // Addons are replaced wholesale; sold orders keep their snapshots, and
     // order items pointing at removed addons fall back to NULL, never break.
     await db.query('DELETE FROM orbit_product_addons WHERE product_id=$1', [p.id]);
@@ -252,13 +272,14 @@ const presentPlan = (pl) => ({ id: Number(pl.id), slug: pl.slug, name_ar: pl.nam
   features_ar: pl.features_ar, features_en: pl.features_en,
   price_monthly: Number(pl.price_monthly), currency: pl.currency, vat_included: !!pl.vat_included,
   status: pl.status, sort: pl.sort, created_at: pl.created_at, updated_at: pl.updated_at });
-async function publicPlans() {
-  const rows = (await query(`SELECT * FROM orbit_plans WHERE status='published' ORDER BY sort, id`)).rows;
+async function publicPlans(tenant) {
+  const tid = await tenantIdOf(tenant);
+  const rows = (await query(`SELECT * FROM orbit_plans WHERE tenant_id=$1 AND status='published' ORDER BY sort, id`, [tid])).rows;
   return { items: rows.map(presentPlan) };
 }
 async function listPlans(actor) {
   requirePerm(actor, 'pricing.read');
-  const rows = (await query('SELECT * FROM orbit_plans ORDER BY sort, id')).rows;
+  const rows = (await query('SELECT * FROM orbit_plans WHERE tenant_id=$1 ORDER BY sort, id', [await platformTenantId()])).rows;
   return { items: rows.map(presentPlan) };
 }
 async function savePlan(actor, input = {}) {
@@ -271,17 +292,18 @@ async function savePlan(actor, input = {}) {
   if (!(price >= 0)) fail(400, 'price_monthly must be zero or more');
   const status = ['draft', 'published', 'archived'].includes(input.status) ? input.status : 'draft';
   if (status === 'published' && price <= 0) fail(400, 'a published plan needs a monthly price above zero');
+  const tid = await platformTenantId();
   return tx(async (db) => {
-    const before = (await db.query('SELECT * FROM orbit_plans WHERE slug=$1 FOR UPDATE', [slug])).rows[0];
-    const pl = (await db.query(`INSERT INTO orbit_plans(slug, name_ar, name_en, description_ar, description_en,
+    const before = (await db.query('SELECT * FROM orbit_plans WHERE tenant_id=$1 AND slug=$2 FOR UPDATE', [tid, slug])).rows[0];
+    const pl = (await db.query(`INSERT INTO orbit_plans(tenant_id, slug, name_ar, name_en, description_ar, description_en,
         features_ar, features_en, price_monthly, currency, vat_included, status, sort, created_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'SAR',$9,$10,$11,$12)
-      ON CONFLICT (slug) DO UPDATE SET name_ar=$2, name_en=$3, description_ar=$4, description_en=$5,
+      VALUES ($13,$1,$2,$3,$4,$5,$6,$7,$8,'SAR',$9,$10,$11,$12)
+      ON CONFLICT (tenant_id, slug) DO UPDATE SET name_ar=$2, name_en=$3, description_ar=$4, description_en=$5,
         features_ar=$6, features_en=$7, price_monthly=$8, vat_included=$9, status=$10, sort=$11, updated_at=now()
       RETURNING *`,
     [slug, nameAr, clean(input.name_en, 160), clean(input.description_ar, 4000), clean(input.description_en, 4000),
       clean(input.features_ar, 4000), clean(input.features_en, 4000), price,
-      input.vat_included !== false, status, Number.isInteger(input.sort) ? input.sort : 0, actor.label])).rows[0];
+      input.vat_included !== false, status, Number.isInteger(input.sort) ? input.sort : 0, actor.label, tid])).rows[0];
     await audit(db, actor, before ? 'orbit.plan_update' : 'orbit.plan_create',
       { entityType: 'orbit_plan', entityId: pl.id, after: { slug, price_monthly: price, status } });
     return presentPlan(pl);
@@ -466,22 +488,22 @@ async function buildLines(product, qty, addonIds) {
 async function insertOrder(db, submissionId, lines, totals, opts = {}) {
   const { requirements, converted, actorLabel } = opts;
   const token = newToken();
-  await db.query(`INSERT INTO orbit_orders(submission_id, subtotal, vat_amount, total, currency, vat_rate, requirements, converted,
+  await db.query(`INSERT INTO orbit_orders(tenant_id, submission_id, subtotal, vat_amount, total, currency, vat_rate, requirements, converted,
       pay_token_hash, pay_token_expires, kind, item_kind, client_id, plan_id, shipping_fee, delivery_address)
-    VALUES ($1,$2,$3,$4,'SAR',$5,$6,$7,$8, now() + interval '30 days',$9,$10,$11,$12,$13,$14)`,
+    VALUES (COALESCE($15, (SELECT id FROM saas_tenants WHERE slug='orbit')),$1,$2,$3,$4,'SAR',$5,$6,$7,$8, now() + interval '30 days',$9,$10,$11,$12,$13,$14)`,
   [submissionId, totals.subtotal, totals.vat_amount, totals.total, totals.vat_rate, clean(requirements, 4000), !!converted,
     hashToken(token), opts.kind || 'purchase', opts.itemKind || 'service',
     opts.clientId || null, opts.planId || null, totals.shipping_fee || 0,
-    opts.deliveryAddress ? JSON.stringify(opts.deliveryAddress) : null]);
+    opts.deliveryAddress ? JSON.stringify(opts.deliveryAddress) : null, opts.tenantId || null]);
   for (const l of lines) {
     await db.query(`INSERT INTO orbit_order_items(submission_id, product_id, addon_id, plan_id, kind, name_ar, name_en, unit_price, qty, line_total)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
     [submissionId, l.product_id || null, l.addon_id || null, l.plan_id || null, l.kind, l.name_ar, l.name_en, l.unit_price, l.qty, l.line_total]);
   }
   if ((opts.kind || 'purchase') === 'subscription') {
-    await db.query(`INSERT INTO orbit_client_subscriptions(submission_id, client_id, plan_id)
-      VALUES ($1,$2,$3) ON CONFLICT (submission_id) DO NOTHING`,
-    [submissionId, opts.clientId || null, opts.planId || null]);
+    await db.query(`INSERT INTO orbit_client_subscriptions(tenant_id, submission_id, client_id, plan_id)
+      VALUES (COALESCE($4, (SELECT id FROM saas_tenants WHERE slug='orbit')),$1,$2,$3) ON CONFLICT (submission_id) DO NOTHING`,
+    [submissionId, opts.clientId || null, opts.planId || null, opts.tenantId || null]);
   }
   await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data) VALUES ($1,$2,'order',$3,$4)`,
     [submissionId, actorLabel, converted ? 'حُوّل الاستفسار إلى طلب شراء وأُنشئ رابط دفع للعميل.'
@@ -527,6 +549,10 @@ async function submitToInbox(formKey, data, meta, path) {
   if (!out.ref) fail(400, 'the submission was not accepted');
   const sub = (await query('SELECT id, ref_code, lead_id, data FROM form_submissions WHERE ref_code=$1', [out.ref])).rows[0];
   if (!sub) fail(500, 'submission stored without a reference', 'internal');
+  if (meta.tenant_id) {
+    await query('UPDATE form_submissions SET tenant_id=$2 WHERE id=$1', [sub.id, meta.tenant_id]);
+    sub.tenant_id = meta.tenant_id;
+  }
   return sub;
 }
 async function inquiry(input = {}, meta = {}) {
@@ -550,7 +576,8 @@ function deliveryAddressOf(input = {}) {
 }
 async function checkout(input = {}, meta = {}, client = null) {
   const c = contactOf(input); requireContact(c);
-  const product = (await query(`SELECT * FROM orbit_products WHERE slug=$1 AND status='published'`, [String(input.slug || '')])).rows[0];
+  const tid = await tenantIdOf(meta);
+  const product = (await query(`SELECT * FROM orbit_products WHERE tenant_id=$1 AND slug=$2 AND status='published'`, [tid, String(input.slug || '')])).rows[0];
   if (!product) fail(404, 'service not found or not published', 'not_found');
   const kind = product.kind || 'service';
   const qty = Math.min(Math.max(parseInt(input.qty, 10) || 1, 1), 20);
@@ -575,7 +602,7 @@ async function checkout(input = {}, meta = {}, client = null) {
   const existing = await orderBundle(sub.id);
   let token = null;
   if (!existing) token = await tx((db) => insertOrder(db, sub.id, lines, totals,
-    { requirements, converted: false, actorLabel: 'public:checkout', itemKind: kind,
+    { requirements, converted: false, actorLabel: 'public:checkout', itemKind: kind, tenantId: tid,
       clientId: client ? client.id : null, deliveryAddress: address }));
   let paymentUrl = null; let paymentError = null;
   try { paymentUrl = (await createCharge(sub.id, input.lang)).payment_url; }
@@ -589,7 +616,8 @@ async function checkout(input = {}, meta = {}, client = null) {
  *  with no keys the subscription waits as awaiting_payment, never active. */
 async function subscribe(input = {}, meta = {}, client = null) {
   const c = contactOf(input); requireContact(c);
-  const plan = (await query(`SELECT * FROM orbit_plans WHERE slug=$1 AND status='published'`, [String(input.slug || '')])).rows[0];
+  const tid = await tenantIdOf(meta);
+  const plan = (await query(`SELECT * FROM orbit_plans WHERE tenant_id=$1 AND slug=$2 AND status='published'`, [tid, String(input.slug || '')])).rows[0];
   if (!plan) fail(404, 'plan not found or not published', 'not_found');
   const lines = [{ product_id: null, addon_id: null, plan_id: plan.id, kind: 'subscription',
     name_ar: `${plan.name_ar} — اشتراك شهري`, name_en: plan.name_en ? `${plan.name_en} — monthly subscription` : null,
@@ -604,7 +632,7 @@ async function subscribe(input = {}, meta = {}, client = null) {
   const existing = await orderBundle(sub.id);
   let token = null;
   if (!existing) token = await tx((db) => insertOrder(db, sub.id, lines, totals,
-    { requirements, converted: false, actorLabel: 'public:subscribe', kind: 'subscription',
+    { requirements, converted: false, actorLabel: 'public:subscribe', kind: 'subscription', tenantId: tid,
       itemKind: 'subscription', clientId: client ? client.id : null, planId: plan.id }));
   let paymentUrl = null; let paymentError = null;
   try { paymentUrl = (await createCharge(sub.id, input.lang)).payment_url; }
@@ -621,14 +649,17 @@ async function tapState() {
   const mode = s.mode === 'live' ? 'live' : 'test';
   return { TAP, s, mode, enabled: !!s.enabled, secret: TAP.secretOf(s, mode) };
 }
-async function publicConfig() {
+async function publicConfig(tenant) {
   const t = await tapState().catch(() => ({ enabled: false, mode: 'test', secret: null }));
   const store = await storeSettings().catch(() => storeDefaults());
   const { getSetting } = require('../../core/settings');
   const contact = await getSetting({ query }, 'hub_contact').catch(() => ({}));
   let mailConfigured = false;
   try { mailConfigured = !!require('../../services/mailer').status().configured; } catch (_) { /* honest false */ }
-  return { site_name: 'NX Orbit', blog_url: blogUrl(),
+  const tn = tenant && tenant.slug ? tenant : null;
+  return { site_name: tn && tn.slug !== 'orbit' ? tn.name : 'NX Orbit', blog_url: blogUrl(),
+    tenant: tn ? { slug: tn.slug, name: tn.name, status: tn.status, branding: tn.branding || {},
+      settings: tn.settings || {}, is_platform: tn.slug === 'orbit' } : null,
     payment_enabled: !!(t.enabled && t.secret), payment_mode: t.mode,
     theme: store.theme, shipping_flat: store.shipping_flat, store,
     contact_email: contact && contact.email ? contact.email : null,
@@ -704,7 +735,7 @@ async function applyCharge(payRow, ch) {
 
 // ---------- customer payment link (converted inquiries, retries) ----------
 async function orderRowByRef(ref) {
-  return (await query(`SELECT s.id, s.ref_code, s.data, o.* FROM form_submissions s
+  return (await query(`SELECT s.id, s.ref_code, s.data, s.tenant_id AS submission_tenant_id, o.* FROM form_submissions s
     LEFT JOIN orbit_orders o ON o.submission_id=s.id WHERE s.ref_code=upper($1) AND s.deleted_at IS NULL`, [String(ref || '')])).rows[0];
 }
 function checkToken(row, token) {
@@ -732,13 +763,14 @@ async function convertInquiry(actor, ref, input = {}) {
   const row = await orderRowByRef(ref);
   if (!row) fail(404, 'request not found', 'not_found');
   if (row.submission_id) fail(409, 'this request is already a purchase order', 'already_order');
-  const product = (await query('SELECT * FROM orbit_products WHERE slug=$1', [String(input.product_slug || input.slug || '')])).rows[0];
+  const product = (await query('SELECT * FROM orbit_products WHERE tenant_id=$1 AND slug=$2',
+    [row.submission_tenant_id || await platformTenantId(), String(input.product_slug || input.slug || '')])).rows[0];
   if (!product) fail(404, 'service not found', 'not_found');
   const lines = await buildLines(product, input.qty, input.addon_ids);
   const totals = totalsFor(lines, !!product.vat_included);
   if (totals.total <= 0) fail(400, 'this service has no payable price yet');
   const token = await tx(async (db) => {
-    const t = await insertOrder(db, row.id, lines, totals, { requirements: clean(input.requirements, 4000), converted: true, actorLabel: actor.label, itemKind: product.kind || 'service' });
+    const t = await insertOrder(db, row.id, lines, totals, { requirements: clean(input.requirements, 4000), converted: true, actorLabel: actor.label, itemKind: product.kind || 'service', tenantId: product.tenant_id });
     await audit(db, actor, 'orbit.order_convert', { entityType: 'request', entityId: row.id, after: { product: product.slug, total: totals.total } });
     return t;
   });
@@ -806,13 +838,14 @@ const presentBookingService = (b) => ({ id: Number(b.id), slug: b.slug, name_ar:
   blackout_dates: b.blackout_dates, price_amount: Number(b.price_amount), currency: 'SAR',
   vat_included: !!b.vat_included, cancel_free_hours: b.cancel_free_hours,
   status: b.status, sort: b.sort, created_at: b.created_at, updated_at: b.updated_at });
-async function publicBookingServices() {
-  const rows = (await query(`SELECT * FROM orbit_booking_services WHERE status='published' ORDER BY sort, id`)).rows;
+async function publicBookingServices(tenant) {
+  const tid = await tenantIdOf(tenant);
+  const rows = (await query(`SELECT * FROM orbit_booking_services WHERE tenant_id=$1 AND status='published' ORDER BY sort, id`, [tid])).rows;
   return { items: rows.map(presentBookingService) };
 }
 async function listBookingServices(actor) {
   requirePerm(actor, 'pricing.read');
-  const rows = (await query('SELECT * FROM orbit_booking_services ORDER BY sort, id')).rows;
+  const rows = (await query('SELECT * FROM orbit_booking_services WHERE tenant_id=$1 ORDER BY sort, id', [await platformTenantId()])).rows;
   return { items: rows.map(presentBookingService) };
 }
 const hhmm = (v, dflt) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')) ? String(v) : dflt);
@@ -837,13 +870,14 @@ async function saveBookingService(actor, input = {}) {
     .map(x => clean(x, 10)).filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x)))].sort();
   const price = Math.max(0, money(input.price_amount));
   const status = ['draft', 'published', 'archived'].includes(input.status) ? input.status : 'draft';
+  const tid = await platformTenantId();
   return tx(async (db) => {
-    const before = (await db.query('SELECT * FROM orbit_booking_services WHERE slug=$1 FOR UPDATE', [slug])).rows[0];
-    const b = (await db.query(`INSERT INTO orbit_booking_services(slug, name_ar, name_en, description_ar, description_en,
+    const before = (await db.query('SELECT * FROM orbit_booking_services WHERE tenant_id=$1 AND slug=$2 FOR UPDATE', [tid, slug])).rows[0];
+    const b = (await db.query(`INSERT INTO orbit_booking_services(tenant_id, slug, name_ar, name_en, description_ar, description_en,
         duration_min, slot_interval_min, buffer_min, capacity, working_days, start_time, end_time,
         blackout_dates, price_amount, vat_included, cancel_free_hours, status, sort, created_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
-      ON CONFLICT (slug) DO UPDATE SET name_ar=$2, name_en=$3, description_ar=$4, description_en=$5,
+      VALUES ($20,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+      ON CONFLICT (tenant_id, slug) DO UPDATE SET name_ar=$2, name_en=$3, description_ar=$4, description_en=$5,
         duration_min=$6, slot_interval_min=$7, buffer_min=$8, capacity=$9, working_days=$10,
         start_time=$11, end_time=$12, blackout_dates=$13, price_amount=$14, vat_included=$15,
         cancel_free_hours=$16, status=$17, sort=$18, updated_at=now()
@@ -852,7 +886,7 @@ async function saveBookingService(actor, input = {}) {
       duration, interval, buffer, capacity, JSON.stringify(days), start, end,
       JSON.stringify(blackouts), price, input.vat_included !== false,
       Math.max(0, parseInt(input.cancel_free_hours, 10) || 0), status,
-      Number.isInteger(input.sort) ? input.sort : 0, actor.label])).rows[0];
+      Number.isInteger(input.sort) ? input.sort : 0, actor.label, tid])).rows[0];
     await audit(db, actor, before ? 'orbit.booking_service_update' : 'orbit.booking_service_create',
       { entityType: 'orbit_booking_service', entityId: b.id, after: { slug, status, capacity } });
     return presentBookingService(b);
@@ -874,16 +908,17 @@ function slotStarts(svc, dateStr) {
 }
 const slotInstant = (dateStr, startMin) =>
   new Date(Date.parse(`${dateStr}T00:00:00Z`) + (startMin - RIYADH_OFFSET_MIN) * 60e3);
-async function bookingServiceBySlug(slug, publishedOnly = true) {
-  const b = (await query(`SELECT * FROM orbit_booking_services WHERE slug=$1 ${publishedOnly ? "AND status='published'" : ''}`,
-    [String(slug || '')])).rows[0];
+async function bookingServiceBySlug(slug, publishedOnly = true, tenant) {
+  const tid = await tenantIdOf(tenant);
+  const b = (await query(`SELECT * FROM orbit_booking_services WHERE tenant_id=$1 AND slug=$2 ${publishedOnly ? "AND status='published'" : ''}`,
+    [tid, String(slug || '')])).rows[0];
   if (!b) fail(404, 'booking service not found', 'not_found');
   return b;
 }
 /** Server-computed availability for one Riyadh date: every slot with its
  *  remaining capacity; full and past slots are returned disabled. */
-async function bookingSlots(slug, dateStr) {
-  const svc = await bookingServiceBySlug(slug);
+async function bookingSlots(slug, dateStr, tenant) {
+  const svc = await bookingServiceBySlug(slug, true, tenant);
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) ? String(dateStr) : riyadhToday();
   if (date < riyadhToday()) return { date, service: presentBookingService(svc), slots: [], closed: true };
   const starts = slotStarts(svc, date);
@@ -911,7 +946,8 @@ async function bookingSlots(slug, dateStr) {
  *  (snapshot + Tap attempt); a free booking is simply confirmed. */
 async function createBooking(input = {}, meta = {}, client = null) {
   const c = contactOf(input); requireContact(c);
-  const svc = await bookingServiceBySlug(input.slug);
+  const tid = await tenantIdOf(meta);
+  const svc = await bookingServiceBySlug(input.slug, true, { tenant_id: tid });
   const date = String(input.date || '');
   const time = hhmm(input.time, '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !time) fail(400, 'date and time are required');
@@ -937,10 +973,10 @@ async function createBooking(input = {}, meta = {}, client = null) {
           AND ends_at + ($4 || ' minutes')::interval > $2`,
       [svc.id, start, occupyEnd, String(svc.buffer_min)])).rows[0].n);
       if (used >= svc.capacity) fail(409, 'this slot just filled up; please pick another time', 'slot_full');
-      const b = (await db.query(`INSERT INTO orbit_bookings(submission_id, service_id, client_id,
+      const b = (await db.query(`INSERT INTO orbit_bookings(tenant_id, submission_id, service_id, client_id,
           starts_at, ends_at, customer_name, customer_email, customer_phone, notes, price_amount)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [sub.id, svc.id, client ? client.id : null, start, end, c.name, c.email, c.phone, notes, price])).rows[0];
+        VALUES ($11,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [sub.id, svc.id, client ? client.id : null, start, end, c.name, c.email, c.phone, notes, price, tid])).rows[0];
       await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
         VALUES ($1,'public:booking','order',$2,$3)`,
       [sub.id, `حجز مؤكد: ${svc.name_ar} — ${whenAr}.`, { booking_id: Number(b.id), starts_at: start.toISOString() }]);
@@ -959,7 +995,7 @@ async function createBooking(input = {}, meta = {}, client = null) {
     const totals = totalsFor(lines, !!svc.vat_included);
     total = totals.total;
     token = await tx((db) => insertOrder(db, sub.id, lines, totals,
-      { requirements: notes, converted: false, actorLabel: 'public:booking', itemKind: 'booking',
+      { requirements: notes, converted: false, actorLabel: 'public:booking', itemKind: 'booking', tenantId: tid,
         clientId: client ? client.id : null }));
     try { paymentUrl = (await createCharge(sub.id, input.lang)).payment_url; }
     catch (e) { paymentError = e.code === 'payment_not_configured' ? 'payment_not_configured' : 'payment_unavailable'; }
@@ -975,7 +1011,7 @@ const BOOKING_STATUSES = ['confirmed', 'cancelled', 'attended', 'no_show'];
 const BOOKING_AR = { confirmed: 'مؤكد', cancelled: 'ملغي', attended: 'تم الحضور', no_show: 'لم يحضر' };
 async function listBookings(actor, f = {}) {
   requirePerm(actor, 'leads.read');
-  const args = []; const where = [];
+  const args = [await platformTenantId()]; const where = ['b.tenant_id=$1'];
   if (BOOKING_STATUSES.includes(f.status)) { args.push(f.status); where.push(`b.status=$${args.length}`); }
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(f.date || ''))) {
     args.push(slotInstant(f.date, 0), slotInstant(f.date, 1440));
@@ -996,7 +1032,8 @@ async function listBookings(actor, f = {}) {
 async function updateBookingStatus(actor, id, status) {
   requirePerm(actor, 'leads.write');
   if (!BOOKING_STATUSES.includes(status)) fail(400, `status must be one of ${BOOKING_STATUSES.join(', ')}`);
-  const b = (await query('SELECT * FROM orbit_bookings WHERE id=$1', [Number(id) || 0])).rows[0];
+  const b = (await query('SELECT * FROM orbit_bookings WHERE tenant_id=$1 AND id=$2',
+    [await platformTenantId(), Number(id) || 0])).rows[0];
   if (!b) fail(404, 'booking not found', 'not_found');
   await tx(async (db) => {
     await db.query('UPDATE orbit_bookings SET status=$2, updated_at=now() WHERE id=$1', [b.id, status]);
@@ -1014,7 +1051,7 @@ async function updateBookingStatus(actor, id, status) {
 
 module.exports = { FULFILLMENT, FULFILLMENT_AR, FULFILLMENT_AR_PHYSICAL, THEMES, PRODUCT_KINDS,
   BOOKING_STATUSES, BOOKING_AR, ACTIVITIES, ACTIVITY_PRESETS, MODULES, SECTIONS, contrastRatio,
-  publicConfig, storeSettings, updateStoreSettings, storeDefaults,
+  publicConfig, storeSettings, updateStoreSettings, storeDefaults, platformTenantId,
   catalog, productBySlug, listProducts, saveProduct,
   publicPlans, listPlans, savePlan,
   registerClient, loginClient, clientBySession, logoutClient, clientProfile,

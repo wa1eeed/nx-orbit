@@ -5,8 +5,17 @@
  *                                  demo service is never resurrected)
  * Remove:  archive the «خدمة تجريبية» services in the dashboard
  *          (الخدمات الرقمية), or set ORBIT_DEMO_SEED=remove and redeploy
- *          to archive them all at once. Then unset the variable. */
+ *          to archive them all at once. Then unset the variable.
+ * SaaS:    also creates the demo tenant 'demo-shop' (متجر تجريبي) on the
+ *          demo-growth plan with two labelled demo services. Its owner
+ *          password is a random hash nobody knows; a super admin sets a
+ *          real one via POST /api/hub/saas/tenants/:id/reset-owner-password
+ *          before anyone signs in as the demo tenant. Remove mode
+ *          suspends the demo tenant and archives its products. */
+const crypto = require('crypto');
 const { pool } = require('../../db/pool');
+const platformId = async () =>
+  ((await pool.query("SELECT id FROM saas_tenants WHERE slug='orbit'")).rows[0] || {}).id || null;
 
 const DEMO = [
   {
@@ -99,34 +108,45 @@ const DEMO_BOOKING = {
 async function ensureDemoCatalogue() {
   const mode = String(process.env.ORBIT_DEMO_SEED || '').trim();
   if (mode === 'remove') {
+    const pid = await platformId().catch(() => null);
     const r = await pool.query(
-      "UPDATE orbit_products SET status='archived', updated_at=now() WHERE slug = ANY($1) AND status <> 'archived'",
-      [[...DEMO, ...DEMO_PHYSICAL].map(d => d.slug)]);
+      "UPDATE orbit_products SET status='archived', updated_at=now() WHERE tenant_id=$2 AND slug = ANY($1) AND status <> 'archived'",
+      [[...DEMO, ...DEMO_PHYSICAL].map(d => d.slug), pid]);
     const rp = await pool.query(
-      "UPDATE orbit_plans SET status='archived', updated_at=now() WHERE slug = ANY($1) AND status <> 'archived'",
-      [DEMO_PLANS.map(d => d.slug)]).catch(() => ({ rowCount: 0 }));
+      "UPDATE orbit_plans SET status='archived', updated_at=now() WHERE tenant_id=$2 AND slug = ANY($1) AND status <> 'archived'",
+      [DEMO_PLANS.map(d => d.slug), pid]).catch(() => ({ rowCount: 0 }));
     const rb = await pool.query(
-      "UPDATE orbit_booking_services SET status='archived', updated_at=now() WHERE slug=$1 AND status <> 'archived'",
-      [DEMO_BOOKING.slug]).catch(() => ({ rowCount: 0 }));
+      "UPDATE orbit_booking_services SET status='archived', updated_at=now() WHERE tenant_id=$2 AND slug=$1 AND status <> 'archived'",
+      [DEMO_BOOKING.slug, pid]).catch(() => ({ rowCount: 0 }));
     const rc = await pool.query(
-      "UPDATE content_items SET status='cancelled', updated_at=now() WHERE created_by='demo-seed' AND status <> 'cancelled'").catch(() => ({ rowCount: 0 }));
-    const n = r.rowCount + rp.rowCount + rb.rowCount + rc.rowCount;
+      "UPDATE content_items SET status='cancelled', updated_at=now() WHERE tenant_id=$1 AND created_by='demo-seed' AND status <> 'cancelled'",
+      [pid]).catch(() => ({ rowCount: 0 }));
+    const rt = await pool.query(
+      `UPDATE orbit_products SET status='archived', updated_at=now()
+        WHERE tenant_id=(SELECT id FROM saas_tenants WHERE slug='demo-shop')
+          AND created_by='demo-seed' AND status <> 'archived'`).catch(() => ({ rowCount: 0 }));
+    const rs = await pool.query(
+      "UPDATE saas_tenants SET status='suspended', updated_at=now() WHERE slug='demo-shop' AND status <> 'suspended'")
+      .catch(() => ({ rowCount: 0 }));
+    const n = r.rowCount + rp.rowCount + rb.rowCount + rc.rowCount + rt.rowCount + rs.rowCount;
     return n ? `archived ${n} demo item(s)` : null;
   }
   if (mode !== '1') return null;
+  const pid = await platformId();
   let created = 0;
   for (const d of [...DEMO, ...DEMO_PHYSICAL]) {
     const ins = await pool.query(
-      `INSERT INTO orbit_products (slug,name_ar,name_en,summary_ar,summary_en,description_ar,description_en,
+      `INSERT INTO orbit_products (tenant_id,slug,name_ar,name_en,summary_ar,summary_en,description_ar,description_en,
          requirements_ar,requirements_en,price_amount,currency,vat_included,delivery_days,status,sort,created_by,
          kind,stock_qty,weight_grams,shipping_fee)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'SAR',true,$11,'published',$12,'demo-seed',$13,$14,$15,$16)
-       ON CONFLICT (slug) DO UPDATE SET kind=EXCLUDED.kind RETURNING id`,
+       VALUES ($17,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'SAR',true,$11,'published',$12,'demo-seed',$13,$14,$15,$16)
+       ON CONFLICT (tenant_id, slug) DO UPDATE SET kind=EXCLUDED.kind RETURNING id`,
       [d.slug, d.name_ar, d.name_en, d.summary_ar, d.summary_en, d.description_ar, d.description_en,
        d.requirements_ar, d.requirements_en, d.price, d.delivery, d.sort,
-       d.kind || 'service', d.stock ?? null, d.weight ?? null, d.shipping ?? null]);
+       d.kind || 'service', d.stock ?? null, d.weight ?? null, d.shipping ?? null, pid]);
     if (!ins.rows.length) continue;
     created++;
+    await pool.query('DELETE FROM orbit_product_addons WHERE product_id=$1', [ins.rows[0].id]);
     for (let i = 0; i < d.addons.length; i++) {
       const a = d.addons[i];
       await pool.query(
@@ -136,22 +156,22 @@ async function ensureDemoCatalogue() {
   }
   for (const pl of DEMO_PLANS) {
     const ins = await pool.query(
-      `INSERT INTO orbit_plans (slug,name_ar,name_en,description_ar,description_en,features_ar,features_en,
+      `INSERT INTO orbit_plans (tenant_id,slug,name_ar,name_en,description_ar,description_en,features_ar,features_en,
          price_monthly,currency,vat_included,status,sort,created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'SAR',true,'published',$9,'demo-seed')
-       ON CONFLICT (slug) DO NOTHING RETURNING id`,
+       VALUES ($10,$1,$2,$3,$4,$5,$6,$7,$8,'SAR',true,'published',$9,'demo-seed')
+       ON CONFLICT (tenant_id, slug) DO NOTHING RETURNING id`,
       [pl.slug, pl.name_ar, pl.name_en, pl.description_ar, pl.description_en,
-       pl.features_ar, pl.features_en, pl.price, pl.sort]).catch(() => ({ rows: [] }));
+       pl.features_ar, pl.features_en, pl.price, pl.sort, pid]).catch(() => ({ rows: [] }));
     if (ins.rows.length) created++;
   }
   const bk = await pool.query(
-    `INSERT INTO orbit_booking_services (slug,name_ar,name_en,description_ar,description_en,
+    `INSERT INTO orbit_booking_services (tenant_id,slug,name_ar,name_en,description_ar,description_en,
        duration_min,slot_interval_min,buffer_min,capacity,working_days,start_time,end_time,
        price_amount,vat_included,cancel_free_hours,status,sort,created_by)
-     VALUES ($1,$2,$3,$4,$5,30,30,10,2,'[0,1,2,3,4]'::jsonb,'09:00','17:00',$6,true,24,'published',$7,'demo-seed')
-     ON CONFLICT (slug) DO NOTHING RETURNING id`,
+     VALUES ($8,$1,$2,$3,$4,$5,30,30,10,2,'[0,1,2,3,4]'::jsonb,'09:00','17:00',$6,true,24,'published',$7,'demo-seed')
+     ON CONFLICT (tenant_id, slug) DO NOTHING RETURNING id`,
     [DEMO_BOOKING.slug, DEMO_BOOKING.name_ar, DEMO_BOOKING.name_en,
-     DEMO_BOOKING.description_ar, DEMO_BOOKING.description_en, DEMO_BOOKING.price, DEMO_BOOKING.sort])
+     DEMO_BOOKING.description_ar, DEMO_BOOKING.description_en, DEMO_BOOKING.price, DEMO_BOOKING.sort, pid])
     .catch(() => ({ rows: [] }));
   if (bk.rows.length) created++;
   // Demo content-calendar items (planned only; executor stays off, nothing publishes).
@@ -172,14 +192,56 @@ async function ensureDemoCatalogue() {
   ];
   for (const c of DEMO_CONTENT) {
     const ins = await pool.query(
-      `INSERT INTO content_items (stream, kind, status, title, planned_for, data, created_by)
-       SELECT $1,$2,'planned',$3,$4::date,$5::jsonb,'demo-seed'
-       WHERE NOT EXISTS (SELECT 1 FROM content_items WHERE data->>'demo_key'=$6)
+      `INSERT INTO content_items (tenant_id, stream, kind, status, title, planned_for, data, created_by)
+       SELECT $7,$1,$2,'planned',$3,$4::date,$5::jsonb,'demo-seed'
+       WHERE NOT EXISTS (SELECT 1 FROM content_items WHERE tenant_id=$7 AND data->>'demo_key'=$6)
        RETURNING id`,
-      [c.stream, c.kind, c.title, riyadhDay(c.offset), JSON.stringify({ ...c.data, demo_key: c.key }), c.key]
+      [c.stream, c.kind, c.title, riyadhDay(c.offset), JSON.stringify({ ...c.data, demo_key: c.key }), c.key, pid]
     ).catch(() => ({ rows: [] }));
     if (ins.rows.length) created++;
   }
+  // Demo SaaS tenant (تجريبي): unknown random owner password, see header.
+  try {
+    const { hashPassword } = require('../../lib/auth');
+    const plan = (await pool.query(
+      "SELECT id FROM saas_plans WHERE slug='demo-growth'")).rows[0];
+    const t = (await pool.query(
+      `INSERT INTO saas_tenants(slug, name, owner_email, status, plan_id, branding)
+       VALUES ('demo-shop', 'متجر تجريبي — Demo Shop', 'demo-shop@example.invalid', 'active', $1,
+               '{"demo":true,"note":"متجر تجريبي لعرض تجربة المستأجر فقط"}'::jsonb)
+       ON CONFLICT (slug) DO NOTHING RETURNING id`, [plan ? plan.id : null])).rows[0];
+    const demoTenant = t || (await pool.query(
+      "SELECT id FROM saas_tenants WHERE slug='demo-shop'")).rows[0];
+    if (t) created++;
+    if (demoTenant) {
+      const hash = await hashPassword(crypto.randomBytes(32).toString('hex'));
+      const u = (await pool.query(
+        `INSERT INTO saas_tenant_users(tenant_id, email, password_hash, name, role)
+         VALUES ($1,'demo-shop@example.invalid',$2,'مالك المتجر التجريبي','owner')
+         ON CONFLICT (tenant_id, email) DO NOTHING RETURNING id`,
+        [demoTenant.id, hash])).rows[0];
+      if (u) created++;
+      const DEMO_TENANT_PRODUCTS = [
+        { slug: 'demo-shop-consulting', price: 750, sort: 1,
+          name_ar: 'خدمة تجريبية: استشارة أعمال', name_en: 'Demo service: Business consulting',
+          summary_ar: 'محتوى تجريبي داخل متجر تجريبي — لعرض تجربة المستأجر فقط.',
+          summary_en: 'Demo content inside a demo store — tenant experience preview only.' },
+        { slug: 'demo-shop-setup', price: 1950, sort: 2,
+          name_ar: 'خدمة تجريبية: تجهيز متجر إلكتروني', name_en: 'Demo service: Online store setup',
+          summary_ar: 'محتوى تجريبي داخل متجر تجريبي — ليست عرضًا حقيقيًا للبيع.',
+          summary_en: 'Demo content inside a demo store — not a real offer.' },
+      ];
+      for (const d of DEMO_TENANT_PRODUCTS) {
+        const ins = await pool.query(
+          `INSERT INTO orbit_products(tenant_id, slug, name_ar, name_en, summary_ar, summary_en,
+             price_amount, currency, vat_included, status, sort, created_by, kind)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,'SAR',true,'published',$8,'demo-seed','service')
+           ON CONFLICT (tenant_id, slug) DO NOTHING RETURNING id`,
+          [demoTenant.id, d.slug, d.name_ar, d.name_en, d.summary_ar, d.summary_en, d.price, d.sort]);
+        if (ins.rows.length) created++;
+      }
+    }
+  } catch (e) { console.error('[demo-seed] demo tenant skipped:', e.message); }
   return created ? `seeded ${created} demo item(s)` : null;
 }
 

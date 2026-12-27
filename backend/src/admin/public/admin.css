@@ -1940,3 +1940,18 @@ html[data-admin-theme="dark"] details.adv>summary{color:#9CC4F2}
 html[data-admin-theme="dark"] .cal-d,html[data-admin-theme="dark"] .cal-c{background:#111C2E;border-color:#263A58;color:#EAF1FA}
 html[data-admin-theme="dark"] .cal-d.today{border-color:#2C74B3}
 html[data-admin-theme="dark"] .ct-tag{background:#1C2E4A;color:#C9D8EC}
+
+/* ===== SaaS subscribers & plans (super admin, 2026-12-27) ===== */
+.main.saas .btn{min-height:44px}
+.main.saas .btn-sm,.main.saas .btn.sm{min-height:44px;padding:.5rem .8rem}
+.main.saas select.form-select{min-height:44px}
+.saas-actions{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+.saas-mod-grid{display:grid;gap:.5rem 1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+.saas-mod-grid .check{min-height:44px;margin:0}
+@media (max-width:839px){
+  .main.saas table.cards td{display:flex;justify-content:space-between;gap:1rem;align-items:center}
+  .main.saas table.cards td::before{content:attr(data-label);font-weight:700;color:var(--nx-muted);font-size:.8rem;flex:none}
+  .main.saas table.cards td.saas-actions{justify-content:flex-start}
+  .main.saas table.cards td.saas-actions::before{content:none}
+}
+html[data-admin-theme="dark"] .main.saas table.cards tr{background:#111C2E;border-color:#263A58}

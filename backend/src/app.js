@@ -16,7 +16,7 @@ app.use(mw.siteProxy); // visitor IP from the site nginx (before rate limits and
 
 app.use(helmet({ contentSecurityPolicy: false })); // JSON API; CSP handled by the site
 // Account and API responses carry personal data: never stored by browsers or shared caches.
-app.use(['/api/hub', '/api/aff'], (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+app.use(['/api/hub', '/api/aff', '/api/saas', '/api/app'], (_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
 
 // Health first (owner 6.84): Coolify and the external monitor must reach it even
 // when a module mount or the rate limiter below would refuse or delay the request.
@@ -45,6 +45,8 @@ app.use('/mcp', require('./mcp/server').router);
 app.use(require('./modules/tracking/public').router);
 // Hub control panel UI (D-14, D-16): static, same-origin, strict CSP; data via /api/hub.
 app.use('/admin', require('./admin/static'));
+// Subscriber panel (SaaS tenants): same design system, tenant-scoped APIs.
+app.get(['/app', '/app/'], (req, res) => res.sendFile(require('path').join(__dirname, '..', '..', 'frontend', 'subscriber.html')));
 // Payment provider webhooks (M6, §48): raw body for signature checks, before any JSON parser.
 app.use(require('./modules/finance/tap').router);      // Tap webhook (before the generic provider route)
 app.use(require('./modules/finance/pay-page').router); // /pay/return after the Tap hosted page
@@ -89,6 +91,11 @@ app.get('/api/hub/redirects/lookup', rateLimit({ windowMs: 60e3, max: 240 }), (r
   const hit = await require('./core/page-redirects').lookup(req.query.path);
   res.json({ ok: true, found: !!hit, to_path: hit ? hit.to_path : null });
 })().catch(next));
+// SaaS multi-tenancy: tenant auth (/api/saas), tenant dashboard (/api/app)
+// and super-admin (/api/hub/saas, own hub-session auth). Mounted before the
+// hub admin router so /api/hub/saas never reaches it. JSON body limits are
+// the global 32kb (/api/hub paths get 1mb above); responses are no-store.
+app.use(require('./modules/saas/routes'));
 app.use('/api/hub', require('./core/routes/admin'));                 // Hub admin API (users, landing, knowledge, audit)
 
 app.use((_req, res) => res.status(404).json({ ok: false, error: 'Not found', code: 'not_found' }));

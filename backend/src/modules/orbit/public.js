@@ -11,6 +11,20 @@ const rateLimit = require('express-rate-limit');
 const { query } = require('../../db/pool');
 const config = require('../../config');
 const O = require('./service');
+const SAAS = require('../saas/service');
+// Tenant resolution for the storefront: ?tenant=slug wins, then the Host
+// header ({slug}.orbit.nx.sa or a custom domain), else the platform tenant
+// (previous behaviour). A suspended tenant storefront answers 403.
+const tenantOf = (req) => SAAS.resolvePublicTenant(
+  { slug: req.query && req.query.tenant, host: req.get('host') });
+const tenantMeta = async (req) => {
+  const tenant = await tenantOf(req);
+  return { tenant, meta: { ...meta(req), tenant_id: tenant.id } };
+};
+// Storefront client accounts are platform-scoped for now; never link a
+// platform client session into another tenant's order.
+const clientFor = async (req, tenant) =>
+  (tenant.slug === 'orbit' ? clientOf(req) : null);
 const CLIENT_COOKIE = 'nx_orbit_client';
 
 const router = express.Router();
@@ -23,23 +37,32 @@ const clientOf = async (req) => O.clientBySession(req.cookies && req.cookies[CLI
 const setClientCookie = (res, token) => res.cookie(CLIENT_COOKIE, token,
   { httpOnly: true, sameSite: 'lax', secure: config.secureCookies, path: '/', maxAge: 30 * 24 * 3600e3 });
 
-router.get('/api/orbit/config', wrap(async (_req, res) => res.json(await O.publicConfig())));
-router.get('/api/orbit/catalog', wrap(async (_req, res) => res.json(await O.catalog())));
-router.get('/api/orbit/products/:slug', wrap(async (req, res) => res.json(await O.productBySlug(req.params.slug))));
-router.get('/api/orbit/plans', wrap(async (_req, res) => res.json(await O.publicPlans())));
-router.get('/api/orbit/booking-services', wrap(async (_req, res) => res.json(await O.publicBookingServices())));
+router.get('/api/orbit/config', wrap(async (req, res) =>
+  res.json(await O.publicConfig(await tenantOf(req)))));
+router.get('/api/orbit/catalog', wrap(async (req, res) =>
+  res.json(await O.catalog(await tenantOf(req)))));
+router.get('/api/orbit/products/:slug', wrap(async (req, res) =>
+  res.json(await O.productBySlug(req.params.slug, { tenant: await tenantOf(req) }))));
+router.get('/api/orbit/plans', wrap(async (req, res) =>
+  res.json(await O.publicPlans(await tenantOf(req)))));
+router.get('/api/orbit/booking-services', wrap(async (req, res) =>
+  res.json(await O.publicBookingServices(await tenantOf(req)))));
 router.get('/api/orbit/booking-services/:slug/slots', wrap(async (req, res) =>
-  res.json(await O.bookingSlots(req.params.slug, req.query.date))));
+  res.json(await O.bookingSlots(req.params.slug, req.query.date, await tenantOf(req)))));
 
 const postLimit = rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false });
 router.post('/api/orbit/inquiries', postLimit, express.json({ limit: '32kb' }),
-  wrap(async (req, res) => res.status(201).json(await O.inquiry(req.body || {}, meta(req)))));
+  wrap(async (req, res) => { const { meta: m } = await tenantMeta(req);
+    res.status(201).json(await O.inquiry(req.body || {}, m)); }));
 router.post('/api/orbit/checkout', postLimit, express.json({ limit: '32kb' }),
-  wrap(async (req, res) => res.status(201).json(await O.checkout(req.body || {}, meta(req), await clientOf(req)))));
+  wrap(async (req, res) => { const { tenant, meta: m } = await tenantMeta(req);
+    res.status(201).json(await O.checkout(req.body || {}, m, await clientFor(req, tenant))); }));
 router.post('/api/orbit/subscribe', postLimit, express.json({ limit: '32kb' }),
-  wrap(async (req, res) => res.status(201).json(await O.subscribe(req.body || {}, meta(req), await clientOf(req)))));
+  wrap(async (req, res) => { const { tenant, meta: m } = await tenantMeta(req);
+    res.status(201).json(await O.subscribe(req.body || {}, m, await clientFor(req, tenant))); }));
 router.post('/api/orbit/bookings', postLimit, express.json({ limit: '32kb' }),
-  wrap(async (req, res) => res.status(201).json(await O.createBooking(req.body || {}, meta(req), await clientOf(req)))));
+  wrap(async (req, res) => { const { tenant, meta: m } = await tenantMeta(req);
+    res.status(201).json(await O.createBooking(req.body || {}, m, await clientFor(req, tenant))); }));
 
 // Client accounts: own cookie, separate from the dashboard session.
 const authLimit = rateLimit({ windowMs: 15 * 60e3, max: 20, standardHeaders: true, legacyHeaders: false });
