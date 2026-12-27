@@ -1,0 +1,241 @@
+'use strict';
+/* Renderer unit tests for component behaviour that needs no database (landing component library). */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { REGISTRY } = require('../src/modules/landing/components/library');
+
+const cta = { label: 'قدّم طلبك الآن', action: 'link', href: '/affiliate/register' };
+const hero = (variant, extra = {}) => REGISTRY.get('hero').render({ headline: 'عنوان الصفحة الرئيسي', subheadline: 'سطر داعم', primary_cta: cta, ...extra }, { variant }, { lang: 'ar' });
+
+test('hero: split or showcase without a visual falls back to centered (no empty column)', () => {
+  assert.match(hero('split'), /lp-hero-centered/);
+  assert.doesNotMatch(hero('split'), /lp-hero-media/);
+  assert.match(hero('showcase'), /lp-hero-centered/);
+});
+
+test('hero: split with visual_steps renders the numbered journey beside the text', () => {
+  const html = hero('split', { visual_title: 'رحلة الإحالة', visual_steps: [{ title: 'زيارة عبر رابطك' }, { title: 'عمولتك', text: 'على المبلغ المحصّل' }] });
+  assert.match(html, /lp-hero-split/);
+  assert.match(html, /<figure class="lp-journey"/);
+  assert.match(html, /01<\/span>.*زيارة عبر رابطك/s);
+  assert.match(html, /02<\/span>.*عمولتك/s);
+});
+
+test('knowledge-sourced components use the page language fields (label_en on English pages)', () => {
+  const entry = { key: 'stat.x', kind: 'statistic', data: { value: '150+', label: 'نظام ومنصة', label_en: 'Systems shipped', as_of: 'ديسمبر 2026', as_of_en: 'December 2026' } };
+  const knowledge = new Map([['stat.x', entry]]);
+  const render = (lang) => REGISTRY.get('stats').render({ items: [{ source: 'stat.x' }] }, { variant: 'band' }, { lang, knowledge });
+  assert.match(render('en'), /Systems shipped/);
+  assert.match(render('en'), /December 2026/);
+  assert.doesNotMatch(render('en'), /نظام ومنصة/);
+  assert.match(render('ar'), /نظام ومنصة/);
+});
+
+test('quality gate: urgency detector matches whole words only ("depends on" is not "ends on")', () => {
+  const { URGENCY } = require('../src/modules/landing/quality');
+  assert.equal(URGENCY.test('The cost depends on the number of sources.'), false);
+  assert.equal(URGENCY.test('We are in a rush; hurrying is not urgency copy.'), false);
+  assert.equal(URGENCY.test('The offer ends on 31 March.'), true);
+  assert.equal(URGENCY.test('Hurry, places are going fast.'), true);
+  assert.equal(URGENCY.test('عرض محدود'), true);
+});
+
+// ---- interactive components and campaign chrome (owner 6.18) ----
+const R = (type, props, s = {}, ctx = {}) => REGISTRY.get(type).render(props, { id: 'x', ...s }, { lang: 'ar', knowledge: new Map(), ...ctx });
+const { validateDoc } = require('../src/modules/landing/doc');
+const { renderPage, darkTop, partnerBand } = require('../src/modules/landing/render');
+
+test('hero cinematic: highlighted phrase and an animated integration stage', () => {
+  const html = hero('cinematic', { headline: 'لا تستبدل نظامك. اربطه كما هو', highlight: 'اربطه كما هو',
+    visual_flow: { source: { title: 'نظامك' }, core: { title: 'طبقة NX' }, target: { title: 'فاتورة' }, result: { title: 'معتمدة' } } });
+  assert.match(html, /lp-hero-cinematic/);
+  assert.match(html, /<span class="lpx-hl">اربطه كما هو<\/span>/);
+  assert.match(html, /class="lpx-stage/);
+  assert.match(html, /role="img" aria-label="نظامك → طبقة NX → فاتورة → معتمدة"/);
+});
+
+test('countdown: needs a public source, renders the live clock and the source link', () => {
+  const ok = validateDoc({ sections: [{ id: 'd', type: 'countdown', props: { heading: 'آخر موعد', target: '2027-02-01T00:00:00+03:00', source_label: 'الهيئة', source_url: 'https://zatca.gov.sa/x' } }] });
+  assert.equal(ok.length, 0, ok.join('; '));
+  const bad = validateDoc({ sections: [{ id: 'd', type: 'countdown', props: { heading: 'آخر موعد', target: '2027-02-01' } }] });
+  assert.ok(bad.some(e => /source_url/.test(e)), bad.join('; '));
+  const html = R('countdown', { heading: 'آخر موعد', target: '2027-02-01T00:00:00+03:00', source_label: 'الهيئة', source_url: 'https://zatca.gov.sa/x' });
+  assert.match(html, /data-lpx-count="2027-01-31T21:00:00.000Z"/);
+  assert.match(html, /role="timer"/);
+  assert.match(html, /href="https:\/\/zatca.gov.sa\/x" rel="noopener" target="_blank">الهيئة/);
+});
+
+test('qualifier: questions as radio groups, outcomes hidden and ordered by threshold', () => {
+  const html = R('qualifier', { heading: 'هل تشملك؟', questions: [{ q: 'سؤال أول', options: [{ label: 'نعم', points: 2 }, { label: 'لا', points: -10 }] }, { q: 'سؤال ثان', options: [{ label: 'أ', points: 1 }, { label: 'ب', points: 3 }] }],
+    outcomes: [{ min: -50, title: 'لا', text: 'غالبا لا' }, { min: 4, title: 'نعم', text: 'غالبا نعم' }] });
+  assert.equal((html.match(/type="radio"/g) || []).length, 4);
+  assert.ok(html.indexOf('data-min="4"') < html.indexOf('data-min="-50"'));
+  assert.equal((html.match(/class="lpx-out" data-min="[-0-9]+" hidden/g) || []).length, 2);
+});
+
+test('tabs: ARIA tablist with one selected tab and linked panels', () => {
+  const html = R('tabs', { items: [{ label: 'ERP', title: 'نظام ERP', text: 'نص' }, { label: 'خاص', title: 'نظام خاص', text: 'نص' }] });
+  assert.match(html, /role="tablist"/);
+  assert.equal((html.match(/aria-selected="true"/g) || []).length, 1);
+  assert.match(html, /aria-controls="x-p1"/);
+  assert.match(html, /id="x-p1" aria-labelledby="x-t1"/);
+});
+
+test('ticker and autoplay video: motion markup, muted loop without sound', () => {
+  assert.match(R('ticker', { items: ['أ', 'ب', 'ج'] }), /lpx-ticker-in/);
+  const v = R('demo_video', { video: { src: 'https://media.nx.sa/a.mp4', title: 'عرض', autoplay: true } });
+  assert.match(v, /muted loop playsinline/);
+  assert.match(v, /type="video\/mp4"/);
+});
+
+test('campaign page: own type system, dark top, partner band for affiliates', () => {
+  const doc = { sections: [{ id: 'hero', type: 'hero', variant: 'cinematic', props: { headline: 'عنوان الحملة الرئيسي', subheadline: 'سطر', primary_cta: cta } }], affiliate: { enabled: true } };
+  assert.equal(darkTop(doc), true);
+  const html = renderPage({ id: 1, slug: 's', lang: 'ar', internal_name: 'x', indexable: true }, doc, { siteUrl: 'https://nx.sa', lang: 'ar', knowledge: new Map(), contact: {}, translations: [], forms: new Map() });
+  assert.match(html, /\/landing\/_a\/page\.css/);
+  assert.doesNotMatch(html, /\/assets\/css\/nx\.css/);
+  assert.match(html, /class="[^"]*lpx lpx-darktop"/);
+  assert.match(html, /lpx-partner[\s\S]*href="\/affiliate\/"[\s\S]*#library/);
+  // owner 6.27: offer pages end without a footer, like a focused marketing landing page
+  assert.doesNotMatch(html, /<footer\b/);
+  assert.equal(partnerBand({ affiliate: { enabled: false } }, { lang: 'ar' }), '');
+});
+
+test('affiliate share kit: the partner link is filled in or appended', () => {
+  const { shareKit } = require('../src/modules/affiliates/service');
+  const k = shareKit({ whatsapp: 'شوف هذا {link}', x: 'بدون رابط', email_subject: 'عنوان' }, 'https://nx.sa/landing/s/?ref=AB12');
+  assert.equal(k.whatsapp, 'شوف هذا https://nx.sa/landing/s/?ref=AB12');
+  assert.equal(k.x, 'بدون رابط\nhttps://nx.sa/landing/s/?ref=AB12');
+  assert.equal(k.email_subject, 'عنوان');
+  assert.equal(shareKit({ x: 'a' }, null), null);
+});
+
+test('affiliate offers auto-derive kit and materials from a new landing page (owner 6.112)', () => {
+  const { generatedShareKit, deriveAssets, shareKit } = require('../src/modules/affiliates/service');
+  const kit = shareKit(generatedShareKit({ lang: 'ar', title: 'منظومة متكاملة', summary: 'محرك أعمالك.', audience: 'الشركات' }), 'https://nx.sa/landing/t/?ref=AB12');
+  assert.match(kit.whatsapp, /منظومة متكاملة/); assert.match(kit.whatsapp, /ref=AB12/);
+  for (const ch of ['x','tiktok_snap','instagram','other']) { assert.ok(kit[ch], ch); assert.match(kit[ch], /ref=AB12/); }
+  assert.match(kit.tiktok_snap, /#/); assert.match(kit.instagram, /#/);
+  assert.ok(kit.x.length <= 280, 'x text fits 280 with link');
+  assert.match(kit.email_body, /ref=AB12/);
+  const assets = deriveAssets({ card: { cover: 'https://r2.example/cover.jpg' }, social: { image: 'https://r2.example/og.jpg' },
+    sections: [{ type: 'hero', props: { video: { src: 'https://r2.example/film.mp4' } } }] }, 'ar');
+  assert.deepEqual(assets.map(a => a.kind), ['image', 'image', 'video']);
+});
+
+// ---- owner 6.70: conversion kit ----
+test('hero agent: live pill only, no avatar/orb element, first event visible, rest hidden (owner 6.104)', () => {
+  const agent = { name: 'مساعدك الذكي', events: [{ tag: 'حجز جديد', tone: 'ok', who: 'سلمان', text: 'حجز صيانة بكرة' }, { tag: 'استفسار', text: 'سأل عن السعر' }] };
+  const html = hero('cinematic', { agent, visual_flow: { source: { title: 'أ' }, core: { title: 'ب' }, target: { title: 'ج' } } });
+  assert.match(html, /<div class="lp-hero-media">.*lpx-stage.*data-lpx-agent/s, 'agent sits under the hero visual');
+  assert.doesNotMatch(html, /lpx-orb|lpx-agent-av/);
+  assert.match(html, /class="lpx-agent-ev lpx-tone-ok is-on"><span class="lpx-agent-tag">.*حجز جديد.*<b>سلمان<\/b>/s);
+  assert.match(html, /lpx-tone-ai"\s*hidden/);
+});
+
+test('hero film: red YouTube-like play mark on frame right, expand-with-sound hooks, no orb (owner 6.104)', () => {
+  const html = hero('cinematic', { video: { src: 'https://pub-c9deab024d154a8e802f9651f954ec00.r2.dev/hub/film.mp4', poster: 'https://pub-c9deab024d154a8e802f9651f954ec00.r2.dev/hub/film.jpg', title: 'فيلم الشركة' } });
+  assert.match(html, /data-lpx-herovid/);
+  assert.match(html, /data-lpx-herovid-play[^>]*aria-label="تشغيل الفيديو بالصوت"/);
+  assert.match(html, /lpx-herovid-badge/);
+  assert.match(html, /data-lpx-herovid-close[^>]*hidden/);
+  assert.match(html, /muted loop playsinline[^>]*data-lpx-autoplay/, 'muted preview preserved');
+  const fs = require('fs'); const css = fs.readFileSync(__dirname + '/../src/modules/landing/assets/page.css', 'utf8');
+  assert.doesNotMatch(css, /\.lpx-orb\{/);
+  assert.match(css, /\.lpx-herovid-play\{[^}]*right:18px/);
+  assert.match(css, /\.lpx-herovid-badge\{[^}]*background:#FF0000/);
+  assert.match(css, /\.lpx-herovid\.is-open\{transform:scale\(1\.1\)/);
+});
+
+test('path picker: each choice carries the sections it hides and the form values it fills', () => {
+  const html = REGISTRY.get('path_picker').render({ heading: 'وين وضعك؟', options: [{ label: 'ما عندي موقع', hide: ['smart'], prefill: { current_site: 'social_only' }, note: 'الفيديو الجاي لك' }, { label: 'عندي موقع', hide: ['social'] }] }, { id: 'path' }, { lang: 'ar' });
+  assert.match(html, /data-lpx-path/);
+  assert.match(html, /data-hide="smart" data-prefill="\{&quot;current_site&quot;:&quot;social_only&quot;\}" data-note="الفيديو الجاي لك"/);
+  assert.match(html, /aria-pressed="false" data-hide="social"/);
+});
+
+test('quality gate: a path choice may not hide a missing section, the form or the hero', () => {
+  const { programmaticChecks } = require('../src/modules/landing/quality');
+  const doc = { sections: [
+    { id: 'hero', type: 'hero', props: { headline: 'عنوان الصفحة الرئيسي', subheadline: 'سطر داعم', primary_cta: cta } },
+    { id: 'path', type: 'path_picker', props: { heading: 'وين وضعك؟', options: [{ label: 'أ', hide: ['ghost'] }, { label: 'ب', hide: ['hero'] }] } }] };
+  const r = programmaticChecks({ slug: 'x', lang: 'ar' }, doc, { knowledgeAll: new Map(), contact: {}, siteUrl: 'https://nx.sa', publishedSlugs: new Set(), otherKeywords: new Map(), forms: new Map() });
+  const msgs = r.blocking.map(b => b.message).join('\n');
+  assert.match(msgs, /hides sections that do not exist: ghost/);
+  assert.match(msgs, /must not hide the hero, the form or itself: hero/);
+});
+
+test('stories: circles carry the video, poster, CTA and prefill; the thumb falls back to the poster', () => {
+  const R = 'https://pub-c9deab024d154a8e802f9651f954ec00.r2.dev/hub/';
+  const item = (label, extra = {}) => ({ label, title: 'موقع ' + label, video: { src: R + label + '.mp4', poster: R + label + '-p.jpg', title: 'قصة ' + label }, cta: { label: 'أبي موقع مثله', action: 'form', href: 'consult' }, ...extra });
+  const html = REGISTRY.get('stories').render({ heading: 'شوف مواقع جاهزة', note: 'نماذج توضيحية', items: [item('clinic', { thumb: R + 'clinic-t.jpg', prefill: { business: 'health' } }), item('salon')] }, { id: 'stories' }, { lang: 'ar' });
+  assert.match(html, /data-lpx-stories data-close="إغلاق"/);
+  assert.match(html, /data-src="https:\/\/pub-[^"]+\/clinic\.mp4" data-poster="[^"]+clinic-p\.jpg"/);
+  assert.match(html, /data-href="#consult" data-cta="أبي موقع مثله" data-prefill="\{&quot;business&quot;:&quot;health&quot;\}"/);
+  assert.match(html, /<img src="[^"]+clinic-t\.jpg"/, 'thumb used for the circle');
+  assert.match(html, /<img src="[^"]+salon-p\.jpg"/, 'poster used when there is no thumb');
+  assert.match(html, /class="lpx-st-note">نماذج توضيحية/);
+  assert.equal((html.match(/class="lpx-st"/g) || []).length, 2);
+  assert.ok(REGISTRY.get('stories').schema.properties.items.minItems === 2, 'at least two stories');
+});
+
+test('demo video preview: muted inline player that loads nothing until seen, with a sound button', () => {
+  const html = REGISTRY.get('demo_video').render({ heading: 'فيديو', video: { src: 'https://pub-c9deab024d154a8e802f9651f954ec00.r2.dev/hub/v.mp4', title: 'v', poster: 'https://pub-c9deab024d154a8e802f9651f954ec00.r2.dev/hub/p.jpg' }, preview: true }, {}, { lang: 'ar' });
+  assert.match(html, /data-lpx-vprev><video class="lp-video" muted playsinline preload="none"/);
+  assert.match(html, /data-lpx-sound>.*شغّل بالصوت/s);
+  const plain = REGISTRY.get('demo_video').render({ video: { src: 'https://pub-c9deab024d154a8e802f9651f954ec00.r2.dev/hub/v.mp4', title: 'v' } }, {}, { lang: 'ar' });
+  assert.match(plain, /controls preload="none"/, 'without preview the video is unchanged');
+});
+
+test('before/after toggle and client badges marquee', () => {
+  const ba = REGISTRY.get('before_after').render({ before: { title: 'قبل', points: ['ضياع'] }, after: { title: 'بعد', points: ['ترتيب'] } }, { variant: 'toggle' }, { lang: 'ar' });
+  assert.match(ba, /data-lpx-flip data-side="after"/);
+  assert.match(ba, /data-card="before".*data-card="after"/s);
+  const knowledge = new Map([['logo.a', { data: { name: 'IBP Insure', note: 'منصة وساطة تأمين' } }], ['logo.b', { data: { name: 'نقلة لوجستيك' } }]]);
+  const lg = REGISTRY.get('logos').render({ heading: 'منصات بنيناها', items: [{ source: 'logo.a' }, { source: 'logo.b' }] }, { variant: 'badges' }, { lang: 'ar', knowledge });
+  assert.match(lg, /lpx-badges-track/);
+  assert.match(lg, /lpx-badge-m" aria-hidden="true">IBP<.*<b>IBP Insure<\/b><small>منصة وساطة تأمين<\/small>/s);
+  assert.match(lg, /lpx-badges-dup" aria-hidden="true"/, 'second copy for a seamless loop is hidden from screen readers');
+  const strip = REGISTRY.get('logos').render({ items: [{ source: 'logo.a' }] }, { variant: 'strip' }, { lang: 'ar', knowledge });
+  assert.match(strip, /<div class="lp-logo"><span>IBP Insure<\/span><\/div>/);
+  assert.doesNotMatch(strip, /lpx-badge/);
+});
+
+test('pricing: one service\'s live packages, "starts at" label, a by-scope package without a currency (owner 6.71)', () => {
+  const pricing = new Map([['smart-website', { name: 'الموقع الذكي', currency: 'SAR', note: 'غير شاملة الضريبة', plans: [
+    { key: 'presence', name: 'الحضور الذكي', price: '5,900', from: true, features: ['تصميم مخصص'] },
+    { key: 'smart', name: 'الموقع الذكي', price: '14,900', from: true, highlight: true },
+    { key: 'enterprise', name: 'الشركات', custom: true }] }]]);
+  const meet = { label: 'احجز اجتماعاً مع فريقنا', action: 'form', href: 'consult' };
+  const html = REGISTRY.get('pricing').render({ service: 'smart-website', cta, custom_cta: meet }, {}, { lang: 'ar', pricing });
+  assert.match(html, /<small class="lp-price-from">يبدأ من<\/small> <span class="mono">5,900<\/span>/);
+  assert.match(html, /lp-plan is-hi"><p class="lp-plan-badge">/);
+  assert.match(html, /<p class="lp-price lp-price-custom">حسب النطاق<\/p>.*احجز اجتماعاً مع فريقنا/s);
+  assert.match(html, /lp-pricing-terms">غير شاملة الضريبة/);
+  assert.equal(REGISTRY.get('pricing').render({ service: 'missing', cta }, {}, { lang: 'ar', pricing }), '', 'no live prices: nothing rendered');
+});
+
+test('simulation: sector-style scenes with rail, typed fields, rows, metrics, log, toast', () => {
+  const props = { heading: 'محاكاة', scenes: [
+    { label: 'التحقق', title: 'نفاذ يتحقق', text: 'نص', screen_title: 'نظامك', fields: [{ label: 'الهوية', value: '10•••••472' }],
+      rows: [{ label: 'اتصال', state: 'done' }, { label: 'تحقق', state: 'live' }], metrics: [{ label: 'طلبات', value: 128, suffix: '' }],
+      log: ['POST /verify 200'], toast: { title: 'تم', text: 'اكتمل' } },
+    { label: 'النتيجة', title: 'فاتورة', text: 'نص' }] };
+  const html = R('simulation', props);
+  assert.match(html, /data-lpx-sim2/);
+  assert.equal((html.match(/data-go=/g) || []).length, 2);
+  assert.match(html, /data-type="10•••••472"/);
+  assert.match(html, /data-count="128"/);
+  assert.match(html, /data-toast/);
+  const ok = validateDoc({ sections: [{ id: 's', type: 'simulation', props }] });
+  assert.equal(ok.length, 0, ok.join('; '));
+});
+
+test('landing asset version is a content hash so CSS/JS changes bust caches (owner 6.103)', () => {
+  const { ASSET_V } = require('../src/modules/landing/render');
+  assert.match(ASSET_V, /^[0-9a-f]{12}$/);
+  const fs = require('fs'); const path = require('path');
+  const css = fs.readFileSync(path.join(__dirname, '../src/modules/landing/assets/page.css'), 'utf8');
+  assert.match(css, /\.lpx-sim2\{/);
+  assert.match(css, /scroll-margin-top:96px/);
+});
