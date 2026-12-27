@@ -2151,8 +2151,11 @@
     const out = h('div');
     const body = h('div');
     const stepsBar = h('ol', { class: 'onb-steps', 'aria-label': 'خطوات إنشاء المنشأة' });
+    const progress = h('div', { class: 'onb-progress', 'aria-hidden': 'true' }, h('i'));
+    const stepHead = (t, d) => h('div', { class: 'step-head' }, h('h2', null, t), h('p', null, d));
     const STEP_AR = ['حسابك', 'اسم المستخدم وصفحتك', 'نوع النشاط', 'الباقة والتجربة'];
     const drawSteps = () => {
+      progress.firstChild.style.width = (Math.min(state.step, 4) / 4 * 100) + '%';
       clear(stepsBar);
       STEP_AR.forEach((label, i) => {
         stepsBar.appendChild(h('li', { class: state.step === i + 1 ? 'on' : state.step > i + 1 ? 'done' : '',
@@ -2178,6 +2181,7 @@
         pw.input.value = state.password;
         pw.input.dispatchEvent(new Event('input'));
         body.append(
+          stepHead('حسابك', 'بيانات دخولك للوحة منشأتك.'),
           fld('اسمك', name), fld('البريد الإلكتروني', email), pw.node,
           navRow(null, 'التالي: اسم المستخدم', () => {
             state.name = name.value.trim(); state.email = email.value.trim();
@@ -2239,6 +2243,7 @@
         });
         paint(); if (state.username) check();
         body.append(
+          stepHead('اسم المستخدم وصفحتك', 'هذا رابط صفحة منشأتك الذي يراه عملاؤك.'),
           fld('اسم منشأتك', business),
           h('label', { class: 'f' }, h('span', null, 'اسم المستخدم — رابط صفحتك'),
             h('span', { class: 'username-wrap', dir: 'ltr' },
@@ -2267,16 +2272,18 @@
             'aria-checked': state.activity === key ? 'true' : 'false',
             class: 'activity-card' + (state.activity === key ? ' on' : ''),
             onclick: () => { state.activity = key; draw(); } },
+            h('span', { class: 'pick-check', 'aria-hidden': 'true' }, '✓'),
             h('b', null, label), h('span', null, desc));
           cards.appendChild(btn);
         }
         body.append(
-          h('p', { class: 'muted' }, 'اختر الأقرب لنشاطك؛ يضبط صفحتك ووحداتك الافتراضية، وتقدر تغيّره لاحقًا من الإعدادات.'),
+          stepHead('نوع النشاط', 'اختر الأقرب لنشاطك؛ يضبط صفحتك ووحداتك الافتراضية، وتقدر تغيّره لاحقًا من الإعدادات.'),
           cards,
           navRow('السابق', 'التالي: الباقة', () => { state.step = 4; draw(); }));
       } else if (state.step === 4) {
         const plansWrap = h('div', { class: 'plan-pick' }, h('p', { class: 'muted' }, 'جارٍ تحميل الباقات…'));
         body.append(
+          stepHead('الباقة والتجربة', 'اختر باقتك وابدأ فترتك التجريبية المجانية.'),
           h('div', { class: 'alert info' },
             'تبدأ بفترة تجريبية مجانية على الباقة التي تختارها، بكل وحداتها. ' +
             'لا نطلب بطاقة الآن؛ تدفع من قسم الفوترة متى قررت الاستمرار.'),
@@ -2312,6 +2319,7 @@
               'aria-checked': on ? 'true' : 'false',
               class: 'plan-pick-card' + (on ? ' on' : ''),
               onclick: () => { state.plan = p.slug; draw(); } },
+              h('span', { class: 'pick-check', 'aria-hidden': 'true' }, '✓'),
               h('span', { class: 'row' }, h('b', null, p.name_ar || p.slug),
                 h('span', { class: 'spacer' }),
                 Number(p.price_monthly) > 0
@@ -2343,7 +2351,7 @@
     }
     authShell('أنشئ منشأتك على NX Orbit',
       'صفحة لنشاطك ولوحة كاملة لإدارته. أربع خطوات قصيرة وتبدأ تجربتك المجانية.',
-      stepsBar, out, body);
+      stepsBar, progress, out, body);
     draw();
   }
   // ---------------- router ----------------

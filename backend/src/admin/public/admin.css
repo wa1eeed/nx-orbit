@@ -1955,3 +1955,7 @@ html[data-admin-theme="dark"] .ct-tag{background:#1C2E4A;color:#C9D8EC}
   .main.saas table.cards td.saas-actions::before{content:none}
 }
 html[data-admin-theme="dark"] .main.saas table.cards tr{background:#111C2E;border-color:#263A58}
+
+/* auth links: colour + weight, never underline (2026-12-28) */
+.login-wrap a{text-decoration:none;font-weight:700}
+.login-wrap a:hover{text-decoration:none;color:var(--orb-accent,#0F766E)}

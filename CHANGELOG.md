@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased] — 2026-12-28 (auth + onboarding redesign)
+
+- Subscriber login/register are now a centered card on a branded orbit
+  backdrop (light default, dark toggle respected) instead of a form
+  pushed to one side with empty space opposite; links (forgot password,
+  sign in, create account) use colour + weight with no underline, in the
+  subscriber panel and the super-admin login alike.
+- Onboarding steps redesigned: numbered progress with labels and a
+  progress bar, per-step title + helper text, polished selectable
+  activity/plan cards with an obvious selected state, prominent
+  `orbit.nx.sa/` username preview, consistent back/next buttons.
+  All existing behaviour kept (live availability, domain note,
+  remember-me, show/hide password, strength meter, validation).
+- Subscriber asset version bumped to `?v=3`.
+
 ## [1.1.0] — 2026-12-27 (SaaS parity, billing, username pages)
 
 - Subscriber panel parity: overview statistics with 14-day charts and
