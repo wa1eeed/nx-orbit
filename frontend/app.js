@@ -5,7 +5,22 @@
    /pay-order/:ref?token=  (also accepted under /en/) */
 
 var VAT_RATE = 0.15; /* Saudi VAT, used only for the live estimate; server total is authoritative. */
-var config = { blog_url: null, site_name: 'NX Orbit', payment_enabled: null, payment_mode: null };
+var config = { blog_url: null, site_name: 'NX Orbit', payment_enabled: null, payment_mode: null,
+  theme: null, shipping_flat: 0, contact_email: null, mail_configured: false };
+var client = null; /* signed-in storefront client, or null (guest) */
+var authChecked = false;
+try {
+  var savedTheme = window.localStorage.getItem('orbit_theme');
+  if (savedTheme) document.documentElement.setAttribute('data-theme', savedTheme);
+} catch (e) { /* private mode */ }
+function applyTheme(theme) {
+  if (!theme) return;
+  document.documentElement.setAttribute('data-theme', theme);
+  try { window.localStorage.setItem('orbit_theme', theme); } catch (e) { /* ignore */ }
+  var meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content',
+    { orbital: '#070b16', light: '#f6f8fc', teal: '#03211e', sand: '#faf3e6' }[theme] || '#070b16');
+}
 var configLoaded = false;
 var renderToken = 0;
 
@@ -104,10 +119,60 @@ var STR = {
     orderLoadError: 'تعذّر تحميل بيانات الطلب. تأكد من الرابط وحاول مرة أخرى.',
     notFoundTitle: 'الصفحة غير موجودة', notFoundBody: 'الرابط الذي فتحته غير موجود في المتجر. عد إلى الرئيسية أو تصفح الخدمات.',
     loading: 'جارٍ التحميل…',
+    navProducts: 'المنتجات', navSubscriptions: 'الاشتراكات', navBooking: 'الحجوزات',
+    navLogin: 'تسجيل الدخول', navRegister: 'إنشاء حساب', navAccount: 'حسابي',
+    kindService: 'خدمة', kindDigital: 'منتج رقمي', kindPhysical: 'منتج ملموس',
+    kindSubscription: 'اشتراك شهري', kindBooking: 'حجز موعد',
+    inStock: function (n) { return 'متوفر: ' + n; }, outOfStock: 'نفد المخزون',
+    weight: function (g) { return g >= 1000 ? 'الوزن: ' + (g / 1000) + ' كجم' : 'الوزن: ' + g + ' جم'; },
+    shippingFee: 'رسوم الشحن', freeShipping: 'شحن مجاني',
+    productsTitle: 'منتجات ملموسة تصلك بالشحن', productsLead: 'منتجات حقيقية بمخزون معلن ورسوم شحن واضحة قبل تأكيد الطلب، وتوصيل لعنوانك.',
+    productsEmpty: 'لا منتجات منشورة بعد. أرسل استفسارك وسنرد عليك بما يتوفر.',
+    subsTitle: 'اشتراكات شهرية', subsLead: 'باقات شهرية بسعر معلن ومزايا واضحة؛ اشترك وتابع حالة اشتراكك من حسابك.',
+    subsEmpty: 'لا باقات اشتراك منشورة بعد. أرسل استفسارك وسنرد عليك بالمتاح.',
+    perMonth: '/ شهريًا', subscribeNow: 'اشترك الآن',
+    subscribeTitle: 'تأكيد الاشتراك', subscribeLead: 'اشتراك شهري يتجدد باتفاقنا؛ تدفع الشهر الأول الآن ويبدأ اشتراكك بعد تأكيد الدفع.',
+    monthlyNote: 'هذا المبلغ شهري. لا يُفعَّل الاشتراك قبل تأكيد الدفع، وسنتواصل معك قبل أي تجديد.',
+    confirmSubscribe: 'تأكيد الاشتراك',
+    addressTitle: 'عنوان التوصيل', city: 'المدينة', district: 'الحي', street: 'الشارع',
+    building: 'رقم المبنى', postalCode: 'الرمز البريدي', addressNotes: 'ملاحظات التوصيل',
+    errAddress: 'فضلًا أكمل عنوان التوصيل: المدينة والحي والشارع ورقم المبنى.',
+    errPostal: 'الرمز البريدي ٥ أرقام.',
+    bookingTitle: 'حجز موعد', bookingLead: 'اختر الخدمة واليوم والوقت المتاح، ثم أكّد حجزك. الأوقات الممتلئة تظهر معطّلة.',
+    bookingEmpty: 'لا خدمات حجز منشورة بعد. أرسل استفسارك وسنرد عليك بالمتاح.',
+    pickDate: 'اختر اليوم', pickTime: 'اختر الوقت', slotsLoading: 'جارٍ تحميل الأوقات…',
+    slotFull: 'ممتلئ', slotPast: 'انتهى وقته', slotLeft: function (n) { return 'متبقي ' + n; },
+    dayClosed: 'لا مواعيد في هذا اليوم (إجازة أو يوم مغلق). جرّب يومًا آخر.',
+    durationMin: function (n) { return n + ' دقيقة'; }, freeBooking: 'حجز مجاني',
+    confirmBooking: 'تأكيد الحجز', bookingNotes: 'ملاحظات (اختياري)',
+    bookingSuccess: 'تم تأكيد حجزك', bookingWhen: 'موعدك',
+    cancelFree: function (h) { return 'الإلغاء المجاني قبل ' + h + ' ساعة من الموعد.'; },
+    reminderEmail: 'سنرسل لك تذكيرًا بالبريد قبل موعدك.',
+    reminderNone: 'تنبيه: تذكير البريد غير مفعّل حاليًا، احتفظ برقم حجزك وموعدك.',
+    errSlot: 'فضلًا اختر وقتًا متاحًا أولًا.',
+    loginTitle: 'تسجيل الدخول', loginLead: 'ادخل لحسابك لمتابعة طلباتك واشتراكاتك وحجوزاتك.',
+    registerTitle: 'إنشاء حساب', registerLead: 'حساب واحد لمتابعة طلباتك واشتراكاتك وحجوزاتك في مكان واحد.',
+    password: 'كلمة المرور', passwordHint: '٨ أحرف على الأقل.',
+    errPassword: 'كلمة المرور ٨ أحرف على الأقل.',
+    loginBtn: 'دخول', registerBtn: 'إنشاء الحساب', logout: 'تسجيل الخروج',
+    noAccount: 'ما عندك حساب؟', haveAccount: 'عندك حساب؟',
+    accountTitle: 'حسابي', accountOrders: 'طلباتي', accountSubs: 'اشتراكاتي', accountBookings: 'حجوزاتي',
+    accountEmpty: 'لا شيء هنا بعد. تصفح الخدمات والمنتجات والاشتراكات والحجوزات وابدأ أول طلب.',
+    guestNote: 'تقدر تطلب كزائر بدون حساب، أو تسجل دخولك لترتبط طلباتك بحسابك.',
+    subStatus: { awaiting_payment: 'بانتظار الدفع', active: 'فعّال', cancelled: 'ملغي', expired: 'منتهي' },
+    bookingStatus: { confirmed: 'مؤكد', cancelled: 'ملغي', attended: 'تم الحضور', no_show: 'لم يحضر' },
+    periodUntil: 'حتى', orderedOn: 'بتاريخ',
+    footerCtaTitle: 'عندك احتياج ما لقيته؟', footerCtaBody: 'اشرحه باختصار وسنرد عليك بما يمكن تنفيذه وتكلفته ومدته — بدون أي التزام.',
+    footerAccount: 'حسابي', footerContact: 'تواصل معنا',
+    trust1: 'سعر معلن قبل الطلب', trust2: 'طلب برقم مرجعي', trust3: 'ضريبة موضحة في الملخص',
+    backToTop: 'إلى الأعلى',
     fulfillment: {
       new: 'جديد', pending: 'بانتظار البدء', in_progress: 'قيد التنفيذ', processing: 'قيد التنفيذ',
-      delivered: 'تم التسليم', completed: 'مكتمل', cancelled: 'ملغي', canceled: 'ملغي'
-    }
+      waiting_customer: 'بانتظار العميل', shipped: 'تم الشحن',
+      delivered: 'تم التسليم', completed: 'مكتمل', cancelled: 'ملغي', canceled: 'ملغي',
+      awaiting_payment: 'بانتظار الدفع'
+    },
+    fulfillmentPhysical: { in_progress: 'قيد التجهيز', shipped: 'تم الشحن', delivered: 'تم التسليم' }
   },
   en: {
     dir: 'ltr', langName: 'العربية', otherLang: 'ar',
@@ -202,10 +267,60 @@ var STR = {
     orderLoadError: 'Could not load the order details. Check the link and try again.',
     notFoundTitle: 'Page not found', notFoundBody: 'The link you opened does not exist in this store. Go back home or browse the services.',
     loading: 'Loading…',
+    navProducts: 'Products', navSubscriptions: 'Subscriptions', navBooking: 'Booking',
+    navLogin: 'Sign in', navRegister: 'Create account', navAccount: 'My account',
+    kindService: 'Service', kindDigital: 'Digital product', kindPhysical: 'Physical product',
+    kindSubscription: 'Monthly subscription', kindBooking: 'Appointment',
+    inStock: function (n) { return 'In stock: ' + n; }, outOfStock: 'Out of stock',
+    weight: function (g) { return g >= 1000 ? 'Weight: ' + (g / 1000) + ' kg' : 'Weight: ' + g + ' g'; },
+    shippingFee: 'Shipping fee', freeShipping: 'Free shipping',
+    productsTitle: 'Physical products, shipped to you', productsLead: 'Real products with published stock and a clear shipping fee before you confirm, delivered to your address.',
+    productsEmpty: 'No products published yet. Send an inquiry and we will reply with what is available.',
+    subsTitle: 'Monthly subscriptions', subsLead: 'Monthly plans with a published price and clear features; subscribe and track your status from your account.',
+    subsEmpty: 'No subscription plans published yet. Send an inquiry and we will reply with what is available.',
+    perMonth: '/ month', subscribeNow: 'Subscribe now',
+    subscribeTitle: 'Confirm subscription', subscribeLead: 'A monthly subscription renewed by agreement; you pay the first month now and it starts after payment is confirmed.',
+    monthlyNote: 'This amount is monthly. The subscription is not activated before payment is confirmed, and we will contact you before any renewal.',
+    confirmSubscribe: 'Confirm subscription',
+    addressTitle: 'Delivery address', city: 'City', district: 'District', street: 'Street',
+    building: 'Building number', postalCode: 'Postal code', addressNotes: 'Delivery notes',
+    errAddress: 'Please complete the delivery address: city, district, street and building.',
+    errPostal: 'Postal code is 5 digits.',
+    bookingTitle: 'Book an appointment', bookingLead: 'Pick the service, day and an available time, then confirm. Full times are shown disabled.',
+    bookingEmpty: 'No booking services published yet. Send an inquiry and we will reply with what is available.',
+    pickDate: 'Pick a day', pickTime: 'Pick a time', slotsLoading: 'Loading times…',
+    slotFull: 'Full', slotPast: 'Past', slotLeft: function (n) { return n + ' left'; },
+    dayClosed: 'No appointments on this day (closed or blackout). Try another day.',
+    durationMin: function (n) { return n + ' min'; }, freeBooking: 'Free booking',
+    confirmBooking: 'Confirm booking', bookingNotes: 'Notes (optional)',
+    bookingSuccess: 'Your booking is confirmed', bookingWhen: 'Your appointment',
+    cancelFree: function (h) { return 'Free cancellation up to ' + h + ' hours before the appointment.'; },
+    reminderEmail: 'We will email you a reminder before your appointment.',
+    reminderNone: 'Note: email reminders are not enabled yet; keep your booking reference and time.',
+    errSlot: 'Please pick an available time first.',
+    loginTitle: 'Sign in', loginLead: 'Sign in to track your orders, subscriptions and bookings.',
+    registerTitle: 'Create account', registerLead: 'One account to track your orders, subscriptions and bookings in one place.',
+    password: 'Password', passwordHint: 'At least 8 characters.',
+    errPassword: 'Password must be at least 8 characters.',
+    loginBtn: 'Sign in', registerBtn: 'Create account', logout: 'Sign out',
+    noAccount: 'No account yet?', haveAccount: 'Already have an account?',
+    accountTitle: 'My account', accountOrders: 'My orders', accountSubs: 'My subscriptions', accountBookings: 'My bookings',
+    accountEmpty: 'Nothing here yet. Browse services, products, subscriptions and booking to place your first order.',
+    guestNote: 'You can order as a guest, or sign in so orders link to your account.',
+    subStatus: { awaiting_payment: 'Awaiting payment', active: 'Active', cancelled: 'Cancelled', expired: 'Expired' },
+    bookingStatus: { confirmed: 'Confirmed', cancelled: 'Cancelled', attended: 'Attended', no_show: 'No-show' },
+    periodUntil: 'until', orderedOn: 'on',
+    footerCtaTitle: 'Need something you did not find?', footerCtaBody: 'Briefly describe it and we will reply with what we can do, the cost and the timeframe — no commitment.',
+    footerAccount: 'My account', footerContact: 'Contact us',
+    trust1: 'Price published before ordering', trust2: 'Order reference number', trust3: 'VAT shown in the summary',
+    backToTop: 'Back to top',
     fulfillment: {
       new: 'New', pending: 'Pending start', in_progress: 'In progress', processing: 'In progress',
-      delivered: 'Delivered', completed: 'Completed', cancelled: 'Cancelled', canceled: 'Cancelled'
-    }
+      waiting_customer: 'Waiting on customer', shipped: 'Shipped',
+      delivered: 'Delivered', completed: 'Completed', cancelled: 'Cancelled', canceled: 'Cancelled',
+      awaiting_payment: 'Awaiting payment'
+    },
+    fulfillmentPhysical: { in_progress: 'Preparing', shipped: 'Shipped', delivered: 'Delivered' }
   }
 };
 
@@ -241,6 +356,11 @@ function parseRoute() {
   if (seg.length === 2 && seg[0] === 'services') return { lang: lang, page: 'service', slug: seg[1], query: query };
   if (seg.length === 2 && seg[0] === 'checkout') return { lang: lang, page: 'checkout', slug: seg[1], query: query };
   if (seg.length === 1 && seg[0] === 'inquiry') return { lang: lang, page: 'inquiry', query: query };
+  if (seg.length === 1 && ['products', 'subscriptions', 'booking', 'login', 'register', 'account'].indexOf(seg[0]) !== -1) {
+    return { lang: lang, page: seg[0], query: query };
+  }
+  if (seg.length === 2 && seg[0] === 'subscribe') return { lang: lang, page: 'subscribe', slug: seg[1], query: query };
+  if (seg.length === 2 && seg[0] === 'booking') return { lang: lang, page: 'booking-service', slug: seg[1], query: query };
   if (seg.length === 2 && seg[0] === 'thanks') return { lang: lang, page: 'thanks', ref: seg[1], query: query };
   if (seg.length === 2 && seg[0] === 'pay-order') return { lang: lang, page: 'pay', ref: seg[1], query: query };
   return { lang: lang, page: 'notfound', query: query };
@@ -313,6 +433,30 @@ function orbitMarkSvg(cls) {
     '<ellipse cx="60" cy="60" rx="52" ry="21" fill="none" stroke="rgba(233,196,106,.55)" stroke-width="1.6" transform="rotate(38 60 60)"></ellipse>' +
     '<circle cx="103" cy="37" r="5" fill="#f4f6fb"></circle></svg>';
 }
+function kindLabel(kind, t) {
+  return { service: t.kindService, digital: t.kindDigital, physical: t.kindPhysical,
+    subscription: t.kindSubscription, booking: t.kindBooking }[kind] || t.kindService;
+}
+function kindBadge(kind, t) {
+  return '<span class="kind-badge kind-badge--' + esc(kind || 'service') + '">' + esc(kindLabel(kind, t)) + '</span>';
+}
+function storeCfg() { return config.store || {}; }
+function moduleOn(name) {
+  var m = storeCfg().modules;
+  return !m || m[name] !== false;
+}
+function featuredFirst(items) {
+  var fav = storeCfg().featured || [];
+  if (!fav.length) return items;
+  return items.slice().sort(function (a, b) {
+    var ia = fav.indexOf(a.slug), ib = fav.indexOf(b.slug);
+    return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+  });
+}
+function shippingFeeFor(item) {
+  if (!item || item.kind !== 'physical') return 0;
+  return item.shipping_fee != null ? Number(item.shipping_fee) : Number(config.shipping_flat || 0);
+}
 function navigate(path) {
   window.history.pushState({}, '', path);
   render();
@@ -340,6 +484,11 @@ function renderChrome(route) {
   var siteName = $('[data-site-name]'); if (siteName) siteName.textContent = config.site_name || 'NX Orbit';
   var brand = $('[data-brand-link]'); if (brand) brand.setAttribute('href', homePath(route.lang));
   var admin = $('[data-admin-link]'); if (admin) admin.textContent = t.admin;
+  var accountLink = $('[data-account-link]');
+  if (accountLink) {
+    accountLink.textContent = client ? t.navAccount : t.navLogin;
+    accountLink.setAttribute('href', prefix(route.lang) + (client ? '/account' : '/login'));
+  }
   var langSwitch = $('[data-lang-switch]');
   if (langSwitch) {
     langSwitch.textContent = t.langName;
@@ -351,12 +500,29 @@ function renderChrome(route) {
   if (nav) {
     nav.setAttribute('aria-label', t.navLabel);
     var blog = safeUrl(config.blog_url); if (blog && route.lang === 'en') blog = blog.replace('/ar/blog', '/en/blog');
-    var items = [
-      { href: homePath(route.lang), label: t.navHome, current: route.page === 'home', nav: true },
-      { href: homePath(route.lang) + '#services', label: t.navServices, current: route.page === 'service' || route.page === 'checkout', nav: true }
-    ];
-    if (blog) items.push({ href: blog, label: t.navBlog, current: false, external: true });
+    /* Menu order follows the activity preset's section order (emphasis),
+       and disabled modules disappear from the menu entirely. */
+    var moduleItems = {
+      services: { href: homePath(route.lang) + '#services', label: t.navServices, current: route.page === 'service' || route.page === 'checkout', nav: true },
+      products: { href: prefix(route.lang) + '/products', label: t.navProducts, current: route.page === 'products', nav: true },
+      subscriptions: { href: prefix(route.lang) + '/subscriptions', label: t.navSubscriptions, current: route.page === 'subscriptions' || route.page === 'subscribe', nav: true },
+      booking: { href: prefix(route.lang) + '/booking', label: t.navBooking, current: route.page === 'booking' || route.page === 'booking-service', nav: true }
+    };
+    var sectionOrder = (storeCfg().sections || ['services', 'products', 'subscriptions', 'booking']);
+    var items = [{ href: homePath(route.lang), label: t.navHome, current: route.page === 'home', nav: true }];
+    sectionOrder.forEach(function (key) {
+      var mod = key === 'booking' ? 'bookings' : key;
+      if (moduleItems[key] && moduleOn(mod)) items.push(moduleItems[key]);
+    });
+    ['services', 'products', 'subscriptions', 'booking'].forEach(function (key) {
+      var mod = key === 'booking' ? 'bookings' : key;
+      if (sectionOrder.indexOf(key) === -1 && moduleOn(mod)) items.push(moduleItems[key]);
+    });
+    if (blog && moduleOn('blog')) items.push({ href: blog, label: t.navBlog, current: false, external: true });
     items.push({ href: prefix(route.lang) + '/inquiry', label: t.navInquiry, current: route.page === 'inquiry', nav: true });
+    items.push({ href: prefix(route.lang) + (client ? '/account' : '/login'),
+      label: client ? t.navAccount : t.navLogin,
+      current: ['account', 'login', 'register'].indexOf(route.page) !== -1, nav: true });
     nav.innerHTML = items.map(function (i) {
       return '<a href="' + esc(i.href) + '"' + (i.nav ? ' data-nav' : '') +
         (i.external ? ' target="_blank" rel="noopener"' : '') +
@@ -370,23 +536,59 @@ function renderChrome(route) {
   if (footer) {
     var blogUrl = safeUrl(config.blog_url); if (blogUrl && route.lang === 'en') blogUrl = blogUrl.replace('/ar/blog', '/en/blog');
     var year = new Date().getFullYear();
+    var pfx = prefix(route.lang);
+    var contact = config.contact_email
+      ? '<ul class="footer-contact"><li><a href="mailto:' + esc(config.contact_email) + '" dir="ltr">' +
+        esc(config.contact_email) + '</a></li></ul>' : '';
     footer.innerHTML =
-      '<div class="container footer-inner">' +
-        '<div class="footer-brand"><strong>' + esc(config.site_name || 'NX Orbit') + '</strong>' +
-        '<p>' + esc(t.footerAbout) + '</p></div>' +
-        '<div class="footer-col"><h3>' + esc(t.footerStore) + '</h3><ul>' +
-          '<li><a href="' + homePath(route.lang) + '" data-nav>' + esc(t.navHome) + '</a></li>' +
-          '<li><a href="' + homePath(route.lang) + '#services" data-nav>' + esc(t.navServices) + '</a></li>' +
-          '<li><a href="' + prefix(route.lang) + '/inquiry" data-nav>' + esc(t.navInquiry) + '</a></li>' +
-        '</ul></div>' +
-        '<div class="footer-col"><h3>' + esc(t.footerMore) + '</h3><ul>' +
-          (blogUrl ? '<li><a href="' + esc(blogUrl) + '" target="_blank" rel="noopener">' + esc(t.navBlog) + '</a></li>' : '') +
-          '<li><a href="/admin">' + esc(t.admin) + '</a></li>' +
-          '<li><a href="' + esc(otherLangPath(route)) + '" data-nav lang="' + t.otherLang + '">' + esc(t.langName) + '</a></li>' +
-        '</ul></div>' +
-      '</div>' +
-      '<div class="container footer-bottom"><span>' + esc(t.footerRights(year, config.site_name || 'NX Orbit')) + '</span>' +
-      '<span>' + esc(t.footerNote) + '</span></div>';
+      '<div class="container">' +
+        '<div class="footer-cta"><div><span class="eyebrow">' + esc(t.navInquiry) + '</span>' +
+          '<h2>' + esc(t.footerCtaTitle) + '</h2><p>' + esc(t.footerCtaBody) + '</p></div>' +
+          '<div class="footer-cta-actions">' +
+            '<a class="btn btn--gold" href="' + pfx + '/inquiry" data-nav>' + esc(t.emptyCta) + '</a>' +
+            (config.contact_email ? '<a class="btn btn--ghost" href="mailto:' + esc(config.contact_email) +
+              '" dir="ltr">' + esc(config.contact_email) + '</a>' : '') +
+          '</div></div>' +
+        '<div class="footer-inner">' +
+          '<div class="footer-brand">' +
+            '<a class="brand" href="' + homePath(route.lang) + '" data-nav aria-label="NX Orbit">' +
+              orbitMarkSvg('brand-mark') +
+              '<span class="brand-text"><strong>' + esc(config.site_name || 'NX Orbit') + '</strong>' +
+              '<small>' + esc(t.tagline) + '</small></span></a>' +
+            '<p>' + esc(t.footerAbout) + '</p>' + contact +
+            '<ul class="footer-trust"><li>' + esc(t.trust1) + '</li><li>' + esc(t.trust2) +
+              '</li><li>' + esc(t.trust3) + '</li></ul>' +
+          '</div>' +
+          '<div class="footer-col"><h3>' + esc(t.footerStore) + '</h3><ul>' +
+            (moduleOn('services') ? '<li><a href="' + homePath(route.lang) + '#services" data-nav>' + esc(t.navServices) + '</a></li>' : '') +
+            (moduleOn('products') ? '<li><a href="' + pfx + '/products" data-nav>' + esc(t.navProducts) + '</a></li>' : '') +
+            (moduleOn('subscriptions') ? '<li><a href="' + pfx + '/subscriptions" data-nav>' + esc(t.navSubscriptions) + '</a></li>' : '') +
+            (moduleOn('bookings') ? '<li><a href="' + pfx + '/booking" data-nav>' + esc(t.navBooking) + '</a></li>' : '') +
+          '</ul></div>' +
+          '<div class="footer-col"><h3>' + esc(t.footerAccount) + '</h3><ul>' +
+            (client
+              ? '<li><a href="' + pfx + '/account" data-nav>' + esc(t.navAccount) + '</a></li>'
+              : '<li><a href="' + pfx + '/login" data-nav>' + esc(t.navLogin) + '</a></li>' +
+                '<li><a href="' + pfx + '/register" data-nav>' + esc(t.navRegister) + '</a></li>') +
+            '<li><a href="' + pfx + '/inquiry" data-nav>' + esc(t.navInquiry) + '</a></li>' +
+            '<li><a href="/admin">' + esc(t.admin) + '</a></li>' +
+          '</ul></div>' +
+          '<div class="footer-col"><h3>' + esc(t.footerMore) + '</h3><ul>' +
+            '<li><a href="' + homePath(route.lang) + '" data-nav>' + esc(t.navHome) + '</a></li>' +
+            (blogUrl && moduleOn('blog') ? '<li><a href="' + esc(blogUrl) + '" target="_blank" rel="noopener">' + esc(t.navBlog) + '</a></li>' : '') +
+            '<li><a href="' + esc(otherLangPath(route)) + '" data-nav lang="' + t.otherLang + '">' + esc(t.langName) + '</a></li>' +
+          '</ul></div>' +
+        '</div>' +
+        '<div class="footer-bottom"><span>' + esc(t.footerRights(year, config.site_name || 'NX Orbit')) + '</span>' +
+          '<span>' + esc(t.footerNote) + '</span>' +
+          '<a class="footer-top-btn" href="#main" data-back-top aria-label="' + esc(t.backToTop) + '">' +
+            '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></a>' +
+        '</div>' +
+      '</div>';
+    var topBtn = $('[data-back-top]', footer);
+    if (topBtn) topBtn.addEventListener('click', function (e) {
+      e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
   }
 }
 
@@ -399,7 +601,7 @@ function selectedAddons(item, ids) {
 /* Add-on prices are treated as per-unit (multiplied by qty), matching the
    checkout payload of qty + addon_ids. Returns subtotal/VAT/total where
    total always includes VAT for display. */
-function computeTotals(item, qty, addonIds) {
+function computeTotals(item, qty, addonIds, shippingFee) {
   var unit = Number(item.price_amount) || 0;
   var addons = selectedAddons(item, addonIds);
   var addonsUnit = addons.reduce(function (s, a) { return s + (Number(a.price_amount) || 0); }, 0);
@@ -414,10 +616,12 @@ function computeTotals(item, qty, addonIds) {
     vat = subtotal * VAT_RATE;
     total = subtotal + vat;
   }
-  return { unit: unit, addons: addons, addonsUnit: addonsUnit, subtotal: subtotal, vat: vat, total: total };
+  var shipping = Math.max(0, Number(shippingFee) || 0);
+  return { unit: unit, addons: addons, addonsUnit: addonsUnit, subtotal: subtotal, vat: vat,
+    shipping: shipping, total: total + shipping };
 }
-function summaryHtml(item, qty, addonIds, t, lang) {
-  var c = computeTotals(item, qty, addonIds);
+function summaryHtml(item, qty, addonIds, t, lang, shippingFee) {
+  var c = computeTotals(item, qty, addonIds, shippingFee);
   var cur = item.currency || 'SAR';
   var lines = '<li><span>' + esc(localField(item, 'name', lang)) + ' × ' + qty + '</span><strong>' +
     esc(money(c.unit * qty, cur, lang)) + '</strong></li>';
@@ -427,6 +631,10 @@ function summaryHtml(item, qty, addonIds, t, lang) {
   });
   lines += '<li><span>' + esc(t.subtotal) + '</span><strong>' + esc(money(c.subtotal, cur, lang)) + '</strong></li>';
   lines += '<li><span>' + esc(t.vat) + '</span><strong>' + esc(money(c.vat, cur, lang)) + '</strong></li>';
+  if (c.shipping > 0 || (item.kind === 'physical')) {
+    lines += '<li><span>' + esc(t.shippingFee) + '</span><strong>' +
+      esc(c.shipping > 0 ? money(c.shipping, cur, lang) : t.freeShipping) + '</strong></li>';
+  }
   return '<ul class="summary-lines">' + lines + '</ul>' +
     '<div class="summary-total"><span class="total-label">' + esc(t.totalInclVat) + '</span>' +
     '<span class="total-value">' + esc(money(c.total, cur, lang)) + '</span></div>' +
@@ -579,33 +787,152 @@ function serviceCard(item, route) {
   var media = img
     ? '<img src="' + esc(img) + '" alt="' + esc(name) + '" loading="lazy">'
     : orbitMarkSvg('');
-  var delivery = item.delivery_days != null && Number(item.delivery_days) > 0
+  var delivery = item.delivery_days != null && Number(item.delivery_days) > 0 && item.kind !== 'physical'
     ? '<span>' + esc(t.deliveryIn(Number(item.delivery_days))) + '</span>' : '';
+  var stock = item.kind === 'physical'
+    ? '<span class="stock-note' + (item.in_stock ? '' : ' stock-note--out') + '">' +
+      esc(item.in_stock ? t.inStock(item.stock_qty) : t.outOfStock) + '</span>' +
+      '<span>' + esc(shippingFeeFor(item) > 0
+        ? t.shippingFee + ': ' + money(shippingFeeFor(item), item.currency, lang) : t.freeShipping) + '</span>'
+    : '';
+  var soldOut = item.kind === 'physical' && !item.in_stock;
   return '<article class="service-card">' +
     '<div class="service-card-media">' + media + '</div>' +
     '<div class="service-card-body">' +
+      '<p style="margin:0">' + kindBadge(item.kind, t) + '</p>' +
       '<h3><a href="' + detailHref + '" data-nav>' + esc(name) + '</a></h3>' +
       (summary ? '<p class="service-summary">' + esc(summary) + '</p>' : '<p class="service-summary"></p>') +
-      '<div class="service-meta">' + delivery + '</div>' +
+      '<div class="service-meta">' + delivery + stock + '</div>' +
       '<div class="service-price-row"><span class="price">' + esc(money(item.price_amount, item.currency, lang)) + '</span>' +
       '<span class="price-note">' + esc(item.vat_included ? t.vatIncluded : t.vatExcluded) + '</span></div>' +
       '<div class="service-card-actions">' +
-        '<a class="btn btn--gold" href="' + checkoutHref + '" data-nav>' + esc(t.orderNow) + '</a>' +
+        (soldOut
+          ? '<button type="button" class="btn btn--ghost" disabled>' + esc(t.outOfStock) + '</button>'
+          : '<a class="btn btn--gold" href="' + checkoutHref + '" data-nav>' + esc(t.orderNow) + '</a>') +
         '<a class="btn btn--ghost" href="' + detailHref + '" data-nav>' + esc(t.details) + '</a>' +
       '</div>' +
     '</div></article>';
 }
+function planCard(plan, route) {
+  var t = STR[route.lang], lang = route.lang;
+  var name = localField(plan, 'name', lang);
+  var desc = localField(plan, 'description', lang);
+  var features = String(localField(plan, 'features', lang) || '').split('\n')
+    .map(function (x) { return x.trim(); }).filter(Boolean);
+  return '<article class="service-card plan-card"><div class="service-card-body">' +
+    '<p style="margin:0">' + kindBadge('subscription', t) + '</p>' +
+    '<h3>' + esc(name) + '</h3>' +
+    (desc ? '<p class="service-summary">' + esc(desc) + '</p>' : '') +
+    (features.length ? '<ul class="plan-features">' + features.map(function (f) {
+      return '<li>' + esc(f) + '</li>'; }).join('') + '</ul>' : '<p class="service-summary"></p>') +
+    '<div class="service-price-row"><span class="price">' + esc(money(plan.price_monthly, plan.currency, lang)) +
+    '</span><span class="per-month">' + esc(t.perMonth) + '</span>' +
+    '<span class="price-note">' + esc(plan.vat_included ? t.vatIncluded : t.vatExcluded) + '</span></div>' +
+    '<div class="service-card-actions"><a class="btn btn--gold" href="' + prefix(lang) +
+    '/subscribe/' + encodeURIComponent(plan.slug) + '" data-nav>' + esc(t.subscribeNow) + '</a></div>' +
+    '</div></article>';
+}
+function bookingCard(svc, route) {
+  var t = STR[route.lang], lang = route.lang;
+  var name = localField(svc, 'name', lang);
+  var desc = localField(svc, 'description', lang);
+  return '<article class="service-card"><div class="service-card-body">' +
+    '<p style="margin:0">' + kindBadge('booking', t) + '</p>' +
+    '<h3>' + esc(name) + '</h3>' +
+    (desc ? '<p class="service-summary">' + esc(desc) + '</p>' : '<p class="service-summary"></p>') +
+    '<div class="service-meta"><span>' + esc(t.durationMin(svc.duration_min)) + '</span>' +
+    '<span>' + esc(t.cancelFree(svc.cancel_free_hours)) + '</span></div>' +
+    '<div class="service-price-row"><span class="price">' +
+    esc(Number(svc.price_amount) > 0 ? money(svc.price_amount, 'SAR', lang) : t.freeBooking) + '</span></div>' +
+    '<div class="service-card-actions"><a class="btn btn--gold" href="' + prefix(lang) +
+    '/booking/' + encodeURIComponent(svc.slug) + '" data-nav>' + esc(t.navBooking) + '</a></div>' +
+    '</div></article>';
+}
+function sectionShell(id, eyebrow, title, lead, regionAttr) {
+  return '<section class="section" id="' + id + '" aria-labelledby="' + id + '-title">' +
+    '<div class="section-head"><span class="eyebrow">' + esc(eyebrow) + '</span>' +
+    '<h2 id="' + id + '-title">' + esc(title) + '</h2>' +
+    (lead ? '<p class="lead">' + esc(lead) + '</p>' : '') + '</div>' +
+    '<div ' + regionAttr + '><div class="skeleton-grid"><div class="skeleton"></div>' +
+    '<div class="skeleton"></div><div class="skeleton"></div></div></div></section>';
+}
+function emptyStateHtml(t, route, body) {
+  return '<div class="state-card">' + orbitMarkSvg('state-icon') +
+    '<h3>' + esc(t.emptyTitle) + '</h3><p>' + esc(body) + '</p>' +
+    '<a class="btn btn--gold" href="' + prefix(route.lang) + '/inquiry" data-nav>' + esc(t.emptyCta) + '</a></div>';
+}
+function loadInto(region, token, fetcher, renderItems, t, route, emptyBody) {
+  if (!region) return;
+  fetcher().then(function (data) {
+    if (token !== renderToken) return;
+    var items = (data && data.items) || [];
+    region.innerHTML = items.length ? renderItems(items) : emptyStateHtml(t, route, emptyBody);
+  }).catch(function (err) {
+    if (token !== renderToken) return;
+    region.innerHTML = '<div class="state-card state-card--error">' + orbitMarkSvg('state-icon') +
+      '<h3>' + esc(t.loadErrorTitle) + '</h3><p>' + esc(errText(err, t)) + '</p></div>';
+  });
+}
 function viewHome(route, main, token) {
   var t = STR[route.lang], lang = route.lang;
+  var store = storeCfg();
+  var hero = store.hero || {};
+  var heroTitle = (lang === 'ar' ? hero.title_ar : hero.title_en) || '';
+  var heroSub = (lang === 'ar' ? hero.subtitle_ar : hero.subtitle_en) || '';
+  var heroCta = (lang === 'ar' ? hero.cta_ar : hero.cta_en) || '';
   document.title = t.titleHome;
+  var order = (store.sections && store.sections.length ? store.sections
+    : ['services', 'products', 'subscriptions', 'booking', 'how', 'faq', 'inquiry']);
+  var hidden = {};
+  (store.hidden_sections || []).forEach(function (x) { hidden[x] = true; });
+  var faqItems = ((store.seo && store.seo.faq) || [])
+    .map(function (f) { return lang === 'ar' ? [f.q_ar, f.a_ar] : [f.q_en, f.a_en]; })
+    .filter(function (qa) { return qa[0] && qa[1]; });
+  if (!faqItems.length) faqItems = t.faq;
+  var sections = {
+    services: moduleOn('services') && !hidden.services
+      ? sectionShell('services', t.servicesEyebrow, t.servicesTitle, t.servicesLead, 'data-services-region') : '',
+    products: moduleOn('products') && !hidden.products
+      ? sectionShell('products', t.navProducts, t.productsTitle, t.productsLead, 'data-products-region') : '',
+    subscriptions: moduleOn('subscriptions') && !hidden.subscriptions
+      ? sectionShell('subscriptions', t.navSubscriptions, t.subsTitle, t.subsLead, 'data-plans-region') : '',
+    booking: moduleOn('bookings') && !hidden.booking
+      ? sectionShell('booking', t.navBooking, t.bookingTitle, t.bookingLead, 'data-booking-region') : '',
+    how: !hidden.how
+      ? '<section class="section" aria-labelledby="how-title"><div class="section-head">' +
+        '<span class="eyebrow">' + esc(t.howEyebrow) + '</span><h2 id="how-title">' + esc(t.howTitle) + '</h2></div>' +
+        '<div class="steps-grid">' + [1, 2, 3].map(function (n) {
+          return '<article class="step-card"><span class="step-num" aria-hidden="true">' + n + '</span>' +
+            '<h3>' + esc(t['step' + n + 'Title']) + '</h3><p>' + esc(t['step' + n + 'Body']) + '</p></article>';
+        }).join('') + '</div></section>' : '',
+    faq: !hidden.faq
+      ? '<section class="section" aria-labelledby="faq-title"><div class="section-head">' +
+        '<span class="eyebrow">' + esc(t.faqEyebrow) + '</span><h2 id="faq-title">' + esc(t.faqTitle) + '</h2></div>' +
+        '<div class="faq-list">' + faqItems.map(function (qa) {
+          return '<details class="faq-item"><summary>' + esc(qa[0]) + '</summary>' +
+            '<div class="faq-body"><p>' + esc(qa[1]) + '</p></div></details>';
+        }).join('') + '</div></section>' : '',
+    inquiry: !hidden.inquiry
+      ? '<section class="cta-band" aria-labelledby="cta-title"><div>' +
+        '<h2 id="cta-title">' + esc(t.inquiryBandTitle) + '</h2><p>' + esc(t.inquiryBandBody) + '</p></div>' +
+        '<a class="btn btn--teal" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.inquiryBandCta) + '</a></section>' +
+        '<section class="section" aria-labelledby="quick-inquiry-title"><div class="split split--even">' +
+        '<div><span class="eyebrow">' + esc(t.navInquiry) + '</span>' +
+        '<h2 id="quick-inquiry-title">' + esc(t.quickInquiryTitle) + '</h2>' +
+        '<p class="lead">' + esc(t.inquiryBandBody) + '</p></div>' +
+        '<div class="panel panel--flat">' + inquiryFormHtml(route, { compact: true }) + '</div>' +
+        '</div></section>' : ''
+  };
   main.innerHTML = '<div class="container">' +
     '<section class="hero"><div>' +
       '<span class="eyebrow">' + esc(t.heroEyebrow) + '</span>' +
-      '<h1>' + esc(t.heroTitleA) + '<br><span class="accent">' + esc(t.heroTitleB) + '</span> ' +
-      '<span class="accent-teal">' + esc(t.heroTitleC) + '</span></h1>' +
-      '<p class="lead">' + esc(t.heroLead) + '</p>' +
+      (heroTitle
+        ? '<h1>' + esc(heroTitle) + '</h1>'
+        : '<h1>' + esc(t.heroTitleA) + '<br><span class="accent">' + esc(t.heroTitleB) + '</span> ' +
+          '<span class="accent-teal">' + esc(t.heroTitleC) + '</span></h1>') +
+      '<p class="lead">' + esc(heroSub || t.heroLead) + '</p>' +
       '<div class="hero-actions">' +
-        '<a class="btn btn--gold" href="#services" data-scroll-services>' + esc(t.heroCtaServices) + '</a>' +
+        '<a class="btn btn--gold" href="#services" data-scroll-services>' + esc(heroCta || t.heroCtaServices) + '</a>' +
         '<a class="btn btn--ghost" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.heroCtaInquiry) + '</a>' +
       '</div>' +
       '<ul class="hero-points">' +
@@ -614,84 +941,39 @@ function viewHome(route, main, token) {
         '<li><span class="dot"></span>' + esc(t.heroPoint3) + '</li>' +
       '</ul>' +
     '</div>' + heroVisual(t) + '</section>' +
-
-    '<section class="section" id="services" aria-labelledby="services-title">' +
-      '<div class="section-head"><span class="eyebrow">' + esc(t.servicesEyebrow) + '</span>' +
-      '<h2 id="services-title">' + esc(t.servicesTitle) + '</h2>' +
-      '<p class="lead">' + esc(t.servicesLead) + '</p></div>' +
-      '<div data-services-region><div class="skeleton-grid" aria-label="' + esc(t.loadingServices) + '">' +
-      '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div></div>' +
-    '</section>' +
-
-    '<section class="section" aria-labelledby="how-title">' +
-      '<div class="section-head"><span class="eyebrow">' + esc(t.howEyebrow) + '</span>' +
-      '<h2 id="how-title">' + esc(t.howTitle) + '</h2></div>' +
-      '<div class="steps-grid">' +
-        [1, 2, 3].map(function (n) {
-          return '<article class="step-card"><span class="step-num" aria-hidden="true">' + n + '</span>' +
-            '<h3>' + esc(t['step' + n + 'Title']) + '</h3><p>' + esc(t['step' + n + 'Body']) + '</p></article>';
-        }).join('') +
-      '</div></section>' +
-
-    '<section class="section" aria-labelledby="faq-title">' +
-      '<div class="section-head"><span class="eyebrow">' + esc(t.faqEyebrow) + '</span>' +
-      '<h2 id="faq-title">' + esc(t.faqTitle) + '</h2></div>' +
-      '<div class="faq-list">' + t.faq.map(function (qa) {
-        return '<details class="faq-item"><summary>' + esc(qa[0]) + '</summary>' +
-          '<div class="faq-body"><p>' + esc(qa[1]) + '</p></div></details>';
-      }).join('') + '</div></section>' +
-
-    '<section class="cta-band" aria-labelledby="cta-title"><div>' +
-      '<h2 id="cta-title">' + esc(t.inquiryBandTitle) + '</h2><p>' + esc(t.inquiryBandBody) + '</p></div>' +
-      '<a class="btn btn--teal" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.inquiryBandCta) + '</a>' +
-    '</section>' +
-
-    '<section class="section" aria-labelledby="quick-inquiry-title"><div class="split split--even">' +
-      '<div><span class="eyebrow">' + esc(t.navInquiry) + '</span>' +
-      '<h2 id="quick-inquiry-title">' + esc(t.quickInquiryTitle) + '</h2>' +
-      '<p class="lead">' + esc(t.inquiryBandBody) + '</p></div>' +
-      '<div class="panel panel--flat">' + inquiryFormHtml(route, { compact: true }) + '</div>' +
-    '</div></section>' +
+    order.map(function (key) { return sections[key] || ''; }).join('') +
   '</div>';
 
   var scrollBtn = $('[data-scroll-services]', main);
   if (scrollBtn) scrollBtn.addEventListener('click', function (e) {
     e.preventDefault();
-    var el = $('#services');
+    var el = $('#services') || $('#products') || $('#subscriptions') || $('#booking');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    if (window.history && window.history.replaceState) {
-      window.history.replaceState({}, '', homePath(lang) + '#services');
-    }
   });
   bindInquiryForm($('[data-inquiry-form]', main), route);
-
-  var region = $('[data-services-region]', main);
-  function loadCatalog() {
-    region.innerHTML = '<div class="skeleton-grid" aria-label="' + esc(t.loadingServices) + '">' +
-      '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
-    api('/api/orbit/catalog').then(function (data) {
-      if (token !== renderToken) return;
-      var items = (data && data.items) || [];
-      if (!items.length) {
-        region.innerHTML = '<div class="state-card">' + orbitMarkSvg('state-icon') +
-          '<h3>' + esc(t.emptyTitle) + '</h3><p>' + esc(t.emptyBody) + '</p>' +
-          '<a class="btn btn--gold" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.emptyCta) + '</a></div>';
-        return;
-      }
-      region.innerHTML = '<div class="cards-grid">' + items.map(function (item) {
-        return serviceCard(item, route);
-      }).join('') + '</div>';
-    }).catch(function (err) {
-      if (token !== renderToken) return;
-      region.innerHTML = '<div class="state-card state-card--error">' + orbitMarkSvg('state-icon') +
-        '<h3>' + esc(t.loadErrorTitle) + '</h3><p>' + esc(t.loadErrorBody) + '</p>' +
-        '<p class="small muted">' + esc(errText(err, t)) + '</p>' +
-        '<button type="button" class="btn btn--gold" data-retry-catalog>' + esc(t.retry) + '</button></div>';
-      var retryBtn = $('[data-retry-catalog]', region);
-      if (retryBtn) retryBtn.addEventListener('click', loadCatalog);
-    });
+  var catalogPromise = null;
+  function catalog() {
+    if (!catalogPromise) catalogPromise = api('/api/orbit/catalog');
+    return catalogPromise;
   }
-  loadCatalog();
+  loadInto($('[data-services-region]', main), token, catalog, function (items) {
+    var list = featuredFirst(items.filter(function (i) { return i.kind !== 'physical'; }));
+    return list.length ? '<div class="cards-grid">' + list.map(function (i) { return serviceCard(i, route); }).join('') + '</div>'
+      : emptyStateHtml(t, route, t.emptyBody);
+  }, t, route, t.emptyBody);
+  loadInto($('[data-products-region]', main), token, catalog, function (items) {
+    var list = featuredFirst(items.filter(function (i) { return i.kind === 'physical'; }));
+    return list.length ? '<div class="cards-grid">' + list.map(function (i) { return serviceCard(i, route); }).join('') + '</div>'
+      : emptyStateHtml(t, route, t.productsEmpty);
+  }, t, route, t.productsEmpty);
+  loadInto($('[data-plans-region]', main), token, function () { return api('/api/orbit/plans'); },
+    function (items) {
+      return '<div class="cards-grid">' + featuredFirst(items).map(function (pl) { return planCard(pl, route); }).join('') + '</div>';
+    }, t, route, t.subsEmpty);
+  loadInto($('[data-booking-region]', main), token, function () { return api('/api/orbit/booking-services'); },
+    function (items) {
+      return '<div class="cards-grid">' + items.map(function (b) { return bookingCard(b, route); }).join('') + '</div>';
+    }, t, route, t.bookingEmpty);
   if (window.location.hash === '#services') {
     window.setTimeout(function () {
       var el = $('#services');
@@ -789,8 +1071,16 @@ function viewService(route, main, token) {
     var requirements = localField(item, 'requirements', lang);
     var img = safeUrl(item.image_url);
     document.title = name + ' — ' + (config.site_name || 'NX Orbit');
-    var delivery = item.delivery_days != null && Number(item.delivery_days) > 0
+    var delivery = item.delivery_days != null && Number(item.delivery_days) > 0 && item.kind !== 'physical'
       ? '<span class="badge badge--neutral">' + esc(t.deliveryIn(Number(item.delivery_days))) + '</span>' : '';
+    var kindInfo = '<p style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">' + kindBadge(item.kind, t) +
+      (item.kind === 'physical'
+        ? '<span class="stock-note' + (item.in_stock ? '' : ' stock-note--out') + '">' +
+          esc(item.in_stock ? t.inStock(item.stock_qty) : t.outOfStock) + '</span>' +
+          (item.weight_grams ? '<span class="muted">' + esc(t.weight(item.weight_grams)) + '</span>' : '') +
+          '<span class="muted">' + esc(shippingFeeFor(item) > 0
+            ? t.shippingFee + ': ' + money(shippingFeeFor(item), item.currency, lang) : t.freeShipping) + '</span>'
+        : '') + '</p>';
     main.innerHTML = '<div class="container">' +
       '<nav class="breadcrumb" aria-label="breadcrumb"><a href="' + homePath(lang) + '" data-nav>' + esc(t.home) +
       '</a><span class="sep">/</span><a href="' + homePath(lang) + '#services" data-nav>' + esc(t.services) +
@@ -798,7 +1088,7 @@ function viewService(route, main, token) {
       '<div class="split"><div>' +
         (img ? '<div class="service-card-media" style="border-radius:var(--radius);border:1px solid var(--line-soft);margin-bottom:24px">' +
           '<img src="' + esc(img) + '" alt="' + esc(name) + '"></div>' : '') +
-        '<h1>' + esc(name) + '</h1>' +
+        kindInfo + '<h1>' + esc(name) + '</h1>' +
         (summary ? '<p class="lead">' + esc(summary) + '</p>' : '') +
         (delivery ? '<p>' + delivery + '</p>' : '') +
         (description ? '<h2 style="margin-top:32px">' + esc(t.aboutService) + '</h2><div class="prose">' + paragraphs(description) + '</div>' : '') +
@@ -814,7 +1104,9 @@ function viewService(route, main, token) {
         '<hr class="divider">' + qtyHtml(1, t) +
         '<hr class="divider"><div data-live-summary></div>' +
         '<div style="display:grid;gap:12px;margin-top:24px">' +
-          '<button type="submit" class="btn btn--gold btn--block">' + esc(t.orderNow) + '</button>' +
+          (item.kind === 'physical' && !item.in_stock
+            ? '<button type="button" class="btn btn--ghost btn--block" disabled>' + esc(t.outOfStock) + '</button>'
+            : '<button type="submit" class="btn btn--gold btn--block">' + esc(t.orderNow) + '</button>') +
           '<a class="btn btn--ghost btn--block" href="' + prefix(lang) + '/inquiry?interest=' +
             encodeURIComponent(name) + '" data-nav>' + esc(t.askAboutService) + '</a>' +
         '</div></form>' +
@@ -823,7 +1115,7 @@ function viewService(route, main, token) {
     var summaryBox = $('[data-live-summary]', main);
     var state = bindQtyAndAddons(form, update);
     function update() {
-      summaryBox.innerHTML = summaryHtml(item, state.qty(), state.addonIds(), t, lang);
+      summaryBox.innerHTML = summaryHtml(item, state.qty(), state.addonIds(), t, lang, shippingFeeFor(item));
     }
     update();
     form.addEventListener('submit', function (e) {
@@ -870,13 +1162,27 @@ function viewCheckout(route, main, token) {
       (paymentOff ? '<div data-payment-note>' + alertHtml('warn', t.paymentDisabledNote) + '</div>' : '') +
       '<form data-checkout-form novalidate><div class="split">' +
       '<div class="panel"><h2 style="font-size:20px">' + esc(t.yourDetails) + '</h2>' +
+        (client ? '' : '<p class="muted small">' + esc(t.guestNote) + ' <a href="' + prefix(lang) +
+          '/login" data-nav>' + esc(t.navLogin) + '</a></p>') +
         '<div data-form-alert></div><div class="form-grid">' +
-        fieldHtml({ id: 'co-name', name: 'name', type: 'text', label: t.name, required: true, autocomplete: 'name' }) +
-        fieldHtml({ id: 'co-email', name: 'email', type: 'email', label: t.email, required: true, autocomplete: 'email', ltr: true, placeholder: 'name@example.com' }) +
-        fieldHtml({ id: 'co-phone', name: 'phone', type: 'tel', label: t.phone, required: true, autocomplete: 'tel', ltr: true, placeholder: '+9665xxxxxxxx' }) +
+        fieldHtml({ id: 'co-name', name: 'name', type: 'text', label: t.name, required: true, autocomplete: 'name', value: client ? client.name || '' : '' }) +
+        fieldHtml({ id: 'co-email', name: 'email', type: 'email', label: t.email, required: true, autocomplete: 'email', ltr: true, placeholder: 'name@example.com', value: client ? client.email || '' : '' }) +
+        fieldHtml({ id: 'co-phone', name: 'phone', type: 'tel', label: t.phone, required: true, autocomplete: 'tel', ltr: true, placeholder: '+9665xxxxxxxx', value: client ? client.phone || '' : '' }) +
         fieldHtml({ id: 'co-company', name: 'company', type: 'text', label: t.company, optionalLabel: t.optional, autocomplete: 'organization' }) +
         fieldHtml({ id: 'co-requirements', name: 'requirements', type: 'textarea', label: t.requirements, optionalLabel: t.optional, hint: t.requirementsHint, placeholder: t.requirementsPh, full: true }) +
-        '</div></div>' +
+        '</div>' +
+        (item.kind === 'physical'
+          ? '<h2 style="font-size:20px;margin-top:32px">' + esc(t.addressTitle) + '</h2>' +
+            '<div class="form-grid address-grid">' +
+            fieldHtml({ id: 'co-city', name: 'city', type: 'text', label: t.city, required: true, autocomplete: 'address-level2' }) +
+            fieldHtml({ id: 'co-district', name: 'district', type: 'text', label: t.district, required: true }) +
+            fieldHtml({ id: 'co-street', name: 'street', type: 'text', label: t.street, required: true, autocomplete: 'street-address' }) +
+            fieldHtml({ id: 'co-building', name: 'building', type: 'text', label: t.building, required: true }) +
+            fieldHtml({ id: 'co-postal', name: 'postal_code', type: 'text', label: t.postalCode, optionalLabel: t.optional, ltr: true, placeholder: '12345' }) +
+            fieldHtml({ id: 'co-addr-notes', name: 'address_notes', type: 'text', label: t.addressNotes, optionalLabel: t.optional }) +
+            '</div>'
+          : '') +
+        '</div>' +
       '<aside class="panel sticky-box"><h2 style="font-size:20px">' + esc(t.orderSummary) + '</h2>' +
         '<h3 style="font-size:16px">' + esc(t.addonsTitle) + '</h3>' +
         addonsHtml(item, initialAddons, t, lang, 'co') +
@@ -893,13 +1199,20 @@ function viewCheckout(route, main, token) {
     var summaryBox = $('[data-live-summary]', main);
     var state = bindQtyAndAddons(form, update);
     function update() {
-      summaryBox.innerHTML = summaryHtml(item, state.qty(), state.addonIds(), t, lang);
+      summaryBox.innerHTML = summaryHtml(item, state.qty(), state.addonIds(), t, lang, shippingFeeFor(item));
     }
     update();
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       formAlert(form, 'error', '');
       if (!validateForm(form, t, contactSpec(t, false))) return;
+      if (item.kind === 'physical') {
+        var addrSpec = ['city', 'district', 'street', 'building'].map(function (n) {
+          return { name: n, required: true, message: t.errAddress };
+        });
+        addrSpec.push({ name: 'postal_code', required: false, pattern: /^\d{5}$/, message: t.errPostal });
+        if (!validateForm(form, t, addrSpec)) return;
+      }
       var btn = $('[data-submit]', form);
       setBusy(btn, true, t.sending, t.confirmOrder);
       api('/api/orbit/checkout', {
@@ -913,6 +1226,12 @@ function viewCheckout(route, main, token) {
           phone: form.elements.phone.value.trim(),
           company: form.elements.company.value.trim(),
           requirements: form.elements.requirements.value.trim(),
+          delivery_address: item.kind === 'physical' ? {
+            city: form.elements.city.value.trim(), district: form.elements.district.value.trim(),
+            street: form.elements.street.value.trim(), building: form.elements.building.value.trim(),
+            postal_code: form.elements.postal_code.value.trim(),
+            notes: form.elements.address_notes.value.trim()
+          } : undefined,
           lang: lang
         }
       }).then(function (data) {
@@ -964,7 +1283,9 @@ function orderDetailsHtml(order, t, lang) {
   if (!order) return '';
   var rows = '';
   if (order.fulfillment_status) {
-    var f = t.fulfillment[String(order.fulfillment_status).toLowerCase()] || order.fulfillment_status;
+    var fkey = String(order.fulfillment_status).toLowerCase();
+    var f = (order.item_kind === 'physical' && t.fulfillmentPhysical[fkey]) ||
+      t.fulfillment[fkey] || order.fulfillment_status;
     rows += '<div><dt>' + esc(t.fulfillmentStatus) + '</dt><dd>' + esc(f) + '</dd></div>';
   }
   if (order.invoice_ref) {
@@ -976,6 +1297,9 @@ function orderDetailsHtml(order, t, lang) {
       '<strong>' + esc(money(it.line_total, order.currency, lang)) + '</strong></li>';
   }).join('');
   return (items ? '<h3 style="margin-top:24px">' + esc(t.orderItems) + '</h3><ul class="summary-lines">' + items + '</ul>' : '') +
+    (order.shipping_fee > 0
+      ? '<ul class="summary-lines"><li><span>' + esc(t.shippingFee) + '</span><strong>' +
+        esc(money(order.shipping_fee, order.currency, lang)) + '</strong></li></ul>' : '') +
     (order.total != null
       ? '<div class="summary-total"><span class="total-label">' + esc(t.total) + '</span>' +
         '<span class="total-value">' + esc(money(order.total, order.currency, lang)) + '</span></div>' : '') +
@@ -1096,6 +1420,350 @@ function viewNotFound(route, main) {
     '</div></div>';
 }
 
+/* ---------------- products / subscriptions / booking / account ---------------- */
+function listPage(route, main, token, title, lead, regionAttr) {
+  var t = STR[route.lang];
+  document.title = title + ' — ' + (config.site_name || 'NX Orbit');
+  main.innerHTML = '<div class="container">' +
+    '<nav class="breadcrumb" aria-label="breadcrumb"><a href="' + homePath(route.lang) + '" data-nav>' +
+    esc(t.home) + '</a><span class="sep">/</span><span aria-current="page">' + esc(title) + '</span></nav>' +
+    '<h1>' + esc(title) + '</h1><p class="lead">' + esc(lead) + '</p>' +
+    '<div ' + regionAttr + ' style="margin-top:32px"><div class="skeleton-grid">' +
+    '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div></div></div>';
+  return $('[' + regionAttr + ']', main);
+}
+function viewProducts(route, main, token) {
+  var t = STR[route.lang];
+  var region = listPage(route, main, token, t.navProducts, t.productsLead, 'data-products-region');
+  loadInto(region, token, function () { return api('/api/orbit/catalog'); }, function (items) {
+    var list = featuredFirst(items.filter(function (i) { return i.kind === 'physical'; }));
+    return list.length ? '<div class="cards-grid">' + list.map(function (i) { return serviceCard(i, route); }).join('') + '</div>'
+      : emptyStateHtml(t, route, t.productsEmpty);
+  }, t, route, t.productsEmpty);
+}
+function viewSubscriptions(route, main, token) {
+  var t = STR[route.lang];
+  var region = listPage(route, main, token, t.subsTitle, t.subsLead, 'data-plans-region');
+  loadInto(region, token, function () { return api('/api/orbit/plans'); }, function (items) {
+    return '<div class="cards-grid">' + featuredFirst(items).map(function (pl) { return planCard(pl, route); }).join('') + '</div>';
+  }, t, route, t.subsEmpty);
+}
+function contactFieldsHtml(t, idPrefix) {
+  return '<div class="form-grid">' +
+    fieldHtml({ id: idPrefix + '-name', name: 'name', type: 'text', label: t.name, required: true, autocomplete: 'name', value: client ? client.name || '' : '' }) +
+    fieldHtml({ id: idPrefix + '-email', name: 'email', type: 'email', label: t.email, required: true, autocomplete: 'email', ltr: true, placeholder: 'name@example.com', value: client ? client.email || '' : '' }) +
+    fieldHtml({ id: idPrefix + '-phone', name: 'phone', type: 'tel', label: t.phone, required: true, autocomplete: 'tel', ltr: true, placeholder: '+9665xxxxxxxx', value: client ? client.phone || '' : '' }) +
+    fieldHtml({ id: idPrefix + '-company', name: 'company', type: 'text', label: t.company, optionalLabel: t.optional, autocomplete: 'organization' }) +
+    '</div>';
+}
+function afterOrder(data, route, t) {
+  var payUrl = safeUrl(data && data.payment_url);
+  if (payUrl) { window.location.assign(payUrl); return; }
+  var ref = (data && data.ref) || '';
+  if (data && data.payment_error) {
+    try { window.sessionStorage.setItem('orbit_flash_' + ref, t.paymentDisabledNote); } catch (e) { /* ignore */ }
+  }
+  var q = new URLSearchParams();
+  q.set('status', (data && data.payment_status) || 'awaiting_payment');
+  if (data && data.token) q.set('token', data.token);
+  navigate(prefix(route.lang) + '/thanks/' + encodeURIComponent(ref) + '?' + q.toString());
+}
+function viewSubscribe(route, main, token) {
+  var t = STR[route.lang], lang = route.lang;
+  document.title = t.subscribeTitle + ' — ' + (config.site_name || 'NX Orbit');
+  main.innerHTML = loadingHtml(t);
+  api('/api/orbit/plans').then(function (data) {
+    if (token !== renderToken) return;
+    var plan = ((data && data.items) || []).filter(function (x) { return x.slug === route.slug; })[0];
+    if (!plan) throw new Error('not-found');
+    var name = localField(plan, 'name', lang);
+    var paymentOff = configLoaded && config.payment_enabled === false;
+    main.innerHTML = '<div class="container">' +
+      '<nav class="breadcrumb" aria-label="breadcrumb"><a href="' + homePath(lang) + '" data-nav>' + esc(t.home) +
+      '</a><span class="sep">/</span><a href="' + prefix(lang) + '/subscriptions" data-nav>' + esc(t.navSubscriptions) +
+      '</a><span class="sep">/</span><span aria-current="page">' + esc(name) + '</span></nav>' +
+      '<span class="eyebrow">' + esc(name) + '</span><h1>' + esc(t.subscribeTitle) + '</h1>' +
+      '<p class="lead">' + esc(t.subscribeLead) + '</p>' +
+      (paymentOff ? alertHtml('warn', t.paymentDisabledNote) : '') +
+      '<form data-subscribe-form novalidate><div class="split">' +
+      '<div class="panel"><h2 style="font-size:20px">' + esc(t.yourDetails) + '</h2>' +
+        (client ? '' : '<p class="muted small">' + esc(t.guestNote) + ' <a href="' + prefix(lang) +
+          '/login" data-nav>' + esc(t.navLogin) + '</a></p>') +
+        '<div data-form-alert></div>' + contactFieldsHtml(t, 'sub') +
+        '<div style="margin-top:16px">' +
+        fieldHtml({ id: 'sub-requirements', name: 'requirements', type: 'textarea', label: t.requirements, optionalLabel: t.optional, hint: t.requirementsHint, full: true }) +
+        '</div></div>' +
+      '<aside class="panel sticky-box"><h2 style="font-size:20px">' + esc(t.orderSummary) + '</h2>' +
+        planCard(plan, route) +
+        '<p class="summary-note">' + esc(t.monthlyNote) + '</p>' +
+        '<div style="margin-top:24px"><button type="submit" class="btn btn--gold btn--block" data-submit>' +
+        esc(t.confirmSubscribe) + '</button></div>' +
+      '</aside></div></form></div>';
+    var form = $('[data-subscribe-form]', main);
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      formAlert(form, 'error', '');
+      if (!validateForm(form, t, contactSpec(t, false))) return;
+      var btn = $('[data-submit]', form);
+      setBusy(btn, true, t.sending, t.confirmSubscribe);
+      api('/api/orbit/subscribe', { method: 'POST', body: {
+        slug: plan.slug, name: form.elements.name.value.trim(), email: form.elements.email.value.trim(),
+        phone: form.elements.phone.value.trim(), company: form.elements.company.value.trim(),
+        requirements: form.elements.requirements.value.trim(), lang: lang
+      } }).then(function (data) { afterOrder(data, route, t); })
+      .catch(function (err) { setBusy(btn, false, t.sending, t.confirmSubscribe); formAlert(form, 'error', errText(err, t)); });
+    });
+  }).catch(function (err) {
+    if (token !== renderToken) return;
+    main.innerHTML = '<div class="container"><div class="state-card">' + orbitMarkSvg('state-icon') +
+      '<h1 style="font-size:32px">' + esc(t.serviceNotFoundTitle) + '</h1><p>' + esc(t.subsEmpty) + '</p>' +
+      '<a class="btn btn--gold" href="' + prefix(lang) + '/subscriptions" data-nav>' + esc(t.navSubscriptions) + '</a></div></div>';
+  });
+}
+function viewBooking(route, main, token) {
+  var t = STR[route.lang];
+  var region = listPage(route, main, token, t.bookingTitle, t.bookingLead, 'data-booking-region');
+  loadInto(region, token, function () { return api('/api/orbit/booking-services'); }, function (items) {
+    return '<div class="cards-grid">' + items.map(function (b) { return bookingCard(b, route); }).join('') + '</div>';
+  }, t, route, t.bookingEmpty);
+}
+function riyadhTodayStr() {
+  return new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
+}
+function viewBookingService(route, main, token) {
+  var t = STR[route.lang], lang = route.lang;
+  document.title = t.bookingTitle + ' — ' + (config.site_name || 'NX Orbit');
+  main.innerHTML = loadingHtml(t);
+  api('/api/orbit/booking-services').then(function (data) {
+    if (token !== renderToken) return;
+    var svc = ((data && data.items) || []).filter(function (x) { return x.slug === route.slug; })[0];
+    if (!svc) throw new Error('not-found');
+    var name = localField(svc, 'name', lang);
+    var selected = null;
+    main.innerHTML = '<div class="container">' +
+      '<nav class="breadcrumb" aria-label="breadcrumb"><a href="' + homePath(lang) + '" data-nav>' + esc(t.home) +
+      '</a><span class="sep">/</span><a href="' + prefix(lang) + '/booking" data-nav>' + esc(t.navBooking) +
+      '</a><span class="sep">/</span><span aria-current="page">' + esc(name) + '</span></nav>' +
+      '<p>' + kindBadge('booking', t) + '</p><h1>' + esc(name) + '</h1>' +
+      '<p class="lead">' + esc(localField(svc, 'description', lang) || t.bookingLead) + '</p>' +
+      '<p class="muted">' + esc(t.durationMin(svc.duration_min)) + ' · ' +
+        esc(Number(svc.price_amount) > 0 ? money(svc.price_amount, 'SAR', lang) : t.freeBooking) + ' · ' +
+        esc(t.cancelFree(svc.cancel_free_hours)) + '</p>' +
+      '<form data-booking-form novalidate><div class="split">' +
+      '<div class="panel"><div data-form-alert></div>' +
+        '<div class="form-grid">' +
+        fieldHtml({ id: 'bk-date', name: 'date', type: 'date', label: t.pickDate, required: true, value: riyadhTodayStr() }) +
+        '</div>' +
+        '<h2 style="font-size:20px;margin-top:24px">' + esc(t.pickTime) + '</h2>' +
+        '<div data-slots><p class="muted">' + esc(t.slotsLoading) + '</p></div>' +
+      '</div>' +
+      '<aside class="panel sticky-box"><h2 style="font-size:20px">' + esc(t.yourDetails) + '</h2>' +
+        contactFieldsHtml(t, 'bk') +
+        '<div style="margin-top:16px">' +
+        fieldHtml({ id: 'bk-notes', name: 'notes', type: 'textarea', label: t.bookingNotes, optionalLabel: t.optional, full: true }) +
+        '</div>' +
+        '<p class="summary-note">' + esc(config.mail_configured ? t.reminderEmail : t.reminderNone) + '</p>' +
+        '<div style="margin-top:24px"><button type="submit" class="btn btn--gold btn--block" data-submit>' +
+        esc(t.confirmBooking) + '</button></div>' +
+      '</aside></div></form></div>';
+    var form = $('[data-booking-form]', main);
+    var dateInput = form.elements.date;
+    dateInput.min = riyadhTodayStr();
+    var slotsBox = $('[data-slots]', main);
+    function loadSlots() {
+      selected = null;
+      slotsBox.innerHTML = '<p class="muted">' + esc(t.slotsLoading) + '</p>';
+      api('/api/orbit/booking-services/' + encodeURIComponent(svc.slug) + '/slots?date=' +
+        encodeURIComponent(dateInput.value)).then(function (data) {
+        if (token !== renderToken) return;
+        var slots = (data && data.slots) || [];
+        if (!slots.length) { slotsBox.innerHTML = '<p class="muted">' + esc(t.dayClosed) + '</p>'; return; }
+        slotsBox.innerHTML = '<div class="slot-grid" role="group" aria-label="' + esc(t.pickTime) + '">' +
+          slots.map(function (sl) {
+            return '<button type="button" class="slot-btn" data-slot="' + esc(sl.time) + '" aria-pressed="false"' +
+              (sl.available ? '' : ' disabled') + '>' + esc(sl.time) +
+              '<small>' + esc(sl.available ? t.slotLeft(sl.remaining) : (sl.past ? t.slotPast : t.slotFull)) + '</small></button>';
+          }).join('') + '</div>';
+        $all('[data-slot]', slotsBox).forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            selected = btn.getAttribute('data-slot');
+            $all('[data-slot]', slotsBox).forEach(function (b) {
+              b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+            });
+          });
+        });
+      }).catch(function (err) {
+        slotsBox.innerHTML = alertHtml('error', errText(err, t));
+      });
+    }
+    dateInput.addEventListener('change', loadSlots);
+    loadSlots();
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      formAlert(form, 'error', '');
+      if (!validateForm(form, t, contactSpec(t, false))) return;
+      if (!selected) { formAlert(form, 'error', t.errSlot); return; }
+      var btn = $('[data-submit]', form);
+      setBusy(btn, true, t.sending, t.confirmBooking);
+      api('/api/orbit/bookings', { method: 'POST', body: {
+        slug: svc.slug, date: dateInput.value, time: selected,
+        name: form.elements.name.value.trim(), email: form.elements.email.value.trim(),
+        phone: form.elements.phone.value.trim(), notes: form.elements.notes.value.trim(), lang: lang
+      } }).then(function (data) {
+        if (safeUrl(data && data.payment_url)) { window.location.assign(data.payment_url); return; }
+        main.innerHTML = '<div class="container"><div class="panel" style="max-width:760px;margin-inline:auto;text-align:center">' +
+          orbitMarkSvg('state-icon') + '<h1 style="font-size:32px">' + esc(t.bookingSuccess) + '</h1>' +
+          '<p class="lead">' + esc(name) + '</p>' +
+          '<p>' + esc(t.bookingWhen) + ': <strong>' + esc(data.date) + ' ' + esc(data.time) + '</strong></p>' +
+          '<p>' + esc(t.refLabel) + ': <span class="ref-chip">' + esc(data.ref) + '</span></p>' +
+          (data.payment_error ? alertHtml('warn', t.paymentDisabledNote) : '') +
+          '<p class="muted">' + esc(data.reminder === 'email' ? t.reminderEmail : t.reminderNone) + '</p>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:24px">' +
+          '<a class="btn btn--gold" href="' + homePath(lang) + '" data-nav>' + esc(t.backHome) + '</a>' +
+          (client ? '<a class="btn btn--ghost" href="' + prefix(lang) + '/account" data-nav>' + esc(t.navAccount) + '</a>' : '') +
+          '</div></div></div>';
+        window.scrollTo({ top: 0 });
+      }).catch(function (err) {
+        setBusy(btn, false, t.sending, t.confirmBooking);
+        formAlert(form, 'error', errText(err, t));
+        if (err && err.status === 409) loadSlots();
+      });
+    });
+  }).catch(function () {
+    if (token !== renderToken) return;
+    main.innerHTML = '<div class="container"><div class="state-card">' + orbitMarkSvg('state-icon') +
+      '<h1 style="font-size:32px">' + esc(t.serviceNotFoundTitle) + '</h1><p>' + esc(t.bookingEmpty) + '</p>' +
+      '<a class="btn btn--gold" href="' + prefix(lang) + '/booking" data-nav>' + esc(t.navBooking) + '</a></div></div>';
+  });
+}
+function viewAuth(route, main, mode) {
+  var t = STR[route.lang], lang = route.lang;
+  var isRegister = mode === 'register';
+  document.title = (isRegister ? t.registerTitle : t.loginTitle) + ' — ' + (config.site_name || 'NX Orbit');
+  if (client) { navigate(prefix(lang) + '/account'); return; }
+  main.innerHTML = '<div class="container"><div class="panel auth-panel">' +
+    '<div style="text-align:center">' + orbitMarkSvg('state-icon') +
+    '<h1 style="font-size:32px">' + esc(isRegister ? t.registerTitle : t.loginTitle) + '</h1>' +
+    '<p class="muted">' + esc(isRegister ? t.registerLead : t.loginLead) + '</p></div>' +
+    '<form data-auth-form novalidate><div data-form-alert></div><div class="form-grid">' +
+    (isRegister ? fieldHtml({ id: 'au-name', name: 'name', type: 'text', label: t.name, required: true, autocomplete: 'name', full: true }) : '') +
+    fieldHtml({ id: 'au-email', name: 'email', type: 'email', label: t.email, required: true, autocomplete: 'email', ltr: true, placeholder: 'name@example.com', full: true }) +
+    (isRegister ? fieldHtml({ id: 'au-phone', name: 'phone', type: 'tel', label: t.phone, optionalLabel: t.optional, autocomplete: 'tel', ltr: true, placeholder: '+9665xxxxxxxx', full: true }) : '') +
+    fieldHtml({ id: 'au-password', name: 'password', type: 'password', label: t.password, required: true,
+      autocomplete: isRegister ? 'new-password' : 'current-password', hint: isRegister ? t.passwordHint : '', full: true }) +
+    '</div><div style="margin-top:24px"><button type="submit" class="btn btn--gold btn--block" data-submit>' +
+    esc(isRegister ? t.registerBtn : t.loginBtn) + '</button></div></form>' +
+    '<p class="muted" style="text-align:center;margin-top:16px">' +
+    esc(isRegister ? t.haveAccount : t.noAccount) + ' <a href="' + prefix(lang) +
+    (isRegister ? '/login' : '/register') + '" data-nav>' + esc(isRegister ? t.navLogin : t.navRegister) + '</a></p>' +
+    '</div></div>';
+  var form = $('[data-auth-form]', main);
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    formAlert(form, 'error', '');
+    var spec = [{ name: 'email', required: true, pattern: EMAIL_RE, message: t.errEmail },
+      { name: 'password', required: true, message: t.errPassword }];
+    if (isRegister) spec.unshift({ name: 'name', required: true, message: t.errName });
+    if (!validateForm(form, t, spec)) return;
+    if (isRegister && form.elements.password.value.length < 8) {
+      formAlert(form, 'error', t.errPassword); return;
+    }
+    var btn = $('[data-submit]', form);
+    setBusy(btn, true, t.sending, isRegister ? t.registerBtn : t.loginBtn);
+    var body = { email: form.elements.email.value.trim(), password: form.elements.password.value };
+    if (isRegister) { body.name = form.elements.name.value.trim(); body.phone = form.elements.phone.value.trim(); }
+    api('/api/orbit/auth/' + (isRegister ? 'register' : 'login'), { method: 'POST', body: body })
+      .then(function (data) {
+        client = data.client || null;
+        renderChrome(parseRoute());
+        navigate(prefix(lang) + '/account');
+      }).catch(function (err) {
+        setBusy(btn, false, t.sending, isRegister ? t.registerBtn : t.loginBtn);
+        formAlert(form, 'error', errText(err, t));
+      });
+  });
+}
+function fmtDate(v, lang) {
+  if (!v) return '';
+  try {
+    return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-nu-latn' : 'en-GB',
+      { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' }).format(new Date(v));
+  } catch (e) { return String(v); }
+}
+function viewAccount(route, main, token) {
+  var t = STR[route.lang], lang = route.lang;
+  document.title = t.accountTitle + ' — ' + (config.site_name || 'NX Orbit');
+  if (!client && !authChecked) { main.innerHTML = loadingHtml(t); return; }
+  if (!client) { navigate(prefix(lang) + '/login'); return; }
+  main.innerHTML = loadingHtml(t);
+  api('/api/orbit/account').then(function (data) {
+    if (token !== renderToken) return;
+    client = data.client || client;
+    var orders = data.orders || [], subs = data.subscriptions || [], bookings = data.bookings || [];
+    function orderItem(o) {
+      var fkey = String(o.fulfillment_status || '').toLowerCase();
+      var flabel = (o.item_kind === 'physical' && t.fulfillmentPhysical[fkey]) || t.fulfillment[fkey] || o.fulfillment_status;
+      return '<article class="account-item"><div class="account-item-head">' +
+        '<strong>' + esc((lang === 'ar' ? o.names_ar : o.names_en) || o.names_ar || o.ref) + '</strong>' +
+        kindBadge(o.item_kind, t) + '</div>' +
+        '<p class="muted small">' + esc(t.orderRef) + ': <span class="ref-chip">' + esc(o.ref) + '</span> · ' +
+        esc(t.orderedOn) + ' ' + esc(fmtDate(o.created_at, lang)) + '</p>' +
+        '<p>' + statusBadge(o.paid ? 'paid' : 'awaiting', t) +
+        ' <span class="badge badge--neutral">' + esc(flabel) + '</span></p>' +
+        '<p><strong>' + esc(money(o.total, o.currency, lang)) + '</strong>' +
+        (o.shipping_fee > 0 ? ' <span class="muted small">(' + esc(t.shippingFee) + ' ' +
+          esc(money(o.shipping_fee, o.currency, lang)) + ')</span>' : '') + '</p></article>';
+    }
+    function subItem(x) {
+      return '<article class="account-item"><div class="account-item-head">' +
+        '<strong>' + esc((lang === 'ar' ? x.name_ar : x.name_en) || x.name_ar || x.ref) + '</strong>' +
+        kindBadge('subscription', t) + '</div>' +
+        '<p class="muted small">' + esc(t.orderRef) + ': <span class="ref-chip">' + esc(x.ref) + '</span></p>' +
+        '<p><span class="badge ' + (x.status === 'active' ? 'badge--paid' : 'badge--awaiting') + '">' +
+        esc(t.subStatus[x.status] || x.status) + '</span></p>' +
+        '<p><strong>' + esc(money(x.total, x.currency, lang)) + '</strong> <span class="per-month">' + esc(t.perMonth) + '</span>' +
+        (x.current_period_end ? ' <span class="muted small">' + esc(t.periodUntil) + ' ' +
+          esc(fmtDate(x.current_period_end, lang)) + '</span>' : '') + '</p></article>';
+    }
+    function bookingItem(b) {
+      return '<article class="account-item"><div class="account-item-head">' +
+        '<strong>' + esc((lang === 'ar' ? b.name_ar : b.name_en) || b.name_ar || '') + '</strong>' +
+        kindBadge('booking', t) + '</div>' +
+        (b.ref ? '<p class="muted small">' + esc(t.refLabel) + ': <span class="ref-chip">' + esc(b.ref) + '</span></p>' : '') +
+        '<p>' + esc(t.bookingWhen) + ': <strong>' + esc(fmtDate(b.starts_at, lang)) + '</strong></p>' +
+        '<p><span class="badge ' + (b.status === 'confirmed' ? 'badge--paid' : 'badge--neutral') + '">' +
+        esc(t.bookingStatus[b.status] || b.status) + '</span></p></article>';
+    }
+    var nothing = !orders.length && !subs.length && !bookings.length;
+    main.innerHTML = '<div class="container">' +
+      '<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between">' +
+      '<div><h1>' + esc(t.accountTitle) + '</h1><p class="lead">' + esc(client.name || '') +
+      ' · <span dir="ltr">' + esc(client.email) + '</span></p></div>' +
+      '<button type="button" class="btn btn--ghost" data-logout>' + esc(t.logout) + '</button></div>' +
+      (nothing ? '<div class="state-card">' + orbitMarkSvg('state-icon') + '<p>' + esc(t.accountEmpty) + '</p>' +
+        '<a class="btn btn--gold" href="' + homePath(lang) + '" data-nav>' + esc(t.heroCtaServices) + '</a></div>' : '') +
+      (orders.length ? '<section class="section"><h2>' + esc(t.accountOrders) + '</h2><div class="account-list">' +
+        orders.map(orderItem).join('') + '</div></section>' : '') +
+      (subs.length ? '<section class="section"><h2>' + esc(t.accountSubs) + '</h2><div class="account-list">' +
+        subs.map(subItem).join('') + '</div></section>' : '') +
+      (bookings.length ? '<section class="section"><h2>' + esc(t.accountBookings) + '</h2><div class="account-list">' +
+        bookings.map(bookingItem).join('') + '</div></section>' : '') +
+      '</div>';
+    var logoutBtn = $('[data-logout]', main);
+    if (logoutBtn) logoutBtn.addEventListener('click', function () {
+      api('/api/orbit/auth/logout', { method: 'POST', body: {} }).catch(function () {}).then(function () {
+        client = null; renderChrome(parseRoute()); navigate(homePath(lang));
+      });
+    });
+  }).catch(function (err) {
+    if (token !== renderToken) return;
+    if (err && err.status === 401) { client = null; navigate(prefix(lang) + '/login'); return; }
+    main.innerHTML = '<div class="container"><div class="state-card state-card--error">' +
+      orbitMarkSvg('state-icon') + '<h1 style="font-size:32px">' + esc(t.loadErrorTitle) + '</h1>' +
+      '<p>' + esc(errText(err, t)) + '</p></div></div>';
+  });
+}
+
 /* ---------------- router / boot ---------------- */
 function render() {
   var route = parseRoute();
@@ -1107,6 +1775,14 @@ function render() {
   else if (route.page === 'service') viewService(route, main, token);
   else if (route.page === 'checkout') viewCheckout(route, main, token);
   else if (route.page === 'inquiry') viewInquiry(route, main);
+  else if (route.page === 'products') viewProducts(route, main, token);
+  else if (route.page === 'subscriptions') viewSubscriptions(route, main, token);
+  else if (route.page === 'subscribe') viewSubscribe(route, main, token);
+  else if (route.page === 'booking') viewBooking(route, main, token);
+  else if (route.page === 'booking-service') viewBookingService(route, main, token);
+  else if (route.page === 'login') viewAuth(route, main, 'login');
+  else if (route.page === 'register') viewAuth(route, main, 'register');
+  else if (route.page === 'account') viewAccount(route, main, token);
   else if (route.page === 'thanks') viewThanks(route, main, token);
   else if (route.page === 'pay') viewPay(route, main, token);
   else viewNotFound(route, main);
@@ -1132,16 +1808,69 @@ if (menuToggle) {
     menuToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
   });
 }
+function applyBrand() {
+  var store = storeCfg();
+  var brand = store.brand || {};
+  var root = document.documentElement;
+  function setVar(name, value) {
+    if (value) root.style.setProperty(name, value); else root.style.removeProperty(name);
+  }
+  setVar('--gold', brand.primary || '');
+  setVar('--accent-b', brand.primary || '');
+  setVar('--teal', brand.secondary || '');
+  setVar('--gold-strong', brand.accent || '');
+  var radius = { sm: ['8px', '8px'], md: ['16px', '12px'], lg: ['24px', '16px'] }[brand.radius] || ['16px', '12px'];
+  root.style.setProperty('--radius', radius[0]);
+  root.style.setProperty('--radius-sm', radius[1]);
+  var fonts = {
+    system: '"Segoe UI",Tahoma,"Noto Kufi Arabic","Noto Sans Arabic",Arial,sans-serif',
+    segoe: '"Segoe UI","Noto Sans Arabic",Arial,sans-serif',
+    tahoma: 'Tahoma,"Noto Sans Arabic",Arial,sans-serif',
+    serif: 'Georgia,"Noto Naskh Arabic",serif'
+  };
+  root.style.setProperty('--font', fonts[brand.font] || fonts.system);
+  var site = store.site || {};
+  var lang = parseRoute().lang;
+  config.site_name = (lang === 'ar' ? site.name_ar : site.name_en) || site.name_ar || 'NX Orbit';
+  var tagline = $('[data-brand-tagline]');
+  if (tagline) tagline.textContent = (lang === 'ar' ? site.tagline_ar : site.tagline_en) ||
+    STR[lang].tagline;
+  if (brand.logo_url) {
+    $all('.brand-mark').forEach(function (svg) {
+      var img = document.createElement('img');
+      img.src = brand.logo_url; img.alt = config.site_name; img.className = 'brand-mark';
+      img.style.objectFit = 'contain';
+      svg.parentNode.replaceChild(img, svg);
+    });
+  }
+}
 render();
+api('/api/orbit/auth/me').then(function (data) {
+  client = (data && data.client) || null;
+  authChecked = true;
+  renderChrome(parseRoute());
+  var page = parseRoute().page;
+  if (page === 'account' || page === 'login' || page === 'register') render();
+}).catch(function () { authChecked = true; });
 api('/api/orbit/config').then(function (data) {
   if (data && typeof data === 'object') {
     if (data.blog_url !== undefined) config.blog_url = data.blog_url;
     if (data.site_name) config.site_name = data.site_name;
     if (data.payment_enabled !== undefined) config.payment_enabled = data.payment_enabled;
     if (data.payment_mode !== undefined) config.payment_mode = data.payment_mode;
+    if (data.theme) { config.theme = data.theme; applyTheme(data.theme); }
+    if (data.shipping_flat !== undefined) config.shipping_flat = data.shipping_flat;
+    if (data.contact_email !== undefined) config.contact_email = data.contact_email;
+    if (data.mail_configured !== undefined) config.mail_configured = data.mail_configured;
+    if (data.store) config.store = data.store;
   }
   configLoaded = true;
-  renderChrome(parseRoute());
+  applyBrand();
+  /* Re-render once with the real store settings (modules/sections/hero),
+     unless the visitor is mid-form on a checkout-like page. */
+  var page = parseRoute().page;
+  if (['home', 'products', 'subscriptions', 'booking'].indexOf(page) !== -1) render();
+  else renderChrome(parseRoute());
   /* Insert the payment-disabled note into an already-rendered checkout
      without re-rendering (which would wipe anything the user typed). */
   var route = parseRoute();

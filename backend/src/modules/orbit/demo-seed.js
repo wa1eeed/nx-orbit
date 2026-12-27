@@ -35,7 +35,7 @@ const DEMO = [
     ],
   },
   {
-    slug: 'demo-content-engine', sort: 3, price: 490, delivery: 3,
+    slug: 'demo-content-engine', sort: 3, price: 490, delivery: 3, kind: 'digital',
     name_ar: 'خدمة تجريبية: محرك محتوى للمدونة', name_en: 'Demo service: Blog content engine',
     summary_ar: 'محتوى تجريبي لعرض التصميم فقط — مقالات وجدولة نشر تعمل على مدار الساعة بإعداداتك.',
     summary_en: 'Demo content to preview the design only — articles and scheduled publishing around the clock, on your settings.',
@@ -49,24 +49,80 @@ const DEMO = [
   },
 ];
 
+const DEMO_PHYSICAL = [
+  {
+    slug: 'demo-physical-starter-kit', sort: 11, price: 349, kind: 'physical', stock: 12, weight: 850, shipping: 25,
+    name_ar: 'منتج تجريبي: صندوق بداية للمتاجر', name_en: 'Demo product: Store starter kit',
+    summary_ar: 'محتوى تجريبي لعرض التصميم فقط — صندوق أدوات ملموس يصلك بالشحن مع عنوان توصيل.',
+    summary_en: 'Demo content to preview the design only — a physical kit shipped to your delivery address.',
+    description_ar: 'هذا منتج ملموس تجريبي أُضيف لعرض تصميم المتجر مكتملًا، وليس عرضًا حقيقيًا للبيع.\n\nفي صورته الحقيقية: منتج يُشحن لعنوان العميل، بمخزون ورسوم شحن واضحة قبل تأكيد الطلب.',
+    description_en: 'This is a demo physical product added to preview the complete store design; it is not a real offer.\n\nIn its real form it ships to the customer address, with stock and a shipping fee shown before confirming.',
+    requirements_ar: 'للعرض فقط — عنوان التوصيل يُطلب عند إتمام الطلب.', requirements_en: 'For preview only — the delivery address is collected at checkout.',
+    addons: [],
+  },
+  {
+    slug: 'demo-physical-desk-stand', sort: 12, price: 129, kind: 'physical', stock: 30, weight: 420, shipping: null,
+    name_ar: 'منتج تجريبي: قاعدة مكتب ذكية', name_en: 'Demo product: Smart desk stand',
+    summary_ar: 'محتوى تجريبي لعرض التصميم فقط — منتج ملموس برسوم شحن المتجر الموحدة.',
+    summary_en: 'Demo content to preview the design only — a physical product on the store flat shipping fee.',
+    description_ar: 'هذا منتج ملموس تجريبي أُضيف لعرض تصميم المتجر مكتملًا، وليس عرضًا حقيقيًا للبيع.',
+    description_en: 'This is a demo physical product added to preview the complete store design; it is not a real offer.',
+    requirements_ar: 'للعرض فقط.', requirements_en: 'For preview only.',
+    addons: [{ name_ar: 'إضافة تجريبية: تغليف هدية', name_en: 'Demo add-on: Gift wrapping', price: 29 }],
+  },
+];
+const DEMO_PLANS = [
+  {
+    slug: 'demo-plan-basic', sort: 1, price: 199,
+    name_ar: 'باقة تجريبية: الأساسية', name_en: 'Demo plan: Basic',
+    description_ar: 'محتوى تجريبي لعرض التصميم فقط — اشتراك شهري بمتابعة منظمة.',
+    description_en: 'Demo content to preview the design only — a monthly subscription with organised follow-up.',
+    features_ar: 'متابعة شهرية للطلبات\nتقرير أداء شهري\nدعم بالبريد',
+    features_en: 'Monthly order follow-up\nMonthly performance report\nEmail support',
+  },
+  {
+    slug: 'demo-plan-pro', sort: 2, price: 499,
+    name_ar: 'باقة تجريبية: الاحترافية', name_en: 'Demo plan: Pro',
+    description_ar: 'محتوى تجريبي لعرض التصميم فقط — كل الأساسية مع أولوية تنفيذ.',
+    description_en: 'Demo content to preview the design only — everything in Basic with priority delivery.',
+    features_ar: 'كل مزايا الأساسية\nأولوية في التنفيذ\nجلسة مراجعة شهرية\nدعم أسرع',
+    features_en: 'Everything in Basic\nPriority delivery\nMonthly review session\nFaster support',
+  },
+];
+const DEMO_BOOKING = {
+  slug: 'demo-booking-consultation', sort: 1, price: 0,
+  name_ar: 'خدمة حجز تجريبية: جلسة استشارة', name_en: 'Demo booking: Consultation session',
+  description_ar: 'محتوى تجريبي لعرض التصميم فقط — اختر يومًا ووقتًا متاحًا واحجز موعدك.',
+  description_en: 'Demo content to preview the design only — pick an available day and time and book.',
+};
+
 async function ensureDemoCatalogue() {
   const mode = String(process.env.ORBIT_DEMO_SEED || '').trim();
   if (mode === 'remove') {
     const r = await pool.query(
       "UPDATE orbit_products SET status='archived', updated_at=now() WHERE slug = ANY($1) AND status <> 'archived'",
-      [DEMO.map(d => d.slug)]);
-    return r.rowCount ? `archived ${r.rowCount} demo service(s)` : null;
+      [[...DEMO, ...DEMO_PHYSICAL].map(d => d.slug)]);
+    const rp = await pool.query(
+      "UPDATE orbit_plans SET status='archived', updated_at=now() WHERE slug = ANY($1) AND status <> 'archived'",
+      [DEMO_PLANS.map(d => d.slug)]).catch(() => ({ rowCount: 0 }));
+    const rb = await pool.query(
+      "UPDATE orbit_booking_services SET status='archived', updated_at=now() WHERE slug=$1 AND status <> 'archived'",
+      [DEMO_BOOKING.slug]).catch(() => ({ rowCount: 0 }));
+    const n = r.rowCount + rp.rowCount + rb.rowCount;
+    return n ? `archived ${n} demo item(s)` : null;
   }
   if (mode !== '1') return null;
   let created = 0;
-  for (const d of DEMO) {
+  for (const d of [...DEMO, ...DEMO_PHYSICAL]) {
     const ins = await pool.query(
       `INSERT INTO orbit_products (slug,name_ar,name_en,summary_ar,summary_en,description_ar,description_en,
-         requirements_ar,requirements_en,price_amount,currency,vat_included,delivery_days,status,sort,created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'SAR',true,$11,'published',$12,'demo-seed')
+         requirements_ar,requirements_en,price_amount,currency,vat_included,delivery_days,status,sort,created_by,
+         kind,stock_qty,weight_grams,shipping_fee)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'SAR',true,$11,'published',$12,'demo-seed',$13,$14,$15,$16)
        ON CONFLICT (slug) DO NOTHING RETURNING id`,
       [d.slug, d.name_ar, d.name_en, d.summary_ar, d.summary_en, d.description_ar, d.description_en,
-       d.requirements_ar, d.requirements_en, d.price, d.delivery, d.sort]);
+       d.requirements_ar, d.requirements_en, d.price, d.delivery, d.sort,
+       d.kind || 'service', d.stock ?? null, d.weight ?? null, d.shipping ?? null]);
     if (!ins.rows.length) continue;
     created++;
     for (let i = 0; i < d.addons.length; i++) {
@@ -76,7 +132,27 @@ async function ensureDemoCatalogue() {
         [ins.rows[0].id, a.name_ar, a.name_en, a.price, i]);
     }
   }
-  return created ? `seeded ${created} demo service(s)` : null;
+  for (const pl of DEMO_PLANS) {
+    const ins = await pool.query(
+      `INSERT INTO orbit_plans (slug,name_ar,name_en,description_ar,description_en,features_ar,features_en,
+         price_monthly,currency,vat_included,status,sort,created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'SAR',true,'published',$9,'demo-seed')
+       ON CONFLICT (slug) DO NOTHING RETURNING id`,
+      [pl.slug, pl.name_ar, pl.name_en, pl.description_ar, pl.description_en,
+       pl.features_ar, pl.features_en, pl.price, pl.sort]).catch(() => ({ rows: [] }));
+    if (ins.rows.length) created++;
+  }
+  const bk = await pool.query(
+    `INSERT INTO orbit_booking_services (slug,name_ar,name_en,description_ar,description_en,
+       duration_min,slot_interval_min,buffer_min,capacity,working_days,start_time,end_time,
+       price_amount,vat_included,cancel_free_hours,status,sort,created_by)
+     VALUES ($1,$2,$3,$4,$5,30,30,10,2,'[0,1,2,3,4]'::jsonb,'09:00','17:00',$6,true,24,'published',$7,'demo-seed')
+     ON CONFLICT (slug) DO NOTHING RETURNING id`,
+    [DEMO_BOOKING.slug, DEMO_BOOKING.name_ar, DEMO_BOOKING.name_en,
+     DEMO_BOOKING.description_ar, DEMO_BOOKING.description_en, DEMO_BOOKING.price, DEMO_BOOKING.sort])
+    .catch(() => ({ rows: [] }));
+  if (bk.rows.length) created++;
+  return created ? `seeded ${created} demo item(s)` : null;
 }
 
 module.exports = { ensureDemoCatalogue };

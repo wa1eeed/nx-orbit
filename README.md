@@ -16,7 +16,37 @@ website frontend was not. The storefront frontend is new.
   with the inquiry form. No placeholder services or invented prices.
 - **Catalogue** managed in the dashboard under **الخدمات الرقمية**
   (add/edit, price, VAT included or not, delivery days, draft/published/
-  archived, optional add-ons).
+  archived, optional add-ons). Every item carries a kind — **service**,
+  **digital product** or **physical product** (المنتجات: stock, weight,
+  per-product shipping fee or the store flat fee, delivery address at
+  checkout, stock decremented only when paid/confirmed, never on an
+  unpaid abandoned checkout; oversell is refused at checkout).
+- **Subscriptions** (الاشتراكات): monthly plans with features, subscribed
+  through the same checkout/order inbox and Tap flow (kind
+  `subscription`, snapshot line); a subscription activates only on
+  verified payment. Renewal is by agreement — no automatic charging yet.
+- **Bookings** (الحجوزات): bookable services/resources with working
+  days/hours, duration, slot interval, buffer, capacity and blackout
+  dates; slots are computed server-side (Asia/Riyadh), capacity is
+  enforced atomically so a slot cannot double-book, cancelling frees
+  capacity, statuses confirmed/cancelled/attended/no-show. Free or priced
+  (priced bookings ride the order module + Tap). Email reminders only
+  when mail is configured — the storefront says so honestly.
+- **Client accounts**: register/login with hashed passwords and a
+  separate httpOnly session; the profile lists the client's orders,
+  subscriptions and bookings. Guest checkout still works; orders link by
+  account, or by matching email for guest orders (no email verification
+  in this MVP).
+- **«إعدادات الواجهة»** (dashboard → الإعدادات): Orbit runs any activity.
+  Four theme presets (orbital dark default, light clean, deep teal, warm
+  sand), brand colours with a 4.5:1 contrast guard, card radius, font
+  set, logo upload/URL, site name/tagline ar/en; activity presets
+  (general/services/store/clinic/subscriptions) reorder homepage
+  sections and menu emphasis, with module toggles, section order/
+  show-hide, featured items and hero copy as owner overrides; and an
+  SEO/AEO/GEO section (meta ar/en, OG image, canonical, robots toggle,
+  editable FAQ) with server-injected meta/JSON-LD and generated
+  `/sitemap.xml`, `/robots.txt`, `/llms.txt`.
 - **One requests inbox, two kinds.** An inquiry is a plain form submission
   and shows exactly as before. A purchase order opens inside the same
   request with its product/service module: snapshot name and price at
@@ -59,7 +89,7 @@ docker-compose.yaml  local stack (app + PostgreSQL)
 ```
 
 The request row (`form_submissions`) stays the parent of every order.
-Orbit adds its own tables (migration `066_orbit`): `orbit_products`,
+Orbit adds its own tables (migrations `066_orbit`, `068_orbit_storefront`): `orbit_products`, `orbit_plans`, `orbit_clients`, `orbit_booking_services`, `orbit_bookings`,
 `orbit_product_addons`, `orbit_orders`, `orbit_order_items` (snapshots),
 `orbit_order_payments` (Tap attempts). Money and items never live in the
 form JSON.

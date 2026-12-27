@@ -8,7 +8,7 @@ const router = express.Router({ strict: true });
 const dir = path.join(__dirname, 'public');
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self'", "img-src 'self' data: https://orbit.nx.sa https://pub-c9deab024d154a8e802f9651f954ec00.r2.dev https://orbit.nx.sa", "media-src 'self' https://orbit.nx.sa https://pub-c9deab024d154a8e802f9651f954ec00.r2.dev",
-  "font-src 'self'", "connect-src 'self'", "frame-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'",
+  "font-src 'self' data:", "connect-src 'self'", "frame-src 'self'", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'", "object-src 'none'",
 ].join('; ');
 const headers = (res) => res.set({ 'Content-Security-Policy': CSP, 'X-Robots-Tag': 'noindex, nofollow', 'Referrer-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()', 'Cross-Origin-Opener-Policy': 'same-origin' });

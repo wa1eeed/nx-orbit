@@ -200,3 +200,143 @@ test('public API: config, catalogue, inquiry, checkout, order by token', async (
   const denied = await fetch(`${base}/api/orbit/orders/${body.ref}?token=nope`);
   assert.equal(denied.status, 403);
 });
+
+test('store settings: theme persists, contrast guard blocks pale accent, activity preset', async () => {
+  const st = await O.updateStoreSettings(sys, { theme: 'light', shipping_flat: 30 });
+  assert.equal(st.theme, 'light');
+  assert.equal((await O.publicConfig()).theme, 'light');
+  assert.equal((await O.publicConfig()).store.shipping_flat, 30);
+  await assert.rejects(
+    () => O.updateStoreSettings(sys, { brand: { accent: '#f6f8fc' } }), /4\.5:1/);
+  const clinic = await O.updateStoreSettings(sys, { activity: 'clinic', apply_preset: true });
+  assert.equal(clinic.modules.products, false);
+  assert.equal(clinic.sections[0], 'booking');
+  await O.updateStoreSettings(sys, { activity: 'general', apply_preset: true, theme: 'orbital' });
+});
+
+test('plans + subscribe: snapshot in inbox, awaiting payment, never active unpaid', async () => {
+  await O.savePlan(sys, { slug: 'test-plan', name_ar: 'باقة اختبار', name_en: 'Test plan',
+    price_monthly: 230, vat_included: true, status: 'published', features_ar: 'ميزة أولى\nميزة ثانية' });
+  const plans = await O.publicPlans();
+  assert.ok(plans.items.some(p => p.slug === 'test-plan'));
+  const out = await O.subscribe({ slug: 'test-plan', ...customer() }, { ...meta, ip: '203.0.113.20' });
+  assert.equal(out.kind, 'subscription');
+  assert.equal(out.total, 230);
+  const detail = await RQ.get(sys, out.ref);
+  assert.equal(detail.kind, 'subscription');
+  assert.equal(detail.order.item_kind, 'subscription');
+  assert.equal(detail.order.items[0].kind, 'subscription');
+  assert.equal(detail.order.subscription.status, 'awaiting_payment');
+  const subs = await RQ.list(sys, { kind: 'subscription' });
+  assert.ok(subs.items.some(i => i.ref_code === out.ref));
+});
+
+test('client accounts: register, login, profile links account + guest-email orders', async () => {
+  const email = `client${++seq}@example.com`;
+  const metaC = { ...meta, ip: '203.0.113.21' };
+  const reg = await fetch(base + '/api/orbit/auth/register', { method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'عميل مسجل', email, phone: '0551234567', password: 'password-123' }) });
+  assert.equal(reg.status, 201);
+  const cookie = reg.headers.get('set-cookie');
+  assert.match(cookie, /nx_orbit_client=/);
+  assert.match(cookie, /HttpOnly/i);
+  const dup = await fetch(base + '/api/orbit/auth/register', { method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'x', email, password: 'password-123' }) });
+  assert.equal(dup.status, 409);
+  const bad = await fetch(base + '/api/orbit/auth/login', { method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email, password: 'wrong-password' }) });
+  assert.equal(bad.status, 401);
+  // logged-in checkout links by account; guest order with same email links too
+  const co = await fetch(base + '/api/orbit/checkout', { method: 'POST',
+    headers: { 'content-type': 'application/json', cookie, 'user-agent': UA },
+    body: JSON.stringify({ slug: 'demo-service', qty: 1, name: 'عميل مسجل', email, phone: '0551234567' }) });
+  assert.equal(co.status, 201);
+  await O.checkout({ slug: 'demo-service', qty: 1, name: 'زائر', email, phone: '0551234567' }, metaC);
+  await O.subscribe({ slug: 'test-plan', name: 'عميل مسجل', email, phone: '0551234567' }, { ...meta, ip: '203.0.113.22' });
+  const profile = await (await fetch(base + '/api/orbit/account', { headers: { cookie } })).json();
+  assert.equal(profile.client.email, email);
+  assert.ok(profile.orders.length >= 3);
+  assert.ok(profile.subscriptions.some(x => x.status === 'awaiting_payment'));
+  const anon = await fetch(base + '/api/orbit/account');
+  assert.equal(anon.status, 401);
+});
+
+test('physical: address + shipping snapshot, oversell guard, stock only on paid', async () => {
+  await O.saveProduct(sys, { slug: 'test-physical', name_ar: 'منتج اختبار ملموس', price_amount: 115,
+    vat_included: true, status: 'published', kind: 'physical', stock_qty: 3, weight_grams: 500, shipping_fee: 25 });
+  const addr = { city: 'الرياض', district: 'النرجس', street: 'طريق الملك فهد', building: '12', postal_code: '13333' };
+  await assert.rejects(() => O.checkout({ slug: 'test-physical', qty: 1, ...customer() }, { ...meta, ip: '203.0.113.34' }), /delivery address/);
+  await assert.rejects(() => O.checkout({ slug: 'test-physical', qty: 9, ...customer(), delivery_address: addr }, { ...meta, ip: '203.0.113.35' }), /stock/);
+  const secret = await setTap('live');
+  const out = await O.checkout({ slug: 'test-physical', qty: 2, ...customer(), delivery_address: addr }, { ...meta, ip: '203.0.113.31' });
+  assert.equal(out.total, 115 * 2 + 25);
+  assert.equal(out.shipping_fee, 25);
+  let detail = await RQ.get(sys, out.ref);
+  assert.equal(detail.order.item_kind, 'physical');
+  assert.equal(detail.order.delivery_address.city, 'الرياض');
+  // unpaid: stock untouched
+  assert.equal((await O.productBySlug('test-physical')).item.stock_qty, 3);
+  const ch = charges.get(out.payment_url.split('/').pop());
+  ch.status = 'CAPTURED';
+  const wh = await webhook(ch, secret);
+  assert.equal(wh.json.outcome, 'paid');
+  assert.equal((await O.productBySlug('test-physical')).item.stock_qty, 1);
+  detail = await RQ.get(sys, out.ref);
+  assert.equal(detail.order.fulfillment_label, 'قيد التجهيز');
+  const shipped = await O.updateOrder(sys, out.ref, { fulfillment_status: 'shipped' });
+  assert.equal(shipped.fulfillment_label, 'تم الشحن');
+  // flat shipping when product fee is null
+  await O.saveProduct(sys, { slug: 'test-physical-flat', name_ar: 'منتج شحن موحد', price_amount: 100,
+    vat_included: true, status: 'published', kind: 'physical', stock_qty: 5, shipping_fee: null });
+  const flat = await O.checkout({ slug: 'test-physical-flat', qty: 1, ...customer(), delivery_address: addr }, { ...meta, ip: '203.0.113.32' });
+  assert.equal(flat.shipping_fee, 30); // store flat fee set in settings test
+});
+
+test('booking: slots computed, capacity atomic, cancel frees, blackout closed', async () => {
+  await O.saveBookingService(sys, { slug: 'test-clinic', name_ar: 'عيادة اختبار', duration_min: 30,
+    slot_interval_min: 30, buffer_min: 0, capacity: 1, working_days: [0, 1, 2, 3, 4, 5, 6],
+    start_time: '09:00', end_time: '11:00', price_amount: 0, status: 'published',
+    blackout_dates: ['2099-01-01'] });
+  const date = new Date(Date.now() + 7 * 86400e3).toISOString().slice(0, 10);
+  const slots = await O.bookingSlots('test-clinic', date);
+  assert.equal(slots.slots.length, 4);
+  assert.ok(slots.slots.every(x => x.available && x.remaining === 1));
+  const b1 = await O.createBooking({ slug: 'test-clinic', date, time: '09:00', ...customer() }, { ...meta, ip: '203.0.113.33' });
+  assert.equal(b1.status, 'confirmed');
+  assert.match(b1.ref, /^ORB-R-/);
+  const after = await O.bookingSlots('test-clinic', date);
+  assert.equal(after.slots[0].available, false);
+  await assert.rejects(() => O.createBooking({ slug: 'test-clinic', date, time: '09:00', ...customer() }, { ...meta, ip: '203.0.113.36' }),
+    /filled up/);
+  const list = await O.listBookings(sys, { status: 'confirmed' });
+  const mine = list.items.find(x => x.id === b1.booking_id);
+  assert.ok(mine);
+  await O.updateBookingStatus(sys, b1.booking_id, 'cancelled');
+  const freed = await O.bookingSlots('test-clinic', date);
+  assert.equal(freed.slots[0].available, true);
+  const closed = await O.bookingSlots('test-clinic', '2099-01-01');
+  assert.equal(closed.closed, true);
+  assert.equal(closed.slots.length, 0);
+});
+
+test('SEO endpoints: sitemap, robots, llms, injected meta + JSON-LD', async () => {
+  const sm = await (await fetch(base + '/sitemap.xml')).text();
+  assert.match(sm, /<urlset/);
+  assert.match(sm, /\/subscriptions/);
+  assert.match(sm, /\/services\/demo-service/);
+  const robots = await (await fetch(base + '/robots.txt')).text();
+  assert.match(robots, /Sitemap:/);
+  const llms = await (await fetch(base + '/llms.txt')).text();
+  assert.match(llms, /## Catalogue/);
+  const home = await (await fetch(base + '/')).text();
+  assert.match(home, /application\/ld\+json/);
+  assert.match(home, /rel="canonical"/);
+  assert.match(home, /hreflang="en"/);
+  const plans = await (await fetch(base + '/api/orbit/plans')).json();
+  assert.ok(plans.items.some(p => p.slug === 'test-plan'));
+  const booking = await (await fetch(base + '/api/orbit/booking-services')).json();
+  assert.ok(booking.items.some(b => b.slug === 'test-clinic'));
+});

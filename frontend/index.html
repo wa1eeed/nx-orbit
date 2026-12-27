@@ -25,6 +25,11 @@
 
   <header class="site-header">
     <div class="container header-inner">
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" data-menu-toggle>
+        <span class="menu-toggle-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span data-menu-label>القائمة</span>
+      </button>
+
       <a class="brand" href="/" data-nav data-brand-link aria-label="NX Orbit">
         <svg class="brand-mark" viewBox="0 0 64 64" role="img" aria-hidden="true" focusable="false">
           <circle cx="32" cy="32" r="8.5" fill="currentColor" class="brand-core"></circle>
@@ -38,14 +43,10 @@
         </span>
       </a>
 
-      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" data-menu-toggle>
-        <span class="menu-toggle-bars" aria-hidden="true"><span></span><span></span><span></span></span>
-        <span data-menu-label>القائمة</span>
-      </button>
-
       <nav class="primary-nav" id="primary-nav" data-primary-nav aria-label="التنقل الرئيسي"></nav>
 
       <div class="header-actions">
+        <a class="account-link" href="/login" data-nav data-account-link>تسجيل الدخول</a>
         <a class="lang-switch" href="/en/" data-lang-switch hreflang="en" lang="en">English</a>
         <a class="btn btn--ghost btn--small" href="/admin" data-admin-link>دخول اللوحة</a>
       </div>

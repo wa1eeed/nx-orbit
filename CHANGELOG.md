@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.0.0 — 2026-12-27 (storefront upgrade)
+
+- Storefront header: mobile menu at inline-start (right in Arabic RTL),
+  logo centred, language switch at inline-end; mirrored in English.
+  Professional footer (CTA, brand/contact, store/account/more columns,
+  trust row, copyright) in Orbit identity.
+- «إعدادات الواجهة» dashboard page: four theme presets (orbital dark,
+  light clean, deep teal, warm sand; body contrast >= 14.8:1), brand
+  colours with a 4.5:1 contrast guard, card radius, font set, logo
+  upload/URL (storefront + dashboard), site name/tagline ar/en.
+- Any-activity store: activity presets (general/services/store/clinic/
+  subscriptions) reorder homepage sections and menu emphasis; module
+  toggles (services/products/subscriptions/bookings/blog), section
+  order/show-hide, featured items, hero title/subtitle/CTA ar/en.
+- Four sellable kinds plus booking: services, digital products
+  (kind-labelled), physical products (stock, weight, per-product or flat
+  shipping, delivery address at checkout, stock decremented only when
+  paid/confirmed), monthly subscription plans (admin CRUD, subscribe via
+  the same order inbox/Tap, activation only on verified payment), and
+  appointments (bookable services, working days/hours, duration/interval/
+  buffer, capacity, blackout dates, server-computed slots, atomic
+  capacity, cancel frees the slot, attended/no-show statuses).
+- Client accounts: register/login (hashed passwords, own httpOnly
+  session, rate-limited), profile with own orders/subscriptions/bookings;
+  guest checkout still works; orders link by account or matching email.
+- SEO/AEO/GEO: server-injected meta/canonical/hreflang/OG/robots and
+  JSON-LD (Organization, WebSite, ItemList Product/Service, FAQPage),
+  editable FAQ, generated `/sitemap.xml`, `/robots.txt`, `/llms.txt`.
+- Settings regrouped into one hub: الواجهة والهوية، النشاط والوحدات،
+  SEO/AEO/GEO، المالية، البريد والإشعارات، الربط MCP، الفريق والأمان —
+  existing settings relocated, none lost.
+- Migration `068_orbit_storefront` (idempotent). Demo seed adds two
+  physical products, two plans and one booking service, all labelled
+  تجريبي, under the same `ORBIT_DEMO_SEED` switch.
+- Tests: Orbit suite extended to 12 tests (settings/contrast/activity,
+  plans, client accounts, physical stock/shipping, booking capacity,
+  SEO endpoints).
+
 ## 1.0.0 — 2026-12-27
 
 Initial NX Orbit build: an independent copy of the NX Admin Hub (dashboard

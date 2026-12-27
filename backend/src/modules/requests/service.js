@@ -199,7 +199,8 @@ function filters(f = {}, userId) {
   else if (STATUSES.includes(f.status)) { args.push(f.status); where.push(`s.status=$${args.length}`); }
   else where.push(`s.status <> 'spam'`);
   // NX Orbit: one inbox, two kinds. Purchase = has an orbit_orders row.
-  if (f.kind === 'purchase') where.push(`EXISTS (SELECT 1 FROM orbit_orders oo WHERE oo.submission_id=s.id)`);
+  if (f.kind === 'purchase') where.push(`EXISTS (SELECT 1 FROM orbit_orders oo WHERE oo.submission_id=s.id AND oo.kind='purchase')`);
+  else if (f.kind === 'subscription') where.push(`EXISTS (SELECT 1 FROM orbit_orders oo WHERE oo.submission_id=s.id AND oo.kind='subscription')`);
   else if (f.kind === 'inquiry') where.push(`NOT EXISTS (SELECT 1 FROM orbit_orders oo WHERE oo.submission_id=s.id)`);
   if (f.form && /^[a-z0-9-]{1,60}$/.test(String(f.form))) { args.push(String(f.form)); where.push(`f.key=$${args.length}`); }
   if (f.source === 'landing') where.push(`(s.page_id IS NOT NULL OR s.source_path LIKE '/landing/%')`);
@@ -232,7 +233,7 @@ async function list(actor, f = {}) {
   const forms = (await query(`SELECT f.key, f.name, count(s.id)::int AS n FROM forms f LEFT JOIN form_submissions s ON s.form_id=f.id AND s.status<>'spam' AND s.lead_id IS NOT NULL AND s.deleted_at IS NULL GROUP BY f.key, f.name ORDER BY n DESC, f.name`)).rows;
   const summaries = await require('../orbit/service').orderSummaries(rows.map(r => r.id)).catch(() => new Map());
   return { items: rows.map(r => { const o = summaries.get(String(r.id));
-    return { ...present(r), kind: o ? 'purchase' : 'inquiry', order: o || null }; }), total, forms };
+    return { ...present(r), kind: o ? o.kind : 'inquiry', order: o || null }; }), total, forms };
 }
 
 /**
@@ -352,7 +353,7 @@ async function get(actor, ref) {
   const mail = mailer.status();
   const visit = await visitOf(r);
   const order = await require('../orbit/service').orderBundle(r.id).catch(() => null);
-  return { ...present(r, true), kind: order ? 'purchase' : 'inquiry', order, visit,
+  return { ...present(r, true), kind: order ? order.kind : 'inquiry', order, visit,
     attribution: { first_touch: touch.first_touch || null, last_touch: touch.last_touch || null, entered_code: touch.entered_code || null, entered_code_result: touch.entered_code_result || null },
     events: events.map(e => ({ id: Number(e.id), at: e.at, actor: e.actor_label, kind: e.kind, body: e.body, data: e.data })),
     messages: messages.map(m => ({ id: Number(m.id), direction: m.direction, from: m.from_addr, to: m.to_addr, subject: m.subject, body: m.body_text, status: m.status, error: m.error, by: m.sent_by, at: m.created_at, delivery: m.delivery || {}, last_event: m.last_event || null })),

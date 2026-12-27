@@ -24,8 +24,138 @@ const money = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const siteUrl = () => (process.env.SITE_URL || process.env.PUBLIC_ORIGIN || 'https://orbit.nx.sa').replace(/\/$/, '');
 const blogUrl = () => (process.env.BLOG_URL || 'https://blog.orbit.nx.sa').replace(/\/$/, '');
 const VAT_RATE = 15;
-const FULFILLMENT = ['awaiting_payment', 'in_progress', 'waiting_customer', 'delivered', 'cancelled', 'refunded'];
-const FULFILLMENT_AR = { awaiting_payment: 'بانتظار الدفع', in_progress: 'قيد التنفيذ', waiting_customer: 'بانتظار العميل', delivered: 'تم التسليم', cancelled: 'ملغي', refunded: 'مسترجع' };
+const FULFILLMENT = ['awaiting_payment', 'in_progress', 'waiting_customer', 'shipped', 'delivered', 'cancelled', 'refunded'];
+const FULFILLMENT_AR = { awaiting_payment: 'بانتظار الدفع', in_progress: 'قيد التنفيذ', waiting_customer: 'بانتظار العميل', shipped: 'تم الشحن', delivered: 'تم التسليم', cancelled: 'ملغي', refunded: 'مسترجع' };
+/* Physical orders reuse the same statuses with shipping words:
+   in_progress = قيد التجهيز, shipped = تم الشحن, delivered = تم التسليم. */
+const FULFILLMENT_AR_PHYSICAL = { ...FULFILLMENT_AR, in_progress: 'قيد التجهيز' };
+const PRODUCT_KINDS = ['service', 'digital', 'physical'];
+const THEMES = ['orbital', 'light', 'teal', 'sand'];
+
+// ---------- storefront settings: «إعدادات الواجهة» ----------
+// One settings record (orbit_store) drives the whole storefront so Orbit can
+// run any activity: theme preset, activity preset + module toggles, brand
+// colours/radius/font/logo, site name/tagline, homepage hero + section
+// order/visibility + featured items, and SEO/AEO/GEO. Defaults = current look.
+const ACTIVITIES = ['general', 'services', 'store', 'clinic', 'subscriptions'];
+const MODULES = ['services', 'products', 'subscriptions', 'bookings', 'blog'];
+const SECTIONS = ['services', 'products', 'subscriptions', 'booking', 'how', 'faq', 'inquiry'];
+const ACTIVITY_PRESETS = {
+  general:       { modules: { services: true, products: true, subscriptions: true, bookings: true, blog: true },
+                   sections: ['services', 'products', 'subscriptions', 'booking', 'how', 'faq', 'inquiry'] },
+  services:      { modules: { services: true, products: false, subscriptions: true, bookings: true, blog: true },
+                   sections: ['services', 'booking', 'subscriptions', 'how', 'faq', 'inquiry'] },
+  store:         { modules: { services: true, products: true, subscriptions: false, bookings: false, blog: true },
+                   sections: ['products', 'services', 'how', 'faq', 'inquiry'] },
+  clinic:        { modules: { services: true, products: false, subscriptions: true, bookings: true, blog: true },
+                   sections: ['booking', 'services', 'subscriptions', 'how', 'faq', 'inquiry'] },
+  subscriptions: { modules: { services: true, products: false, subscriptions: true, bookings: false, blog: true },
+                   sections: ['subscriptions', 'services', 'how', 'faq', 'inquiry'] },
+};
+const THEME_BG = { orbital: '#070b16', light: '#f6f8fc', teal: '#03211e', sand: '#faf3e6' };
+const FONTS = ['system', 'segoe', 'tahoma', 'serif'];
+function storeDefaults() {
+  return { theme: 'orbital', shipping_flat: 0, activity: 'general',
+    modules: { ...ACTIVITY_PRESETS.general.modules },
+    brand: { primary: '', secondary: '', accent: '', radius: 'md', font: 'system', logo_url: '' },
+    site: { name_ar: '', name_en: '', tagline_ar: '', tagline_en: '' },
+    hero: { title_ar: '', title_en: '', subtitle_ar: '', subtitle_en: '', cta_ar: '', cta_en: '' },
+    sections: [...ACTIVITY_PRESETS.general.sections], hidden_sections: [], featured: [],
+    seo: { title_ar: '', title_en: '', description_ar: '', description_en: '', og_image: '',
+      canonical: '', robots_index: true, faq: [] } };
+}
+const hexColor = (v) => (/^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? String(v).toLowerCase() : '');
+function luminance(hex) {
+  const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+}
+function contrastRatio(a, b) {
+  const [la, lb] = [luminance(a), luminance(b)];
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+function sanitizeStore(input = {}, cur = storeDefaults()) {
+  const d = storeDefaults();
+  const pick = (obj, keys, max = 300) => Object.fromEntries(keys.map(k =>
+    [k, clean((obj || {})[k], max) || '']));
+  const out = { ...d, ...cur };
+  if (THEMES.includes(input.theme)) out.theme = input.theme;
+  if (input.shipping_flat !== undefined) out.shipping_flat = Math.max(0, money(input.shipping_flat));
+  if (ACTIVITIES.includes(input.activity)) out.activity = input.activity;
+  if (input.modules && typeof input.modules === 'object') {
+    out.modules = { ...out.modules };
+    for (const m of MODULES) if (typeof input.modules[m] === 'boolean') out.modules[m] = input.modules[m];
+  }
+  if (input.brand && typeof input.brand === 'object') {
+    out.brand = { ...out.brand,
+      primary: hexColor(input.brand.primary), secondary: hexColor(input.brand.secondary),
+      accent: hexColor(input.brand.accent),
+      radius: ['sm', 'md', 'lg'].includes(input.brand.radius) ? input.brand.radius : out.brand.radius,
+      font: FONTS.includes(input.brand.font) ? input.brand.font : out.brand.font,
+      logo_url: clean(input.brand.logo_url, 500) || '' };
+    if (out.brand.logo_url && !/^https?:\/\//.test(out.brand.logo_url)) out.brand.logo_url = '';
+  }
+  if (input.site) out.site = { ...out.site, ...pick(input.site, ['name_ar', 'name_en', 'tagline_ar', 'tagline_en'], 160) };
+  if (input.hero) out.hero = { ...out.hero, ...pick(input.hero,
+    ['title_ar', 'title_en', 'subtitle_ar', 'subtitle_en', 'cta_ar', 'cta_en'], 300) };
+  if (Array.isArray(input.sections)) {
+    const seen = [...new Set(input.sections.filter(x => SECTIONS.includes(x)))];
+    out.sections = [...seen, ...SECTIONS.filter(x => !seen.includes(x))];
+  }
+  if (Array.isArray(input.hidden_sections)) {
+    out.hidden_sections = [...new Set(input.hidden_sections.filter(x => SECTIONS.includes(x)))];
+  }
+  if (Array.isArray(input.featured)) {
+    out.featured = [...new Set(input.featured.map(x => clean(x, 80)).filter(Boolean))].slice(0, 24);
+  }
+  if (input.seo && typeof input.seo === 'object') {
+    out.seo = { ...out.seo, ...pick(input.seo,
+      ['title_ar', 'title_en', 'description_ar', 'description_en', 'og_image', 'canonical'], 500),
+      robots_index: input.seo.robots_index !== false,
+      faq: (Array.isArray(input.seo.faq) ? input.seo.faq : out.seo.faq).slice(0, 20)
+        .map(f => ({ q_ar: clean(f.q_ar, 300) || '', a_ar: clean(f.a_ar, 1500) || '',
+          q_en: clean(f.q_en, 300) || '', a_en: clean(f.a_en, 1500) || '' }))
+        .filter(f => (f.q_ar && f.a_ar) || (f.q_en && f.a_en)) };
+    if (out.seo.og_image && !/^https?:\/\//.test(out.seo.og_image)) out.seo.og_image = '';
+    if (out.seo.canonical && !/^https?:\/\//.test(out.seo.canonical)) out.seo.canonical = '';
+  }
+  return out;
+}
+async function storeSettings() {
+  const { getSetting } = require('../../core/settings');
+  const v = await getSetting({ query }, 'orbit_store').catch(() => ({}));
+  return sanitizeStore(v || {}, storeDefaults());
+}
+async function updateStoreSettings(actor, input = {}) {
+  requirePerm(actor, 'settings.manage');
+  const cur = await storeSettings();
+  // Applying an activity preset reorders sections + toggles modules, unless
+  // the owner also sent explicit overrides in the same save.
+  let merged = { ...input };
+  if (ACTIVITIES.includes(input.activity) && input.activity !== cur.activity && input.apply_preset) {
+    const preset = ACTIVITY_PRESETS[input.activity];
+    merged = { ...merged,
+      modules: { ...preset.modules, ...(input.modules || {}) },
+      sections: input.sections || preset.sections };
+  }
+  const next = sanitizeStore(merged, cur);
+  // Contrast guard: accent/secondary are text colours on the theme
+  // background; below 4.5:1 the save is blocked with the computed ratio.
+  const bg = THEME_BG[next.theme];
+  for (const [key, label] of [['accent', 'اللون المميز'], ['secondary', 'اللون الثانوي']]) {
+    const c = next.brand[key];
+    if (c && contrastRatio(c, bg) < 4.5) {
+      fail(400, `${label} ${c} تباينه ${contrastRatio(c, bg).toFixed(2)}:1 على خلفية القالب، أقل من 4.5:1 — اختر لونًا أوضح`, 'contrast');
+    }
+  }
+  const { putSetting } = require('../../core/settings');
+  await tx(async (db) => {
+    await putSetting(db, 'orbit_store', next);
+    await audit(db, actor, 'orbit.store_settings', { entityType: 'setting', entityId: 'orbit_store',
+      before: { theme: cur.theme, activity: cur.activity }, after: { theme: next.theme, activity: next.activity } });
+  });
+  return next;
+}
 
 // ---------- catalogue ----------
 const presentAddon = (a) => ({ id: Number(a.id), name_ar: a.name_ar, name_en: a.name_en, price_amount: Number(a.price_amount) });
@@ -36,6 +166,9 @@ function presentProduct(p, addons = []) {
     requirements_ar: p.requirements_ar, requirements_en: p.requirements_en,
     price_amount: Number(p.price_amount), currency: p.currency, vat_included: !!p.vat_included,
     delivery_days: p.delivery_days, image_url: p.image_url, status: p.status, sort: p.sort,
+    kind: p.kind || 'service', stock_qty: p.stock_qty, weight_grams: p.weight_grams,
+    shipping_fee: p.shipping_fee == null ? null : Number(p.shipping_fee),
+    in_stock: (p.kind || 'service') !== 'physical' || Number(p.stock_qty || 0) > 0,
     addons: addons.map(presentAddon), created_at: p.created_at, updated_at: p.updated_at };
 }
 async function addonsFor(ids) {
@@ -71,6 +204,13 @@ async function saveProduct(actor, input = {}) {
   const price = money(input.price_amount);
   if (!(price >= 0)) fail(400, 'price_amount must be zero or more');
   const status = ['draft', 'published', 'archived'].includes(input.status) ? input.status : 'draft';
+  const kind = PRODUCT_KINDS.includes(input.kind) ? input.kind : 'service';
+  const stockQty = kind === 'physical'
+    ? Math.max(0, parseInt(input.stock_qty, 10) || 0) : null;
+  const weightGrams = kind === 'physical' && parseInt(input.weight_grams, 10) > 0
+    ? parseInt(input.weight_grams, 10) : null;
+  const shippingFee = kind === 'physical' && input.shipping_fee !== null && input.shipping_fee !== undefined && input.shipping_fee !== ''
+    ? Math.max(0, money(input.shipping_fee)) : null;
   if (status === 'published' && price <= 0) fail(400, 'a published service needs a price above zero');
   const addons = (Array.isArray(input.addons) ? input.addons : []).slice(0, 20)
     .map(a => ({ name_ar: clean(a.name_ar, 160), name_en: clean(a.name_en, 160), price_amount: money(a.price_amount) }))
@@ -78,17 +218,19 @@ async function saveProduct(actor, input = {}) {
   return tx(async (db) => {
     const before = (await db.query('SELECT * FROM orbit_products WHERE slug=$1 FOR UPDATE', [slug])).rows[0];
     const p = (await db.query(`INSERT INTO orbit_products(slug, name_ar, name_en, summary_ar, summary_en, description_ar, description_en,
-        requirements_ar, requirements_en, price_amount, currency, vat_included, delivery_days, image_url, status, sort, created_by)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'SAR',$11,$12,$13,$14,$15,$16)
+        requirements_ar, requirements_en, price_amount, currency, vat_included, delivery_days, image_url, status, sort, created_by,
+        kind, stock_qty, weight_grams, shipping_fee)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'SAR',$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
       ON CONFLICT (slug) DO UPDATE SET name_ar=$2, name_en=$3, summary_ar=$4, summary_en=$5, description_ar=$6, description_en=$7,
         requirements_ar=$8, requirements_en=$9, price_amount=$10, vat_included=$11, delivery_days=$12, image_url=$13,
-        status=$14, sort=$15, updated_at=now()
+        status=$14, sort=$15, kind=$17, stock_qty=$18, weight_grams=$19, shipping_fee=$20, updated_at=now()
       RETURNING *`,
     [slug, nameAr, clean(input.name_en, 160), clean(input.summary_ar, 400), clean(input.summary_en, 400),
       clean(input.description_ar, 6000), clean(input.description_en, 6000), clean(input.requirements_ar, 2000),
       clean(input.requirements_en, 2000), price, input.vat_included !== false,
       Number.isInteger(input.delivery_days) && input.delivery_days > 0 ? input.delivery_days : null,
-      clean(input.image_url, 500), status, Number.isInteger(input.sort) ? input.sort : 0, actor.label])).rows[0];
+      clean(input.image_url, 500), status, Number.isInteger(input.sort) ? input.sort : 0, actor.label,
+      kind, stockQty, weightGrams, shippingFee])).rows[0];
     // Addons are replaced wholesale; sold orders keep their snapshots, and
     // order items pointing at removed addons fall back to NULL, never break.
     await db.query('DELETE FROM orbit_product_addons WHERE product_id=$1', [p.id]);
@@ -104,26 +246,173 @@ async function saveProduct(actor, input = {}) {
   });
 }
 
+// ---------- subscription plans ----------
+const presentPlan = (pl) => ({ id: Number(pl.id), slug: pl.slug, name_ar: pl.name_ar, name_en: pl.name_en,
+  description_ar: pl.description_ar, description_en: pl.description_en,
+  features_ar: pl.features_ar, features_en: pl.features_en,
+  price_monthly: Number(pl.price_monthly), currency: pl.currency, vat_included: !!pl.vat_included,
+  status: pl.status, sort: pl.sort, created_at: pl.created_at, updated_at: pl.updated_at });
+async function publicPlans() {
+  const rows = (await query(`SELECT * FROM orbit_plans WHERE status='published' ORDER BY sort, id`)).rows;
+  return { items: rows.map(presentPlan) };
+}
+async function listPlans(actor) {
+  requirePerm(actor, 'pricing.read');
+  const rows = (await query('SELECT * FROM orbit_plans ORDER BY sort, id')).rows;
+  return { items: rows.map(presentPlan) };
+}
+async function savePlan(actor, input = {}) {
+  requirePerm(actor, 'pricing.write');
+  const slug = clean(input.slug, 80);
+  if (!slug || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) fail(400, 'slug must be lowercase-hyphenated');
+  const nameAr = clean(input.name_ar, 160);
+  if (!nameAr) fail(400, 'name_ar is required');
+  const price = money(input.price_monthly);
+  if (!(price >= 0)) fail(400, 'price_monthly must be zero or more');
+  const status = ['draft', 'published', 'archived'].includes(input.status) ? input.status : 'draft';
+  if (status === 'published' && price <= 0) fail(400, 'a published plan needs a monthly price above zero');
+  return tx(async (db) => {
+    const before = (await db.query('SELECT * FROM orbit_plans WHERE slug=$1 FOR UPDATE', [slug])).rows[0];
+    const pl = (await db.query(`INSERT INTO orbit_plans(slug, name_ar, name_en, description_ar, description_en,
+        features_ar, features_en, price_monthly, currency, vat_included, status, sort, created_by)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'SAR',$9,$10,$11,$12)
+      ON CONFLICT (slug) DO UPDATE SET name_ar=$2, name_en=$3, description_ar=$4, description_en=$5,
+        features_ar=$6, features_en=$7, price_monthly=$8, vat_included=$9, status=$10, sort=$11, updated_at=now()
+      RETURNING *`,
+    [slug, nameAr, clean(input.name_en, 160), clean(input.description_ar, 4000), clean(input.description_en, 4000),
+      clean(input.features_ar, 4000), clean(input.features_en, 4000), price,
+      input.vat_included !== false, status, Number.isInteger(input.sort) ? input.sort : 0, actor.label])).rows[0];
+    await audit(db, actor, before ? 'orbit.plan_update' : 'orbit.plan_create',
+      { entityType: 'orbit_plan', entityId: pl.id, after: { slug, price_monthly: price, status } });
+    return presentPlan(pl);
+  });
+}
+
+// ---------- client accounts (separate from dashboard users) ----------
+const presentClient = (c) => c ? { id: Number(c.id), email: c.email, name: c.name, phone: c.phone } : null;
+async function newClientSession(db, clientId) {
+  const token = newToken();
+  await db.query(`INSERT INTO orbit_client_sessions(token_hash, client_id, expires_at)
+    VALUES ($1,$2, now() + interval '30 days')`, [hashToken(token), clientId]);
+  return token;
+}
+async function registerClient(input = {}) {
+  const email = clean(input.email, 160);
+  const name = clean(input.name, 160);
+  const phone = clean(input.phone, 40);
+  const password = String(input.password || '');
+  if (!name) fail(400, 'name is required');
+  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fail(400, 'a valid email is required');
+  if (password.length < 8) fail(400, 'password must be at least 8 characters');
+  const { hashPassword } = require('../../lib/auth');
+  const hash = await hashPassword(password);
+  try {
+    return await tx(async (db) => {
+      const c = (await db.query(`INSERT INTO orbit_clients(email, name, phone, password_hash)
+        VALUES (lower($1),$2,$3,$4) RETURNING *`, [email, name, phone, hash])).rows[0];
+      const token = await newClientSession(db, c.id);
+      return { client: presentClient(c), token };
+    });
+  } catch (e) {
+    if (e && e.code === '23505') fail(409, 'an account with this email already exists; sign in instead', 'email_taken');
+    throw e;
+  }
+}
+async function loginClient(input = {}) {
+  const email = clean(input.email, 160) || '';
+  const password = String(input.password || '');
+  const c = (await query('SELECT * FROM orbit_clients WHERE lower(email)=lower($1) AND status=$2', [email, 'active'])).rows[0];
+  const { verifyPassword } = require('../../lib/auth');
+  // Same bcrypt cost for unknown emails, so timing does not enumerate accounts.
+  const dummy = '$2a$12$C6UzMDM.H6dfI/f/IKcEe.7ZBpZkB0y0y0y0y0y0y0y0y0y0y0y0y';
+  const ok = await verifyPassword(password, c ? c.password_hash : dummy).catch(() => false);
+  if (!c || !ok) fail(401, 'email or password is incorrect', 'bad_credentials');
+  const token = await tx((db) => newClientSession(db, c.id));
+  return { client: presentClient(c), token };
+}
+async function clientBySession(token) {
+  if (!token) return null;
+  const c = (await query(`SELECT c.* FROM orbit_client_sessions s JOIN orbit_clients c ON c.id=s.client_id
+    WHERE s.token_hash=$1 AND s.expires_at > now() AND c.status='active'`, [hashToken(token)])).rows[0];
+  return c ? presentClient(c) : null;
+}
+async function logoutClient(token) {
+  if (token) await query('DELETE FROM orbit_client_sessions WHERE token_hash=$1', [hashToken(token)]);
+  return { ok: true };
+}
+/** The client's own orders, subscriptions and bookings. Orders link by
+ *  account id at checkout, or by matching email for guest orders placed
+ *  with the same address (no email verification in this MVP — stated). */
+async function clientProfile(client) {
+  if (!client) fail(401, 'sign in required', 'unauthorized');
+  const rows = (await query(`SELECT s.id, s.ref_code, s.created_at, o.kind, o.item_kind,
+      o.fulfillment_status, o.total, o.currency, o.paid_at, o.invoice_ref, o.shipping_fee,
+      (SELECT string_agg(i.name_ar, '، ' ORDER BY i.id) FROM orbit_order_items i
+        WHERE i.submission_id=o.submission_id AND i.kind IN ('product','subscription')) AS names_ar,
+      (SELECT string_agg(i.name_en, ', ' ORDER BY i.id) FROM orbit_order_items i
+        WHERE i.submission_id=o.submission_id AND i.kind IN ('product','subscription')) AS names_en
+    FROM orbit_orders o JOIN form_submissions s ON s.id=o.submission_id
+    WHERE s.deleted_at IS NULL AND (o.client_id=$1 OR lower(s.data->>'email')=lower($2))
+    ORDER BY s.created_at DESC LIMIT 100`, [client.id, client.email])).rows;
+  const subs = (await query(`SELECT cs.status, cs.current_period_start, cs.current_period_end,
+      s.ref_code, p.name_ar, p.name_en, o.total, o.currency, o.paid_at, cs.created_at
+    FROM orbit_client_subscriptions cs
+    JOIN form_submissions s ON s.id=cs.submission_id
+    JOIN orbit_orders o ON o.submission_id=cs.submission_id
+    LEFT JOIN orbit_plans p ON p.id=cs.plan_id
+    WHERE cs.client_id=$1 OR lower(s.data->>'email')=lower($2)
+    ORDER BY cs.created_at DESC LIMIT 100`, [client.id, client.email])).rows;
+  const bookings = (await query(`SELECT b.id, b.starts_at, b.ends_at, b.status, b.price_amount,
+      s.ref_code, bs.name_ar, bs.name_en
+    FROM orbit_bookings b JOIN orbit_booking_services bs ON bs.id=b.service_id
+    LEFT JOIN form_submissions s ON s.id=b.submission_id
+    WHERE b.client_id=$1 OR lower(b.customer_email)=lower($2)
+    ORDER BY b.starts_at DESC LIMIT 100`, [client.id, client.email])).rows;
+  return { ok: true, client,
+    orders: rows.map(r => ({ ref: r.ref_code, kind: r.kind, item_kind: r.item_kind,
+      names_ar: r.names_ar, names_en: r.names_en, fulfillment_status: r.fulfillment_status,
+      fulfillment_label: (r.item_kind === 'physical' ? FULFILLMENT_AR_PHYSICAL : FULFILLMENT_AR)[r.fulfillment_status] || r.fulfillment_status,
+      payment_status: r.paid_at ? 'paid' : 'awaiting_payment', paid: !!r.paid_at,
+      total: Number(r.total), currency: r.currency, shipping_fee: Number(r.shipping_fee || 0),
+      invoice_ref: r.invoice_ref, created_at: r.created_at })),
+    subscriptions: subs.map(r => ({ ref: r.ref_code, name_ar: r.name_ar, name_en: r.name_en,
+      status: r.status, current_period_start: r.current_period_start, current_period_end: r.current_period_end,
+      total: Number(r.total), currency: r.currency, paid: !!r.paid_at, created_at: r.created_at })),
+    bookings: bookings.map(r => ({ id: Number(r.id), ref: r.ref_code, name_ar: r.name_ar, name_en: r.name_en,
+      starts_at: r.starts_at, ends_at: r.ends_at, status: r.status, price_amount: Number(r.price_amount) })) };
+}
+
 // ---------- totals ----------
-function totalsFor(lines, vatIncluded) {
+/* Shipping (physical only) is a VAT-inclusive fee added after the goods
+   VAT split; it is snapshotted on the order and shown as its own line. */
+function totalsFor(lines, vatIncluded, shippingFee = 0) {
   const listed = money(lines.reduce((s, l) => s + l.line_total, 0));
+  const shipping = Math.max(0, money(shippingFee));
   if (vatIncluded) {
     const vat = money(listed - listed / (1 + VAT_RATE / 100));
-    return { subtotal: money(listed - vat), vat_amount: vat, total: listed, vat_rate: VAT_RATE };
+    return { subtotal: money(listed - vat), vat_amount: vat, shipping_fee: shipping,
+      total: money(listed + shipping), vat_rate: VAT_RATE };
   }
   const vat = money(listed * VAT_RATE / 100);
-  return { subtotal: listed, vat_amount: vat, total: money(listed + vat), vat_rate: VAT_RATE };
+  return { subtotal: listed, vat_amount: vat, shipping_fee: shipping,
+    total: money(listed + vat + shipping), vat_rate: VAT_RATE };
 }
 const newToken = () => crypto.randomBytes(24).toString('hex');
 const hashToken = (t) => crypto.createHash('sha256').update(String(t || '')).digest('hex');
 
 // ---------- order presentation ----------
-function presentOrder(o, items = [], payments = []) {
+function presentOrder(o, items = [], payments = [], subscription = null) {
   if (!o) return null;
   const latest = payments[0] || null;
-  return { kind: 'purchase',
+  const labels = o.item_kind === 'physical' ? FULFILLMENT_AR_PHYSICAL : FULFILLMENT_AR;
+  return { kind: o.kind || 'purchase', item_kind: o.item_kind || 'service',
+    client_id: o.client_id ? Number(o.client_id) : null,
+    shipping_fee: Number(o.shipping_fee || 0), delivery_address: o.delivery_address || null,
+    subscription: subscription ? { status: subscription.status,
+      current_period_start: subscription.current_period_start,
+      current_period_end: subscription.current_period_end } : null,
     fulfillment_status: o.fulfillment_status,
-    fulfillment_label: FULFILLMENT_AR[o.fulfillment_status] || o.fulfillment_status,
+    fulfillment_label: labels[o.fulfillment_status] || o.fulfillment_status,
     payment_status: o.paid_at ? 'paid' : 'awaiting_payment',
     paid: !!o.paid_at, paid_at: o.paid_at,
     subtotal: Number(o.subtotal), vat_amount: Number(o.vat_amount), total: Number(o.total),
@@ -131,7 +420,7 @@ function presentOrder(o, items = [], payments = []) {
     requirements: o.requirements, delivery_note: o.delivery_note, delivery_url: o.delivery_url,
     invoice_ref: o.invoice_ref, invoice_issued_at: o.invoice_issued_at,
     converted: !!o.converted, created_at: o.created_at, updated_at: o.updated_at,
-    items: items.map(i => ({ id: Number(i.id), kind: i.kind, name_ar: i.name_ar, name_en: i.name_en,
+    items: items.map(i => ({ id: Number(i.id), kind: i.kind, plan_id: i.plan_id ? Number(i.plan_id) : null, name_ar: i.name_ar, name_en: i.name_en,
       unit_price: Number(i.unit_price), qty: i.qty, line_total: Number(i.line_total) })),
     payments: payments.map(p => ({ id: Number(p.id), provider: p.provider, mode: p.mode, charge_id: p.charge_id,
       status: p.status, amount: Number(p.amount), currency: p.currency, payment_url: p.payment_url, created_at: p.created_at })),
@@ -142,16 +431,18 @@ async function orderBundle(submissionId) {
   if (!o) return null;
   const items = (await query('SELECT * FROM orbit_order_items WHERE submission_id=$1 ORDER BY id', [submissionId])).rows;
   const payments = (await query('SELECT * FROM orbit_order_payments WHERE submission_id=$1 ORDER BY id DESC', [submissionId])).rows;
-  return presentOrder(o, items, payments);
+  const sub = (await query('SELECT * FROM orbit_client_subscriptions WHERE submission_id=$1', [submissionId])).rows[0] || null;
+  return presentOrder(o, items, payments, sub);
 }
 /** Compact order summary for inbox list rows, keyed by submission id. */
 async function orderSummaries(ids) {
   if (!ids.length) return new Map();
-  const rows = (await query(`SELECT o.submission_id, o.fulfillment_status, o.total, o.currency, o.paid_at, o.invoice_ref,
-      (SELECT string_agg(i.name_ar, '، ' ORDER BY i.id) FROM orbit_order_items i WHERE i.submission_id=o.submission_id AND i.kind='product') AS product_names
+  const rows = (await query(`SELECT o.submission_id, o.kind, o.item_kind, o.fulfillment_status, o.total, o.currency, o.paid_at, o.invoice_ref,
+      (SELECT string_agg(i.name_ar, '، ' ORDER BY i.id) FROM orbit_order_items i WHERE i.submission_id=o.submission_id AND i.kind IN ('product','subscription')) AS product_names
     FROM orbit_orders o WHERE o.submission_id = ANY($1::bigint[])`, [ids])).rows;
-  return new Map(rows.map(r => [String(r.submission_id), { kind: 'purchase', fulfillment_status: r.fulfillment_status,
-    fulfillment_label: FULFILLMENT_AR[r.fulfillment_status] || r.fulfillment_status,
+  return new Map(rows.map(r => [String(r.submission_id), { kind: r.kind || 'purchase', item_kind: r.item_kind || 'service',
+    fulfillment_status: r.fulfillment_status,
+    fulfillment_label: (r.item_kind === 'physical' ? FULFILLMENT_AR_PHYSICAL : FULFILLMENT_AR)[r.fulfillment_status] || r.fulfillment_status,
     paid: !!r.paid_at, payment_status: r.paid_at ? 'paid' : 'awaiting_payment',
     total: Number(r.total), currency: r.currency, invoice_ref: r.invoice_ref, product_names: r.product_names }]));
 }
@@ -172,20 +463,55 @@ async function buildLines(product, qty, addonIds) {
   }
   return lines;
 }
-async function insertOrder(db, submissionId, lines, totals, { requirements, converted, actorLabel }) {
+async function insertOrder(db, submissionId, lines, totals, opts = {}) {
+  const { requirements, converted, actorLabel } = opts;
   const token = newToken();
-  await db.query(`INSERT INTO orbit_orders(submission_id, subtotal, vat_amount, total, currency, vat_rate, requirements, converted, pay_token_hash, pay_token_expires)
-    VALUES ($1,$2,$3,$4,'SAR',$5,$6,$7,$8, now() + interval '30 days')`,
-  [submissionId, totals.subtotal, totals.vat_amount, totals.total, totals.vat_rate, clean(requirements, 4000), !!converted, hashToken(token)]);
+  await db.query(`INSERT INTO orbit_orders(submission_id, subtotal, vat_amount, total, currency, vat_rate, requirements, converted,
+      pay_token_hash, pay_token_expires, kind, item_kind, client_id, plan_id, shipping_fee, delivery_address)
+    VALUES ($1,$2,$3,$4,'SAR',$5,$6,$7,$8, now() + interval '30 days',$9,$10,$11,$12,$13,$14)`,
+  [submissionId, totals.subtotal, totals.vat_amount, totals.total, totals.vat_rate, clean(requirements, 4000), !!converted,
+    hashToken(token), opts.kind || 'purchase', opts.itemKind || 'service',
+    opts.clientId || null, opts.planId || null, totals.shipping_fee || 0,
+    opts.deliveryAddress ? JSON.stringify(opts.deliveryAddress) : null]);
   for (const l of lines) {
-    await db.query(`INSERT INTO orbit_order_items(submission_id, product_id, addon_id, kind, name_ar, name_en, unit_price, qty, line_total)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-    [submissionId, l.product_id, l.addon_id, l.kind, l.name_ar, l.name_en, l.unit_price, l.qty, l.line_total]);
+    await db.query(`INSERT INTO orbit_order_items(submission_id, product_id, addon_id, plan_id, kind, name_ar, name_en, unit_price, qty, line_total)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [submissionId, l.product_id || null, l.addon_id || null, l.plan_id || null, l.kind, l.name_ar, l.name_en, l.unit_price, l.qty, l.line_total]);
+  }
+  if ((opts.kind || 'purchase') === 'subscription') {
+    await db.query(`INSERT INTO orbit_client_subscriptions(submission_id, client_id, plan_id)
+      VALUES ($1,$2,$3) ON CONFLICT (submission_id) DO NOTHING`,
+    [submissionId, opts.clientId || null, opts.planId || null]);
   }
   await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data) VALUES ($1,$2,'order',$3,$4)`,
-    [submissionId, actorLabel, converted ? 'حُوّل الاستفسار إلى طلب شراء وأُنشئ رابط دفع للعميل.' : 'طلب شراء جديد بانتظار الدفع.',
-      { total: totals.total, currency: 'SAR', converted: !!converted }]);
+    [submissionId, actorLabel, converted ? 'حُوّل الاستفسار إلى طلب شراء وأُنشئ رابط دفع للعميل.'
+      : (opts.kind === 'subscription' ? 'طلب اشتراك شهري جديد بانتظار الدفع.' : 'طلب شراء جديد بانتظار الدفع.'),
+      { total: totals.total, currency: 'SAR', converted: !!converted, kind: opts.kind || 'purchase', item_kind: opts.itemKind || 'service' }]);
   return token;
+}
+/** Decrement physical stock once, when paid or confirmed into fulfilment.
+ *  Never at unpaid checkout. A shortfall is recorded on the timeline for
+ *  the admin instead of silently going negative. */
+async function decrementStock(db, submissionId) {
+  const o = (await db.query('SELECT stock_decremented, item_kind FROM orbit_orders WHERE submission_id=$1 FOR UPDATE', [submissionId])).rows[0];
+  if (!o || o.stock_decremented || o.item_kind !== 'physical') return;
+  const items = (await db.query(`SELECT i.product_id, i.qty, i.name_ar FROM orbit_order_items i
+    WHERE i.submission_id=$1 AND i.kind='product' AND i.product_id IS NOT NULL`, [submissionId])).rows;
+  for (const it of items) {
+    const r = await db.query(`UPDATE orbit_products SET stock_qty = stock_qty - $2, updated_at=now()
+      WHERE id=$1 AND kind='physical' AND stock_qty >= $2`, [it.product_id, it.qty]);
+    if (!r.rowCount) {
+      await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data) VALUES ($1,'system','order',$2,$3)`,
+        [submissionId, `تنبيه مخزون: الكمية المتاحة من «${it.name_ar}» أقل من كمية الطلب، فلم يُخصم المخزون تلقائيًا. راجع المخزون يدويًا.`,
+          { product_id: Number(it.product_id), qty: it.qty }]);
+    }
+  }
+  await db.query('UPDATE orbit_orders SET stock_decremented=true WHERE submission_id=$1', [submissionId]);
+}
+async function activateSubscription(db, submissionId) {
+  await db.query(`UPDATE orbit_client_subscriptions SET status='active',
+      current_period_start=now(), current_period_end=now() + interval '1 month', updated_at=now()
+    WHERE submission_id=$1 AND status='awaiting_payment'`, [submissionId]);
 }
 const contactOf = (input) => ({ name: clean(input.name, 160), email: clean(input.email, 160), phone: clean(input.phone, 40),
   company: clean(input.company, 160) });
@@ -211,24 +537,80 @@ async function inquiry(input = {}, meta = {}) {
     { ...c, interest: clean(input.interest, 160) || 'استفسار', message }, meta, input.lang === 'en' ? '/en/inquiry' : '/inquiry');
   return { ok: true, ref: sub.ref_code, kind: 'inquiry' };
 }
-async function checkout(input = {}, meta = {}) {
+function deliveryAddressOf(input = {}) {
+  const a = input.delivery_address || input.address || {};
+  const addr = { city: clean(a.city, 120), district: clean(a.district, 120),
+    street: clean(a.street, 200), building: clean(a.building, 60),
+    postal_code: clean(a.postal_code, 20), notes: clean(a.notes, 500) };
+  if (!addr.city || !addr.district || !addr.street || !addr.building) {
+    fail(400, 'delivery address needs city, district, street and building', 'address_required');
+  }
+  if (addr.postal_code && !/^\d{5}$/.test(addr.postal_code)) fail(400, 'postal code must be 5 digits');
+  return addr;
+}
+async function checkout(input = {}, meta = {}, client = null) {
   const c = contactOf(input); requireContact(c);
   const product = (await query(`SELECT * FROM orbit_products WHERE slug=$1 AND status='published'`, [String(input.slug || '')])).rows[0];
   if (!product) fail(404, 'service not found or not published', 'not_found');
-  const lines = await buildLines(product, input.qty, input.addon_ids);
-  const totals = totalsFor(lines, !!product.vat_included);
+  const kind = product.kind || 'service';
+  const qty = Math.min(Math.max(parseInt(input.qty, 10) || 1, 1), 20);
+  let address = null; let shippingFee = 0;
+  if (kind === 'physical') {
+    address = deliveryAddressOf(input);
+    // Oversell guard at checkout; the stock itself is only decremented
+    // when the order is paid/confirmed, so abandoned checkouts hold nothing.
+    if (Number(product.stock_qty || 0) < qty) {
+      fail(409, Number(product.stock_qty || 0) <= 0 ? 'this product is out of stock' : 'quantity exceeds the stock available', 'out_of_stock');
+    }
+    shippingFee = product.shipping_fee == null ? (await storeSettings()).shipping_flat : Number(product.shipping_fee);
+  }
+  const lines = await buildLines(product, qty, input.addon_ids);
+  const totals = totalsFor(lines, !!product.vat_included, shippingFee);
   if (totals.total <= 0) fail(400, 'this service has no payable price yet');
   const requirements = clean(input.requirements, 4000);
+  const addrText = address ? `عنوان التوصيل: ${address.city}، ${address.district}، ${address.street}، مبنى ${address.building}${address.postal_code ? `، ${address.postal_code}` : ''}${address.notes ? ` — ${address.notes}` : ''}` : '';
   const sub = await submitToInbox('orbit-order',
-    { ...c, interest: product.name_ar, message: requirements || `طلب شراء: ${product.name_ar}` },
+    { ...c, interest: product.name_ar, message: [requirements, addrText].filter(Boolean).join('\n') || `طلب شراء: ${product.name_ar}` },
     meta, `/checkout/${product.slug}`);
   const existing = await orderBundle(sub.id);
   let token = null;
-  if (!existing) token = await tx((db) => insertOrder(db, sub.id, lines, totals, { requirements, converted: false, actorLabel: 'public:checkout' }));
+  if (!existing) token = await tx((db) => insertOrder(db, sub.id, lines, totals,
+    { requirements, converted: false, actorLabel: 'public:checkout', itemKind: kind,
+      clientId: client ? client.id : null, deliveryAddress: address }));
   let paymentUrl = null; let paymentError = null;
   try { paymentUrl = (await createCharge(sub.id, input.lang)).payment_url; }
   catch (e) { paymentError = e.code === 'payment_not_configured' ? 'payment_not_configured' : 'payment_unavailable'; }
-  return { ok: true, ref: sub.ref_code, kind: 'purchase', total: totals.total, currency: 'SAR',
+  return { ok: true, ref: sub.ref_code, kind: 'purchase', item_kind: kind, total: totals.total,
+    shipping_fee: totals.shipping_fee, currency: 'SAR',
+    payment_status: 'awaiting_payment', payment_url: paymentUrl, payment_error: paymentError, token };
+}
+/** Subscribe to a monthly plan: same checkout/order inbox, kind
+ *  'subscription', snapshot line, monthly note. Tap exactly as checkout;
+ *  with no keys the subscription waits as awaiting_payment, never active. */
+async function subscribe(input = {}, meta = {}, client = null) {
+  const c = contactOf(input); requireContact(c);
+  const plan = (await query(`SELECT * FROM orbit_plans WHERE slug=$1 AND status='published'`, [String(input.slug || '')])).rows[0];
+  if (!plan) fail(404, 'plan not found or not published', 'not_found');
+  const lines = [{ product_id: null, addon_id: null, plan_id: plan.id, kind: 'subscription',
+    name_ar: `${plan.name_ar} — اشتراك شهري`, name_en: plan.name_en ? `${plan.name_en} — monthly subscription` : null,
+    unit_price: money(plan.price_monthly), qty: 1, line_total: money(plan.price_monthly) }];
+  const totals = totalsFor(lines, !!plan.vat_included);
+  if (totals.total <= 0) fail(400, 'this plan has no payable price yet');
+  const requirements = clean(input.requirements, 4000);
+  const sub = await submitToInbox('orbit-order',
+    { ...c, interest: `اشتراك: ${plan.name_ar}`,
+      message: requirements || `طلب اشتراك شهري: ${plan.name_ar} (${totals.total} ر.س شهريًا)` },
+    meta, `/subscribe/${plan.slug}`);
+  const existing = await orderBundle(sub.id);
+  let token = null;
+  if (!existing) token = await tx((db) => insertOrder(db, sub.id, lines, totals,
+    { requirements, converted: false, actorLabel: 'public:subscribe', kind: 'subscription',
+      itemKind: 'subscription', clientId: client ? client.id : null, planId: plan.id }));
+  let paymentUrl = null; let paymentError = null;
+  try { paymentUrl = (await createCharge(sub.id, input.lang)).payment_url; }
+  catch (e) { paymentError = e.code === 'payment_not_configured' ? 'payment_not_configured' : 'payment_unavailable'; }
+  return { ok: true, ref: sub.ref_code, kind: 'subscription', item_kind: 'subscription',
+    total: totals.total, currency: 'SAR', billing: 'monthly',
     payment_status: 'awaiting_payment', payment_url: paymentUrl, payment_error: paymentError, token };
 }
 
@@ -241,7 +623,16 @@ async function tapState() {
 }
 async function publicConfig() {
   const t = await tapState().catch(() => ({ enabled: false, mode: 'test', secret: null }));
-  return { site_name: 'NX Orbit', blog_url: blogUrl(), payment_enabled: !!(t.enabled && t.secret), payment_mode: t.mode };
+  const store = await storeSettings().catch(() => storeDefaults());
+  const { getSetting } = require('../../core/settings');
+  const contact = await getSetting({ query }, 'hub_contact').catch(() => ({}));
+  let mailConfigured = false;
+  try { mailConfigured = !!require('../../services/mailer').status().configured; } catch (_) { /* honest false */ }
+  return { site_name: 'NX Orbit', blog_url: blogUrl(),
+    payment_enabled: !!(t.enabled && t.secret), payment_mode: t.mode,
+    theme: store.theme, shipping_flat: store.shipping_flat, store,
+    contact_email: contact && contact.email ? contact.email : null,
+    mail_configured: mailConfigured };
 }
 async function createCharge(submissionId, lang) {
   const { TAP, mode, enabled, secret } = await tapState();
@@ -299,6 +690,8 @@ async function applyCharge(payRow, ch) {
       await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data) VALUES ($1,'webhook:tap','payment',$2,$3)`,
         [payRow.submission_id, `تم الدفع عبر Tap (${payRow.charge_id}) وأصبح الطلب قيد التنفيذ.`, { charge_id: payRow.charge_id, amount: Number(o.total), invoice_ref: invoiceRef }]);
       await db.query(`UPDATE form_submissions SET status=CASE WHEN status='new' THEN 'in_progress' ELSE status END, updated_at=now() WHERE id=$1`, [payRow.submission_id]);
+      await decrementStock(db, payRow.submission_id);
+      await activateSubscription(db, payRow.submission_id);
     });
     return 'paid';
   }
@@ -345,7 +738,7 @@ async function convertInquiry(actor, ref, input = {}) {
   const totals = totalsFor(lines, !!product.vat_included);
   if (totals.total <= 0) fail(400, 'this service has no payable price yet');
   const token = await tx(async (db) => {
-    const t = await insertOrder(db, row.id, lines, totals, { requirements: clean(input.requirements, 4000), converted: true, actorLabel: actor.label });
+    const t = await insertOrder(db, row.id, lines, totals, { requirements: clean(input.requirements, 4000), converted: true, actorLabel: actor.label, itemKind: product.kind || 'service' });
     await audit(db, actor, 'orbit.order_convert', { entityType: 'request', entityId: row.id, after: { product: product.slug, total: totals.total } });
     return t;
   });
@@ -371,7 +764,7 @@ async function updateOrder(actor, ref, input = {}) {
   const next = input.fulfillment_status;
   if (next !== undefined && !FULFILLMENT.includes(next)) fail(400, `fulfillment_status must be one of ${FULFILLMENT.join(', ')}`);
   if (next === 'refunded' && !row.paid_at) fail(400, 'only a paid order can be marked refunded');
-  if (next === 'in_progress' && !row.paid_at && row.fulfillment_status === 'awaiting_payment' && !input.allow_unpaid) {
+  if (['in_progress', 'shipped'].includes(next) && !row.paid_at && row.fulfillment_status === 'awaiting_payment' && !input.allow_unpaid) {
     fail(400, 'this order is not paid yet; confirm payment first or pass allow_unpaid');
   }
   await tx(async (db) => {
@@ -382,8 +775,19 @@ async function updateOrder(actor, ref, input = {}) {
     [row.id, next || null, input.delivery_note === undefined ? null : clean(input.delivery_note, 2000) || '',
       input.delivery_url === undefined ? null : clean(input.delivery_url, 500) || '']);
     if (next && next !== row.fulfillment_status) {
+      const labels = row.item_kind === 'physical' ? FULFILLMENT_AR_PHYSICAL : FULFILLMENT_AR;
       await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data) VALUES ($1,$2,'order',$3,$4)`,
-        [row.id, actor.label, `حالة تنفيذ الطلب: ${FULFILLMENT_AR[next] || next}.`, { from: row.fulfillment_status, to: next }]);
+        [row.id, actor.label, `حالة تنفيذ الطلب: ${labels[next] || next}.`, { from: row.fulfillment_status, to: next }]);
+    }
+    // Confirming into fulfilment decrements physical stock / activates a
+    // subscription exactly like a verified payment does (once only).
+    if (next && ['in_progress', 'shipped', 'delivered'].includes(next) && (row.paid_at || input.allow_unpaid)) {
+      await decrementStock(db, row.id);
+      await activateSubscription(db, row.id);
+    }
+    if (next && ['cancelled', 'refunded'].includes(next)) {
+      await db.query(`UPDATE orbit_client_subscriptions SET status='cancelled', updated_at=now()
+        WHERE submission_id=$1 AND status <> 'cancelled'`, [row.id]);
     }
     await audit(db, actor, 'orbit.order_update', { entityType: 'request', entityId: row.id,
       before: { fulfillment_status: row.fulfillment_status }, after: { fulfillment_status: next || row.fulfillment_status } });
@@ -391,6 +795,230 @@ async function updateOrder(actor, ref, input = {}) {
   return orderBundle(row.id);
 }
 
-module.exports = { FULFILLMENT, FULFILLMENT_AR, publicConfig, catalog, productBySlug, listProducts, saveProduct,
-  inquiry, checkout, createCharge, applyCharge, orderByToken, payWithToken, convertInquiry, newPaymentLink,
+
+// ---------- bookings / appointments ----------
+// Asia/Riyadh is UTC+3 year-round; slots are Riyadh wall time.
+const RIYADH_OFFSET_MIN = 180;
+const presentBookingService = (b) => ({ id: Number(b.id), slug: b.slug, name_ar: b.name_ar, name_en: b.name_en,
+  description_ar: b.description_ar, description_en: b.description_en,
+  duration_min: b.duration_min, slot_interval_min: b.slot_interval_min, buffer_min: b.buffer_min,
+  capacity: b.capacity, working_days: b.working_days, start_time: b.start_time, end_time: b.end_time,
+  blackout_dates: b.blackout_dates, price_amount: Number(b.price_amount), currency: 'SAR',
+  vat_included: !!b.vat_included, cancel_free_hours: b.cancel_free_hours,
+  status: b.status, sort: b.sort, created_at: b.created_at, updated_at: b.updated_at });
+async function publicBookingServices() {
+  const rows = (await query(`SELECT * FROM orbit_booking_services WHERE status='published' ORDER BY sort, id`)).rows;
+  return { items: rows.map(presentBookingService) };
+}
+async function listBookingServices(actor) {
+  requirePerm(actor, 'pricing.read');
+  const rows = (await query('SELECT * FROM orbit_booking_services ORDER BY sort, id')).rows;
+  return { items: rows.map(presentBookingService) };
+}
+const hhmm = (v, dflt) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')) ? String(v) : dflt);
+const toMin = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+const toHHMM = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+async function saveBookingService(actor, input = {}) {
+  requirePerm(actor, 'pricing.write');
+  const slug = clean(input.slug, 80);
+  if (!slug || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) fail(400, 'slug must be lowercase-hyphenated');
+  const nameAr = clean(input.name_ar, 160);
+  if (!nameAr) fail(400, 'name_ar is required');
+  const duration = Math.min(1440, Math.max(5, parseInt(input.duration_min, 10) || 30));
+  const interval = Math.min(1440, Math.max(5, parseInt(input.slot_interval_min, 10) || duration));
+  const buffer = Math.min(720, Math.max(0, parseInt(input.buffer_min, 10) || 0));
+  const capacity = Math.min(500, Math.max(1, parseInt(input.capacity, 10) || 1));
+  const days = [...new Set((Array.isArray(input.working_days) ? input.working_days : [0, 1, 2, 3, 4])
+    .map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
+  if (!days.length) fail(400, 'working_days must include at least one day');
+  const start = hhmm(input.start_time, '09:00'); const end = hhmm(input.end_time, '17:00');
+  if (toMin(end) <= toMin(start)) fail(400, 'end_time must be after start_time');
+  const blackouts = [...new Set((Array.isArray(input.blackout_dates) ? input.blackout_dates : [])
+    .map(x => clean(x, 10)).filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x)))].sort();
+  const price = Math.max(0, money(input.price_amount));
+  const status = ['draft', 'published', 'archived'].includes(input.status) ? input.status : 'draft';
+  return tx(async (db) => {
+    const before = (await db.query('SELECT * FROM orbit_booking_services WHERE slug=$1 FOR UPDATE', [slug])).rows[0];
+    const b = (await db.query(`INSERT INTO orbit_booking_services(slug, name_ar, name_en, description_ar, description_en,
+        duration_min, slot_interval_min, buffer_min, capacity, working_days, start_time, end_time,
+        blackout_dates, price_amount, vat_included, cancel_free_hours, status, sort, created_by)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+      ON CONFLICT (slug) DO UPDATE SET name_ar=$2, name_en=$3, description_ar=$4, description_en=$5,
+        duration_min=$6, slot_interval_min=$7, buffer_min=$8, capacity=$9, working_days=$10,
+        start_time=$11, end_time=$12, blackout_dates=$13, price_amount=$14, vat_included=$15,
+        cancel_free_hours=$16, status=$17, sort=$18, updated_at=now()
+      RETURNING *`,
+    [slug, nameAr, clean(input.name_en, 160), clean(input.description_ar, 4000), clean(input.description_en, 4000),
+      duration, interval, buffer, capacity, JSON.stringify(days), start, end,
+      JSON.stringify(blackouts), price, input.vat_included !== false,
+      Math.max(0, parseInt(input.cancel_free_hours, 10) || 0), status,
+      Number.isInteger(input.sort) ? input.sort : 0, actor.label])).rows[0];
+    await audit(db, actor, before ? 'orbit.booking_service_update' : 'orbit.booking_service_create',
+      { entityType: 'orbit_booking_service', entityId: b.id, after: { slug, status, capacity } });
+    return presentBookingService(b);
+  });
+}
+function riyadhToday() {
+  return new Date(Date.now() + RIYADH_OFFSET_MIN * 60e3).toISOString().slice(0, 10);
+}
+function slotStarts(svc, dateStr) {
+  // dateStr is a Riyadh calendar date; weekday from the UTC date is the same.
+  const day = new Date(`${dateStr}T00:00:00Z`).getUTCDay();
+  if (!(svc.working_days || []).includes(day)) return [];
+  if ((svc.blackout_dates || []).includes(dateStr)) return [];
+  const out = [];
+  for (let t = toMin(svc.start_time); t + svc.duration_min <= toMin(svc.end_time); t += svc.slot_interval_min) {
+    out.push(t);
+  }
+  return out;
+}
+const slotInstant = (dateStr, startMin) =>
+  new Date(Date.parse(`${dateStr}T00:00:00Z`) + (startMin - RIYADH_OFFSET_MIN) * 60e3);
+async function bookingServiceBySlug(slug, publishedOnly = true) {
+  const b = (await query(`SELECT * FROM orbit_booking_services WHERE slug=$1 ${publishedOnly ? "AND status='published'" : ''}`,
+    [String(slug || '')])).rows[0];
+  if (!b) fail(404, 'booking service not found', 'not_found');
+  return b;
+}
+/** Server-computed availability for one Riyadh date: every slot with its
+ *  remaining capacity; full and past slots are returned disabled. */
+async function bookingSlots(slug, dateStr) {
+  const svc = await bookingServiceBySlug(slug);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) ? String(dateStr) : riyadhToday();
+  if (date < riyadhToday()) return { date, service: presentBookingService(svc), slots: [], closed: true };
+  const starts = slotStarts(svc, date);
+  const dayStart = slotInstant(date, 0); const dayEnd = slotInstant(date, 1440);
+  const taken = starts.length ? (await query(`SELECT starts_at, ends_at FROM orbit_bookings
+    WHERE service_id=$1 AND status='confirmed' AND starts_at < $3 AND ends_at > $2`,
+  [svc.id, dayStart, dayEnd])).rows : [];
+  const now = Date.now();
+  const slots = starts.map((t) => {
+    const start = slotInstant(date, t);
+    const occupyEnd = new Date(start.getTime() + (svc.duration_min + svc.buffer_min) * 60e3);
+    const used = taken.filter(b => new Date(b.starts_at) < occupyEnd &&
+      new Date(new Date(b.ends_at).getTime() + svc.buffer_min * 60e3) > start).length;
+    const remaining = Math.max(0, svc.capacity - used);
+    return { time: toHHMM(t), starts_at: start.toISOString(),
+      ends_at: new Date(start.getTime() + svc.duration_min * 60e3).toISOString(),
+      capacity: svc.capacity, remaining,
+      past: start.getTime() <= now, available: remaining > 0 && start.getTime() > now };
+  });
+  return { date, service: presentBookingService(svc), slots, closed: starts.length === 0 };
+}
+/** Confirm a booking: inbox record + booking row, capacity re-counted
+ *  atomically under an advisory lock so concurrent confirms cannot
+ *  double-book past capacity. A priced booking also gets the order module
+ *  (snapshot + Tap attempt); a free booking is simply confirmed. */
+async function createBooking(input = {}, meta = {}, client = null) {
+  const c = contactOf(input); requireContact(c);
+  const svc = await bookingServiceBySlug(input.slug);
+  const date = String(input.date || '');
+  const time = hhmm(input.time, '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !time) fail(400, 'date and time are required');
+  if (date < riyadhToday()) fail(400, 'that date has passed');
+  if (!slotStarts(svc, date).includes(toMin(time))) fail(400, 'that time is not an available slot', 'bad_slot');
+  const start = slotInstant(date, toMin(time));
+  if (start.getTime() <= Date.now()) fail(400, 'that time has passed', 'bad_slot');
+  const end = new Date(start.getTime() + svc.duration_min * 60e3);
+  const notes = clean(input.notes, 2000);
+  const whenAr = `${date} الساعة ${time} (بتوقيت الرياض)`;
+  const sub = await submitToInbox('orbit-booking',
+    { ...c, interest: `حجز: ${svc.name_ar}`,
+      message: [`موعد الحجز: ${svc.name_ar} — ${whenAr}، المدة ${svc.duration_min} دقيقة.`, notes].filter(Boolean).join('\n') },
+    meta, `/booking/${svc.slug}`);
+  const price = money(svc.price_amount);
+  let booking;
+  try {
+    booking = await tx(async (db) => {
+      await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`orbit-booking:${svc.id}:${start.toISOString()}`]);
+      const occupyEnd = new Date(end.getTime() + svc.buffer_min * 60e3);
+      const used = Number((await db.query(`SELECT count(*) AS n FROM orbit_bookings
+        WHERE service_id=$1 AND status='confirmed' AND starts_at < $3
+          AND ends_at + ($4 || ' minutes')::interval > $2`,
+      [svc.id, start, occupyEnd, String(svc.buffer_min)])).rows[0].n);
+      if (used >= svc.capacity) fail(409, 'this slot just filled up; please pick another time', 'slot_full');
+      const b = (await db.query(`INSERT INTO orbit_bookings(submission_id, service_id, client_id,
+          starts_at, ends_at, customer_name, customer_email, customer_phone, notes, price_amount)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [sub.id, svc.id, client ? client.id : null, start, end, c.name, c.email, c.phone, notes, price])).rows[0];
+      await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
+        VALUES ($1,'public:booking','order',$2,$3)`,
+      [sub.id, `حجز مؤكد: ${svc.name_ar} — ${whenAr}.`, { booking_id: Number(b.id), starts_at: start.toISOString() }]);
+      return b;
+    });
+  } catch (e) {
+    // A slot that filled in the race leaves no orphan inbox record behind.
+    await query('DELETE FROM form_submissions WHERE id=$1', [sub.id]).catch(() => {});
+    throw e;
+  }
+  let token = null; let paymentUrl = null; let paymentError = null; let total = 0;
+  if (price > 0) {
+    const lines = [{ product_id: null, addon_id: null, kind: 'product',
+      name_ar: `${svc.name_ar} — حجز ${date} ${time}`, name_en: svc.name_en ? `${svc.name_en} — booking ${date} ${time}` : null,
+      unit_price: price, qty: 1, line_total: price }];
+    const totals = totalsFor(lines, !!svc.vat_included);
+    total = totals.total;
+    token = await tx((db) => insertOrder(db, sub.id, lines, totals,
+      { requirements: notes, converted: false, actorLabel: 'public:booking', itemKind: 'booking',
+        clientId: client ? client.id : null }));
+    try { paymentUrl = (await createCharge(sub.id, input.lang)).payment_url; }
+    catch (e) { paymentError = e.code === 'payment_not_configured' ? 'payment_not_configured' : 'payment_unavailable'; }
+  }
+  let mailConfigured = false;
+  try { mailConfigured = !!require('../../services/mailer').status().configured; } catch (_) { /* honest false */ }
+  return { ok: true, ref: sub.ref_code, booking_id: Number(booking.id), status: 'confirmed',
+    service: presentBookingService(svc), date, time, starts_at: start.toISOString(), ends_at: end.toISOString(),
+    price_amount: price, total, currency: 'SAR', payment_url: paymentUrl, payment_error: paymentError, token,
+    reminder: mailConfigured ? 'email' : 'none' };
+}
+const BOOKING_STATUSES = ['confirmed', 'cancelled', 'attended', 'no_show'];
+const BOOKING_AR = { confirmed: 'مؤكد', cancelled: 'ملغي', attended: 'تم الحضور', no_show: 'لم يحضر' };
+async function listBookings(actor, f = {}) {
+  requirePerm(actor, 'leads.read');
+  const args = []; const where = [];
+  if (BOOKING_STATUSES.includes(f.status)) { args.push(f.status); where.push(`b.status=$${args.length}`); }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(f.date || ''))) {
+    args.push(slotInstant(f.date, 0), slotInstant(f.date, 1440));
+    where.push(`b.starts_at >= $${args.length - 1} AND b.starts_at < $${args.length}`);
+  }
+  const rows = (await query(`SELECT b.*, s.ref_code, bs.name_ar AS service_ar, bs.name_en AS service_en,
+      bs.capacity, bs.duration_min
+    FROM orbit_bookings b JOIN orbit_booking_services bs ON bs.id=b.service_id
+    LEFT JOIN form_submissions s ON s.id=b.submission_id
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+    ORDER BY b.starts_at DESC LIMIT 200`, args)).rows;
+  return { items: rows.map(r => ({ id: Number(r.id), ref: r.ref_code, service_ar: r.service_ar,
+    service_en: r.service_en, starts_at: r.starts_at, ends_at: r.ends_at, status: r.status,
+    status_label: BOOKING_AR[r.status] || r.status, customer_name: r.customer_name,
+    customer_email: r.customer_email, customer_phone: r.customer_phone, notes: r.notes,
+    price_amount: Number(r.price_amount), submission_id: r.submission_id ? Number(r.submission_id) : null })) };
+}
+async function updateBookingStatus(actor, id, status) {
+  requirePerm(actor, 'leads.write');
+  if (!BOOKING_STATUSES.includes(status)) fail(400, `status must be one of ${BOOKING_STATUSES.join(', ')}`);
+  const b = (await query('SELECT * FROM orbit_bookings WHERE id=$1', [Number(id) || 0])).rows[0];
+  if (!b) fail(404, 'booking not found', 'not_found');
+  await tx(async (db) => {
+    await db.query('UPDATE orbit_bookings SET status=$2, updated_at=now() WHERE id=$1', [b.id, status]);
+    if (b.submission_id) {
+      await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
+        VALUES ($1,$2,'order',$3,$4)`,
+      [b.submission_id, actor.label, `حالة الحجز: ${BOOKING_AR[status]}${status === 'cancelled' ? ' — تحرّرت سعة الموعد.' : ''}`,
+        { booking_id: Number(b.id), from: b.status, to: status }]);
+    }
+    await audit(db, actor, 'orbit.booking_status', { entityType: 'orbit_booking', entityId: b.id,
+      before: { status: b.status }, after: { status } });
+  });
+  return { ok: true, id: Number(b.id), status, status_label: BOOKING_AR[status] };
+}
+
+module.exports = { FULFILLMENT, FULFILLMENT_AR, FULFILLMENT_AR_PHYSICAL, THEMES, PRODUCT_KINDS,
+  BOOKING_STATUSES, BOOKING_AR, ACTIVITIES, ACTIVITY_PRESETS, MODULES, SECTIONS, contrastRatio,
+  publicConfig, storeSettings, updateStoreSettings, storeDefaults,
+  catalog, productBySlug, listProducts, saveProduct,
+  publicPlans, listPlans, savePlan,
+  registerClient, loginClient, clientBySession, logoutClient, clientProfile,
+  publicBookingServices, listBookingServices, saveBookingService, bookingSlots,
+  createBooking, listBookings, updateBookingStatus,
+  inquiry, checkout, subscribe, createCharge, applyCharge, orderByToken, payWithToken, convertInquiry, newPaymentLink,
   updateOrder, orderBundle, orderSummaries, totalsFor, siteUrl, blogUrl };

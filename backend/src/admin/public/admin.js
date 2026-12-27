@@ -279,7 +279,7 @@
     [null, [['#/', 'نظرة عامة', 'layout-dashboard', null], ['#/commands', 'الأوامر', 'bolt', 'content.read']]],
     ['المحتوى', [['#/content/blog', 'المدونة', 'book', 'content.read'],
       ['#/media', 'مكتبة الوسائط', 'photo', 'landing.read']]],
-    ['المبيعات', [['#/requests', 'الطلبات', 'inbox', 'leads.read'], ['#/orbit-products', 'الخدمات الرقمية', 'shopping-cart', 'pricing.read'], ['#/leads', 'إدارة العملاء المحتملين', 'user-search', 'leads.read'], ['#/emails', 'المراسلات', 'mail', 'leads.read'], ['#/customers', 'العملاء', 'users', 'customers.read'], ['#/forms', 'النماذج', 'forms', 'forms.read']]],
+    ['المبيعات', [['#/requests', 'الطلبات', 'inbox', 'leads.read'], ['#/orbit-products', 'الخدمات الرقمية', 'shopping-cart', 'pricing.read'], ['#/orbit-physical', 'المنتجات', 'package', 'pricing.read'], ['#/orbit-plans', 'الاشتراكات', 'repeat', 'pricing.read'], ['#/orbit-booking', 'الحجوزات', 'calendar', 'leads.read'], ['#/leads', 'إدارة العملاء المحتملين', 'user-search', 'leads.read'], ['#/emails', 'المراسلات', 'mail', 'leads.read'], ['#/customers', 'العملاء', 'users', 'customers.read'], ['#/forms', 'النماذج', 'forms', 'forms.read']]],
     ['التسويق', [['#/links', 'روابط التتبع', 'link', 'tracking.read'], ['#/campaigns', 'الحملات', 'speakerphone', 'campaigns.read'], ['#/analytics', 'التحليلات', 'chart-bar', 'analytics.read'],
       ['#/verification-center', 'مركز التحقق والرصد الذكي', 'shield-check', 'verify.read']]],
     ['شركاء التسويق', [['#/affiliates', 'المسوقون', 'users-group', 'affiliates.read'], ['#/referrals', 'الإحالات', 'arrows-split-2', 'referrals.read'], ['#/affiliate-program', 'برنامج التسويق بالعمولة', 'award', 'affiliates.read']]],
@@ -288,17 +288,20 @@
   ];
   // Every setting lives in one place: /admin → الإعدادات, grouped and searchable by its side menu.
   const SETTINGS = [
-    ['المنصة', [['general', 'عام والتواصل', 'adjustments', 'settings.manage', 'بيانات التواصل المعتمدة وبوابة الجودة'],
-      ['notifications', 'الإشعارات', 'bell', 'notifications.manage', 'من يُبلَّغ، وبأي قناة'],
-      ['leads', 'استقبال العملاء المحتملين', 'user-search', 'leads.read', 'الحماية من التكرار والإرسال الآلي'],
-      ['email', 'البريد الإلكتروني', 'mail', 'settings.manage', 'مزوّد الإرسال، تنبيه الطلبات الجديدة، ومراسلة العملاء وردودهم'],
+    ['الواجهة والهوية', [['storefront', 'إعدادات الواجهة', 'palette', 'settings.manage', 'القالب، الألوان، الشعار، اسم المتجر والصفحة الرئيسية'],
+      ['general', 'هوية المتجر والتواصل', 'adjustments', 'settings.manage', 'بيانات التواصل المعتمدة وبوابة الجودة'],
       ['storage', 'التخزين والوسائط', 'cloud-upload', 'settings.manage', 'رفع الملفات إلى Cloudflare R2 (نفس تخزين المدونة)']]],
-    ['مراجع المساعدين', [['knowledge', 'قاعدة المعرفة', 'book', 'knowledge.read', 'ماذا يقول عن NX Orbit: الحقائق المعتمدة فقط']]],
-    ['الذكاء الاصطناعي', [['claude', 'الذكاء الاصطناعي والربط', 'sparkles', 'settings.manage', 'اتصالات MCP لأي مساعد، والمنصات، وClaude API، وحالة كل ربط'],
-      ['tokens', 'مفاتيح الوصول', 'key', 'users.manage', 'مفاتيح MCP والـ API وصلاحياتها']]],
+    ['النشاط والوحدات', [['activity', 'النشاط والوحدات', 'layout-grid', 'settings.manage', 'نوع نشاطك، وحدات المتجر، ترتيب الأقسام والمميز']]],
+    ['SEO/AEO/GEO', [['seo', 'SEO/AEO/GEO', 'search', 'settings.manage', 'العناوين والوصف، خريطة الموقع، llms.txt والأسئلة الشائعة']]],
     ['المالية', [['payments', 'الدفع الإلكتروني (Tap)', 'credit-card', 'settings.manage', 'المفاتيح، البيئة التجريبية والحقيقية، وقواعد المالية'],
       ['commission-rules', 'قواعد العمولة', 'percentage', 'commissions.read', 'كيف تُحتسب عمولة المسوقين']]],
-    ['التتبع والربط', [['tracking', 'التتبع والإسناد', 'route', 'tracking.read', 'مدة الإسناد ومعاملات التتبع'],
+    ['البريد والإشعارات', [['email', 'البريد الإلكتروني', 'mail', 'settings.manage', 'مزوّد الإرسال، تنبيه الطلبات الجديدة، ومراسلة العملاء وردودهم'],
+      ['notifications', 'الإشعارات', 'bell', 'notifications.manage', 'من يُبلَّغ، وبأي قناة'],
+      ['leads', 'استقبال العملاء المحتملين', 'user-search', 'leads.read', 'الحماية من التكرار والإرسال الآلي']]],
+    ['الربط MCP', [['claude', 'الذكاء الاصطناعي والربط', 'sparkles', 'settings.manage', 'اتصالات MCP لأي مساعد، والمنصات، وClaude API، وحالة كل ربط'],
+      ['tokens', 'مفاتيح الوصول', 'key', 'users.manage', 'مفاتيح MCP والـ API وصلاحياتها'],
+      ['knowledge', 'قاعدة المعرفة', 'book', 'knowledge.read', 'ماذا يقول عن NX Orbit: الحقائق المعتمدة فقط'],
+      ['tracking', 'التتبع والإسناد', 'route', 'tracking.read', 'مدة الإسناد ومعاملات التتبع'],
       ['integrations', 'التكاملات والبكسلات', 'plug', 'integrations.manage', 'Webhooks وبكسلات الإعلانات']]],
     ['الفريق والأمان', [['users', 'المستخدمون والأدوار', 'users', 'users.manage', 'الحسابات والصلاحيات'],
       ['security', 'سياسة الأمان', 'shield-lock', 'settings.manage', 'التحقق بخطوتين، مهلة الجلسة، قفل الحساب']]],
@@ -343,7 +346,10 @@
     }
     const roles = (S.me.roles || []).map(r => ROLE_AR[r] || r).join('، ');
     const side = h('aside', { class: 'side', id: 'side' },
-      h('a', { class: 'side-brand', href: '#/' }, h('span', { class: 'orb-mark', 'aria-hidden': 'true' }), h('span', null, 'NX Orbit')),
+      h('a', { class: 'side-brand', href: '#/' },
+        S.storeLogo ? h('img', { src: S.storeLogo, alt: 'شعار المتجر', class: 'orb-side-logo' })
+          : h('span', { class: 'orb-mark', 'aria-hidden': 'true' }),
+        h('span', null, S.storeName || 'NX Orbit')),
       nav,
       h('div', { class: 'side-foot' }, h('a', { href: '/', target: '_blank', rel: 'noopener' }, icon('external-link'), h('span', null, 'عرض المتجر'))));
     const bell = h('a', { class: 'tb-btn', href: '#/notifications', 'aria-label': 'الإشعارات', title: 'الإشعارات' }, icon('bell'));
@@ -372,6 +378,11 @@
     if (allowed('leads.read')) api('GET', '/requests/attention').then(a => { const n = (a.new || 0) + (a.unread_replies || 0); const el = nav.querySelector('[data-nav="#/requests"]');
       if (n && el) el.appendChild(h('span', { class: 'snav-count' + (a.unread_replies ? ' hot' : ''), title: `${a.new} جديد · ${a.unread_replies} رد جديد` }, n > 99 ? '99+' : n)); }).catch(() => {});
     api('GET', '/notifications?unread=1').then(n => { if (n.unread) bell.appendChild(h('span', { class: 'tb-count' }, n.unread > 99 ? '99+' : n.unread)); }).catch(() => {});
+    if (S.storeLogo === undefined) { S.storeLogo = null;
+      api('GET', '/orbit/store-settings').then(st => {
+        if (st && st.brand && st.brand.logo_url) { S.storeLogo = st.brand.logo_url; route(); }
+        if (st && st.site && st.site.name_ar) S.storeName = st.site.name_ar;
+      }).catch(() => {}); }
     closeNav();
     clear($app).appendChild(h('div', { class: 'layout' + (bold ? ` nx-bold-layout nx-sec-${bold.key}` : '') }, side, h('div', { class: 'scrim', onclick: closeNav }), h('div', { class: 'page' }, top, main)));
     // Restore the sidebar position instead of jumping to its top, then make
@@ -1330,7 +1341,7 @@
     [/^#\/settings(?:\/([a-z-]+))?$/, viewSettings], [/^#\/audit$/, viewAudit], [/^#\/links$/, viewLinks], [/^#\/links\/(\d+)$/, viewLink], 
     [/^#\/affiliates$/, viewAffiliates], [/^#\/affiliates\/(\d+)$/, viewAffiliate], [/^#\/referrals$/, viewReferrals], [/^#\/affiliate-program$/, viewProgram],
     [/^#\/emails$/, viewEmails], [/^#\/emails\/new$/, viewEmailNew], [/^#\/emails\/campaigns\/(\d+)$/, viewEmailCampaign], [/^#\/emails\/([er]\d+)$/, viewEmail],
-    [/^#\/orbit-products$/, viewOrbitProducts], [/^#\/requests$/, viewRequests], [/^#\/requests\/(\d+)$/, viewRequest], [/^#\/leads$/, viewLeads], [/^#\/leads\/(\d+)$/, viewLead], [/^#\/forms$/, viewForms], [/^#\/forms\/([a-z0-9-]+)$/, viewForm], [/^#\/notifications$/, viewNotifications],
+    [/^#\/orbit-products$/, viewOrbitProducts], [/^#\/orbit-physical$/, viewOrbitPhysical], [/^#\/orbit-plans$/, viewOrbitPlans], [/^#\/orbit-booking$/, viewOrbitBooking], [/^#\/requests$/, viewRequests], [/^#\/requests\/(\d+)$/, viewRequest], [/^#\/leads$/, viewLeads], [/^#\/leads\/(\d+)$/, viewLead], [/^#\/forms$/, viewForms], [/^#\/forms\/([a-z0-9-]+)$/, viewForm], [/^#\/notifications$/, viewNotifications],
     [/^#\/invoices$/, viewInvoices], [/^#\/invoices\/(\d+)$/, viewInvoice], [/^#\/payments$/, viewPayments], [/^#\/payments\/(\d+)$/, viewPayment], [/^#\/commissions$/, viewCommissions], [/^#\/commissions\/(\d+)$/, viewCommission],
      [/^#\/payouts$/, viewPayouts],
     [/^#\/verification-center$/, viewSocialIntel], [/^#\/analytics$/, viewAnalytics], [/^#\/landing-performance$/, viewLandingPerformance], [/^#\/campaigns$/, viewCampaigns], [/^#\/campaigns\/(\d+)$/, viewCampaign], [/^#\/customers$/, viewCustomers], [/^#\/customers\/(\d+)$/, viewCustomer],
@@ -2861,7 +2872,7 @@
     if (!key || sec[0] !== key) { location.replace(`#/settings/${sec[0]}`); return; }
     S.frame = sec[0];
     const inline = (fn) => async () => { const m = shell(sec[1]); await fn(m); };
-    const fns = { general: inline(settingsGeneral), payments: inline(settingsPayments), leads: inline(settingsLeads), notifications: inline(settingsNotifications), email: inline(settingsEmail), storage: inline(settingsStorage), security: inline(settingsSecurity), 'landing-guide': inline(settingsGuide), knowledge: inline(settingsKnowledge), pricing: inline(settingsPricing),
+    const fns = { storefront: inline((m) => settingsStorefront(m, 'identity')), activity: inline((m) => settingsStorefront(m, 'activity')), seo: inline((m) => settingsStorefront(m, 'seo')), general: inline(settingsGeneral), payments: inline(settingsPayments), leads: inline(settingsLeads), notifications: inline(settingsNotifications), email: inline(settingsEmail), storage: inline(settingsStorage), security: inline(settingsSecurity), 'landing-guide': inline(settingsGuide), knowledge: inline(settingsKnowledge), pricing: inline(settingsPricing),
       tokens: viewTokens, users: viewUsers, tracking: viewTracking, 'commission-rules': viewRules, integrations: viewIntegrations };
     await fns[sec[0]]();
   }
@@ -3157,6 +3168,190 @@
       h('div', { class: 'nx-row' }, h('button', { class: 'btn primary', type: 'submit' }, 'حفظ'),
         h('button', { class: 'btn', type: 'button', onclick: async () => { const r = await act(() => api('POST', '/settings/storage/test'), null, out); if (r) toast(r.ok ? 'الاتصال بـ R2 يعمل' : `فشل الاتصال (HTTP ${r.status})`, !r.ok); } }, 'اختبار الاتصال'))));
   }
+
+  // «إعدادات الواجهة»: one page, organised tabs — identity/appearance,
+  // activity/modules/homepage, SEO/AEO/GEO. Saves to orbit_store settings;
+  // the storefront applies it via /api/orbit/config. Contrast guard is
+  // enforced server-side (accent/secondary text colours >= 4.5:1).
+  async function settingsStorefront(main, tab) {
+    const store = await api('GET', '/orbit/store-settings');
+    const out = h('div'); main.appendChild(out);
+    const tabs = [['identity', 'الهوية والمظهر'], ['activity', 'النشاط والوحدات والرئيسية'], ['seo', 'SEO/AEO/GEO']];
+    main.appendChild(h('div', { class: 'row rq-chips' }, tabs.map(([k, l]) =>
+      h('a', { class: 'btn sm' + (tab === k ? ' primary' : ''),
+        href: k === 'identity' ? '#/settings/storefront' : `#/settings/${k}` }, l))));
+    const inp = (value, opts = {}) => h('input', { type: opts.type || 'text', class: opts.ltr ? 'ltr' : null,
+      value: value || '', placeholder: opts.ph || null, maxlength: opts.max || null });
+    const area = (value, rows, ltr) => h('textarea', { rows: rows || 2, class: ltr ? 'ltr' : null, value: value || '' });
+    const sel = (value, options) => { const el = h('select', null,
+      options.map(([k, l]) => h('option', { value: k }, l))); el.value = value; return el; };
+    const check = (value, label) => { const box = h('input', { type: 'checkbox', checked: value ? 'checked' : null });
+      return { box, el: h('label', { class: 'orb-day' }, box, ' ' + label) }; };
+    const save = async (patch, msg) => {
+      const body = { ...store, ...patch };
+      const r = await act(() => api('PUT', '/orbit/store-settings', body), msg || 'حُفظت إعدادات الواجهة', out);
+      if (r) route();
+      return r;
+    };
+    if (tab === 'identity') {
+      const THEMES = [['orbital', 'المداري الداكن (الافتراضي)', '#070b16', '#e9c46a'],
+        ['light', 'الفاتح النظيف', '#f6f8fc', '#00594f'],
+        ['teal', 'الفيروزي العميق', '#03211e', '#7fe3d0'],
+        ['sand', 'الرملي الدافئ', '#faf3e6', '#7a4500']];
+      const themeSel = sel(store.theme, THEMES.map(([k, l]) => [k, l]));
+      const swatches = h('div', { class: 'row' }, THEMES.map(([k, l, bg, fg]) =>
+        h('button', { type: 'button', class: 'btn sm orb-theme-swatch orb-theme-' + k + (store.theme === k ? ' primary' : ''),
+          onclick: () => { themeSel.value = k; } }, l)));
+      const brand = store.brand || {};
+      const colorField = (label, value, hint) => {
+        const picker = h('input', { type: 'color', value: value || '#e9c46a', 'aria-label': label });
+        const text = inp(value, { ltr: true, ph: '#e9c46a (فارغ = لون القالب)' });
+        picker.addEventListener('input', () => { text.value = picker.value; });
+        text.addEventListener('input', () => { if (/^#[0-9a-f]{6}$/i.test(text.value)) picker.value = text.value; });
+        const clear = h('button', { type: 'button', class: 'btn sm', onclick: () => { text.value = ''; } }, 'لون القالب');
+        return { text, el: fld(label, h('span', { class: 'row' }, picker, text, clear), hint) };
+      };
+      const primary = colorField('اللون الأساسي (الأزرار)', brand.primary);
+      const secondary = colorField('اللون الثانوي (نصوص وروابط)', brand.secondary, 'يُرفض الحفظ إن كان تباينه على خلفية القالب أقل من 4.5:1');
+      const accent = colorField('اللون المميز (العناوين والأسعار)', brand.accent, 'يُرفض الحفظ إن كان تباينه أقل من 4.5:1');
+      const presets = h('div', { class: 'row' },
+        [['ذهبي مداري', '#e9c46a', '#7dd3c8', '#f2d38a'], ['فيروزي', '#14b8a6', '#0f766e', '#0b5546'],
+         ['كحلي', '#2563eb', '#1d4ed8', '#1e40af'], ['عنبري', '#f59e0b', '#b45309', '#92400e']]
+        .map(([l, a, b, c]) => h('button', { type: 'button', class: 'btn sm', onclick: () => {
+          primary.text.value = a; secondary.text.value = b; accent.text.value = c;
+        } }, l)));
+      const radius = sel(brand.radius || 'md', [['sm', 'زوايا خفيفة'], ['md', 'زوايا متوسطة (الافتراضي)'], ['lg', 'زوايا كبيرة']]);
+      const font = sel(brand.font || 'system', [['system', 'خط النظام (الافتراضي)'], ['segoe', 'Segoe UI'], ['tahoma', 'Tahoma'], ['serif', 'Serif كلاسيكي']]);
+      const logoUrl = inp(brand.logo_url, { ltr: true, ph: 'https://… (فارغ = علامة Orbit)' });
+      const logoFile = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', 'aria-label': 'رفع شعار' });
+      const site = store.site || {};
+      const nameAr = inp(site.name_ar, { ph: 'NX Orbit' }), nameEn = inp(site.name_en, { ltr: true, ph: 'NX Orbit' });
+      const tagAr = inp(site.tagline_ar, { ph: 'متجر الخدمات الرقمية' }), tagEn = inp(site.tagline_en, { ltr: true, ph: 'Digital services store' });
+      const shipping = h('input', { type: 'number', min: 0, step: '0.01', value: store.shipping_flat || 0 });
+      main.appendChild(h('form', { class: 'card', onsubmit: async (e) => { e.preventDefault();
+          await save({ theme: themeSel.value, shipping_flat: Number(shipping.value) || 0,
+            brand: { primary: primary.text.value.trim(), secondary: secondary.text.value.trim(),
+              accent: accent.text.value.trim(), radius: radius.value, font: font.value,
+              logo_url: logoUrl.value.trim() },
+            site: { name_ar: nameAr.value.trim(), name_en: nameEn.value.trim(),
+              tagline_ar: tagAr.value.trim(), tagline_en: tagEn.value.trim() } });
+        } },
+        h('h2', null, 'هوية المتجر — قالب الواجهة'),
+        h('p', { class: 'small muted' }, 'اختر قالب الواجهة وألوان هويتك؛ تُطبق على المتجر فور الحفظ. الافتراضي هو المداري الداكن.'),
+        fld('قالب الواجهة', themeSel), swatches,
+        h('h3', null, 'ألوان الهوية'), presets,
+        h('div', { class: 'grid2' }, primary.el, secondary.el, accent.el),
+        h('div', { class: 'grid2' }, fld('زوايا البطاقات', radius), fld('الخط', font)),
+        h('h3', null, 'الشعار'),
+        brand.logo_url ? h('img', { src: brand.logo_url, alt: 'الشعار الحالي', class: 'orb-logo-preview' }) : null,
+        fld('رابط الشعار', logoUrl, 'يظهر في واجهة المتجر واللوحة. فارغ = علامة Orbit الافتراضية.'),
+        fld('أو ارفع شعارًا (PNG/JPG/WebP، حتى 1MB)', logoFile),
+        h('button', { type: 'button', class: 'btn', onclick: async () => {
+          const file = logoFile.files[0];
+          if (!file) { toast('اختر ملف الشعار أولاً', true); return; }
+          if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) { toast('نوع الملف غير مدعوم: PNG أو JPG أو WebP فقط', true); return; }
+          if (file.size > 1024 * 1024) { toast('الشعار أكبر من 1MB', true); return; }
+          const q = new URLSearchParams({ filename: file.name, alt_ar: 'شعار المتجر', alt_en: 'Store logo' });
+          const r = await fetch('/api/hub/media/upload?' + q, { method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': file.type }, body: file });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok || j.ok === false || !j.url) { toast('فشل رفع الشعار — تأكد من ضبط التخزين R2 أو الصق رابطًا', true); return; }
+          logoUrl.value = j.url; toast('رُفع الشعار؛ احفظ لتطبيقه');
+        } }, 'رفع الشعار'),
+        h('h3', null, 'اسم المتجر'),
+        h('div', { class: 'grid2' }, fld('اسم المتجر عربي', nameAr), fld('اسم المتجر إنجليزي', nameEn),
+          fld('الشعار النصي عربي', tagAr), fld('الشعار النصي إنجليزي', tagEn)),
+        fld('رسوم الشحن الموحدة للمنتجات الملموسة (ر.س)', shipping, 'تُستخدم عندما لا يكون للمنتج رسم شحن خاص.'),
+        h('button', { class: 'btn primary', type: 'submit' }, 'حفظ الهوية والمظهر')));
+    } else if (tab === 'activity') {
+      const ACTIVITIES = [['general', 'عام — كل شيء'], ['services', 'خدمات'], ['store', 'متجر منتجات'],
+        ['clinic', 'عيادة وحجوزات'], ['subscriptions', 'اشتراكات']];
+      const activity = sel(store.activity || 'general', ACTIVITIES);
+      const applyPreset = check(false, 'تطبيق ترتيب ووحدات النشاط المختار عند الحفظ');
+      const modules = store.modules || {};
+      const moduleChecks = [['services', 'الخدمات والمنتجات الرقمية'], ['products', 'المنتجات الملموسة'],
+        ['subscriptions', 'الاشتراكات'], ['bookings', 'الحجوزات'], ['blog', 'المدونة']]
+        .map(([k, l]) => ({ k, ...check(modules[k] !== false, l) }));
+      const SECTION_AR = { services: 'الخدمات', products: 'المنتجات', subscriptions: 'الاشتراكات',
+        booking: 'الحجوزات', how: 'كيف يعمل الطلب', faq: 'الأسئلة الشائعة', inquiry: 'الاستفسار' };
+      let order = [...(store.sections || Object.keys(SECTION_AR))];
+      const hiddenSet = new Set(store.hidden_sections || []);
+      const orderBox = h('div');
+      const paintOrder = () => {
+        orderBox.replaceChildren(...order.map((key, i) => {
+          const show = check(!hiddenSet.has(key), 'إظهار');
+          show.box.addEventListener('change', () => { show.box.checked ? hiddenSet.delete(key) : hiddenSet.add(key); });
+          const up = h('button', { type: 'button', class: 'btn sm', 'aria-label': 'تقديم', disabled: i === 0 ? 'disabled' : null,
+            onclick: () => { [order[i - 1], order[i]] = [order[i], order[i - 1]]; paintOrder(); } }, '↑');
+          const down = h('button', { type: 'button', class: 'btn sm', 'aria-label': 'تأخير', disabled: i === order.length - 1 ? 'disabled' : null,
+            onclick: () => { [order[i + 1], order[i]] = [order[i], order[i + 1]]; paintOrder(); } }, '↓');
+          return h('div', { class: 'row' }, h('b', null, SECTION_AR[key] || key), show.el, up, down);
+        }));
+      };
+      paintOrder();
+      const hero = store.hero || {};
+      const heroTitleAr = inp(hero.title_ar, { ph: 'فارغ = العنوان الافتراضي' });
+      const heroTitleEn = inp(hero.title_en, { ltr: true, ph: 'Empty = default headline' });
+      const heroSubAr = area(hero.subtitle_ar), heroSubEn = area(hero.subtitle_en, 2, true);
+      const heroCtaAr = inp(hero.cta_ar, { ph: 'تصفح الخدمات' }), heroCtaEn = inp(hero.cta_en, { ltr: true, ph: 'Browse services' });
+      const featured = area((store.featured || []).join('\n'), 3, true);
+      main.appendChild(h('form', { class: 'card', onsubmit: async (e) => { e.preventDefault();
+          await save({ activity: activity.value, apply_preset: applyPreset.box.checked,
+            modules: Object.fromEntries(moduleChecks.map(m => [m.k, m.box.checked])),
+            sections: order, hidden_sections: [...hiddenSet],
+            featured: featured.value.split('\n').map(x => x.trim()).filter(Boolean),
+            hero: { title_ar: heroTitleAr.value.trim(), title_en: heroTitleEn.value.trim(),
+              subtitle_ar: heroSubAr.value.trim(), subtitle_en: heroSubEn.value.trim(),
+              cta_ar: heroCtaAr.value.trim(), cta_en: heroCtaEn.value.trim() } });
+        } },
+        h('h2', null, 'النشاط والوحدات'),
+        h('p', { class: 'small muted' }, 'Orbit يشغّل أي نشاط: اختر نشاطك فيُرتَّب المتجر والقائمة حوله، ثم عدّل الوحدات والأقسام كما تريد — اختيارك يغلب القالب.'),
+        fld('نوع النشاط', activity), applyPreset.el,
+        h('h3', null, 'وحدات المتجر'),
+        h('div', { class: 'row' }, moduleChecks.map(m => m.el)),
+        h('h3', null, 'ترتيب أقسام الصفحة الرئيسية وإظهارها'), orderBox,
+        fld('عناصر مميزة (slug في كل سطر — تظهر أولًا)', featured),
+        h('h3', null, 'واجهة الصفحة الرئيسية (Hero)'),
+        h('div', { class: 'grid2' }, fld('العنوان عربي', heroTitleAr), fld('العنوان إنجليزي', heroTitleEn)),
+        fld('الوصف عربي', heroSubAr), fld('الوصف إنجليزي', heroSubEn),
+        h('div', { class: 'grid2' }, fld('نص الزر عربي', heroCtaAr), fld('نص الزر إنجليزي', heroCtaEn)),
+        h('button', { class: 'btn primary', type: 'submit' }, 'حفظ النشاط والرئيسية')));
+    } else {
+      const seo = store.seo || {};
+      const titleAr = inp(seo.title_ar), titleEn = inp(seo.title_en, { ltr: true });
+      const descAr = area(seo.description_ar), descEn = area(seo.description_en, 2, true);
+      const og = inp(seo.og_image, { ltr: true, ph: 'https://…/og-1200x630.jpg' });
+      const canonical = inp(seo.canonical, { ltr: true, ph: 'https://orbit.nx.sa' });
+      const robots = check(seo.robots_index !== false, 'السماح لمحركات البحث بالفهرسة (robots)');
+      const faqAr = area((seo.faq || []).map(f => `${f.q_ar} | ${f.a_ar}`).join('\n'), 5);
+      const faqEn = area((seo.faq || []).map(f => `${f.q_en} | ${f.a_en}`).join('\n'), 5, true);
+      const parseFaq = (text) => text.split('\n').map(x => x.trim()).filter(Boolean).map(line => {
+        const [q, ...rest] = line.split('|'); return { q: (q || '').trim(), a: rest.join('|').trim() };
+      });
+      main.appendChild(h('form', { class: 'card', onsubmit: async (e) => { e.preventDefault();
+          const fa = parseFaq(faqAr.value), fe = parseFaq(faqEn.value);
+          const faq = fa.map((f, i) => ({ q_ar: f.q, a_ar: f.a,
+            q_en: (fe[i] || {}).q || '', a_en: (fe[i] || {}).a || '' }));
+          await save({ seo: { title_ar: titleAr.value.trim(), title_en: titleEn.value.trim(),
+            description_ar: descAr.value.trim(), description_en: descEn.value.trim(),
+            og_image: og.value.trim(), canonical: canonical.value.trim(),
+            robots_index: robots.box.checked, faq } });
+        } },
+        h('h2', null, 'SEO/AEO/GEO'),
+        h('p', { class: 'small muted' },
+          'تُحقن العناوين والوصف وبيانات JSON-LD (المنظمة، الخدمات والمنتجات، الأسئلة) في HTML من الخادم، مع hreflang عربي/إنجليزي. الملفات المولّدة: ',
+          h('a', { href: '/sitemap.xml', target: '_blank', rel: 'noopener' }, 'sitemap.xml'), ' · ',
+          h('a', { href: '/robots.txt', target: '_blank', rel: 'noopener' }, 'robots.txt'), ' · ',
+          h('a', { href: '/llms.txt', target: '_blank', rel: 'noopener' }, 'llms.txt')),
+        h('div', { class: 'grid2' }, fld('عنوان الميتا عربي', titleAr), fld('عنوان الميتا إنجليزي', titleEn)),
+        fld('وصف الميتا عربي', descAr), fld('وصف الميتا إنجليزي', descEn),
+        fld('صورة المشاركة OG (1200×630)', og), fld('النطاق الأساسي Canonical', canonical),
+        robots.el,
+        fld('الأسئلة الشائعة عربي (سطر لكل سؤال: السؤال | الجواب)', faqAr),
+        fld('الأسئلة الشائعة إنجليزي (بنفس الترتيب)', faqEn),
+        h('button', { class: 'btn primary', type: 'submit' }, 'حفظ SEO')));
+    }
+  }
   async function settingsGeneral(main) {
     const s = await api('GET', '/settings/hub');
     // Settings overview (owner-approved clarity): four named sections with a
@@ -3179,6 +3374,9 @@
         sec('#/settings/general', 'هوية المتجر', identityOk, 'بيانات التواصل المعتمدة موجودة تحت.', 'ناقص: أضف بريد التواصل أو رقم واتساب الأعمال تحت.'),
         sec('#/settings/payments', 'الدفع Tap', tapOk, `الدفع مفعّل ببيئة ${tap && tap.mode === 'live' ? 'حقيقية' : 'تجريبية'} ومفاتيحها جاهزة.`, 'الدفع غير مفعّل: أضف مفاتيح Tap وفعّل البوابة.'),
         sec('#/settings/email', 'البريد', mailOk, 'إرسال البريد مفعّل.', 'البريد غير مفعّل: أضف مفتاح Resend لتصل التنبيهات.'),
+        sec('#/settings/storefront', 'إعدادات الواجهة', true, 'القالب والألوان والشعار والنشاط وSEO من مكان واحد.', ''),
+        sec('#/settings/activity', 'النشاط والوحدات', true, 'نوع النشاط ووحدات المتجر وترتيب الأقسام.', ''),
+        sec('#/settings/seo', 'SEO/AEO/GEO', true, 'الميتا وJSON-LD وخريطة الموقع وllms.txt.', ''),
         sec('#/ai', 'الربط MCP', usedKeys.length > 0,
           `${num(usedKeys.length)} مساعد متصل فعلياً من ${num(activeKeys.length)} مفتاحاً فعّالاً.`,
           activeKeys.length ? `${num(activeKeys.length)} مفتاح فعّال لكن لا مساعد اتصل بعد: الصق المفتاح في صفحة الربط الآمنة عند المساعد.` : 'لا مفاتيح بعد: أنشئ مفتاحاً لكل مساعد من صفحة الربط.'))));
@@ -4586,7 +4784,9 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
       icon('inbox'), 'ليس مزعجًا — تحرير');
   }
   // ---------- NX Orbit: catalogue + purchase module in the request ----------
-  const ORB_FUL = { awaiting_payment: 'بانتظار الدفع', in_progress: 'قيد التنفيذ', waiting_customer: 'بانتظار العميل', delivered: 'تم التسليم', cancelled: 'ملغي', refunded: 'مسترجع' };
+  const ORB_FUL = { awaiting_payment: 'بانتظار الدفع', in_progress: 'قيد التنفيذ', waiting_customer: 'بانتظار العميل', shipped: 'تم الشحن', delivered: 'تم التسليم', cancelled: 'ملغي', refunded: 'مسترجع' };
+  const ORB_FUL_PHYSICAL = { ...ORB_FUL, in_progress: 'قيد التجهيز' };
+  const ORB_KIND = { service: 'خدمة', digital: 'منتج رقمي', physical: 'منتج ملموس', subscription: 'اشتراك شهري', booking: 'حجز موعد' };
   const orbSar = (n) => `${num(Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }))} ر.س`;
   function orbitOrderCard(r, reload, out) {
     const o = r.order;
@@ -4612,11 +4812,13 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
         } }, icon('shopping-cart'), 'تحويل وإنشاء رابط دفع')), linkBox);
       return card;
     }
+    const fulLabels = o.item_kind === 'physical' ? ORB_FUL_PHYSICAL : ORB_FUL;
     const card = h('div', { class: 'card orb-order' },
-      h('div', { class: 'row' }, h('h3', null, icon('shopping-cart'), ' طلب شراء'),
+      h('div', { class: 'row' }, h('h3', null, icon('shopping-cart'), ' ' + (o.kind === 'subscription' ? 'طلب اشتراك' : 'طلب شراء')),
+        h('span', { class: 'badge' }, ORB_KIND[o.item_kind] || o.item_kind),
         h('span', { class: 'spacer' }),
         o.paid ? h('span', { class: 'badge orb-paid' }, icon('checks'), ' مدفوع') : h('span', { class: 'badge orb-await' }, icon('clock'), ' بانتظار الدفع'),
-        h('span', { class: 'badge' }, ORB_FUL[o.fulfillment_status] || o.fulfillment_status),
+        h('span', { class: 'badge' }, fulLabels[o.fulfillment_status] || o.fulfillment_status),
         o.converted ? h('span', { class: 'badge' }, 'محوّل من استفسار') : null));
     card.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'orb-items' },
       h('thead', null, h('tr', null, ['الخدمة / الإضافة', 'سعر الوحدة', 'الكمية', 'الإجمالي'].map(t => h('th', null, t)))),
@@ -4626,14 +4828,22 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     card.appendChild(h('dl', { class: 'rq-kv orb-totals' },
       h('dt', null, 'المبلغ قبل الضريبة'), h('dd', null, orbSar(o.subtotal)),
       h('dt', null, `ضريبة القيمة المضافة (${num(o.vat_rate)}٪)`), h('dd', null, orbSar(o.vat_amount)),
+      o.shipping_fee > 0 ? [h('dt', null, 'رسوم الشحن'), h('dd', null, orbSar(o.shipping_fee))] : null,
       h('dt', null, 'الإجمالي'), h('dd', null, h('b', null, orbSar(o.total))),
+      o.delivery_address ? [h('dt', null, 'عنوان التوصيل'), h('dd', null,
+        [o.delivery_address.city, o.delivery_address.district, o.delivery_address.street,
+         'مبنى ' + (o.delivery_address.building || ''), o.delivery_address.postal_code,
+         o.delivery_address.notes].filter(Boolean).join('، '))] : null,
+      o.subscription ? [h('dt', null, 'حالة الاشتراك'), h('dd', null,
+        ({ awaiting_payment: 'بانتظار الدفع', active: 'فعّال', cancelled: 'ملغي', expired: 'منتهي' }[o.subscription.status] || o.subscription.status) +
+        (o.subscription.current_period_end ? ' — حتى ' + fmtDate(o.subscription.current_period_end) : ''))] : null,
       o.requirements ? [h('dt', null, 'متطلبات العميل'), h('dd', { class: 'pre' }, o.requirements)] : null,
       o.latest_charge ? [h('dt', null, 'عملية Tap'), h('dd', { class: 'mono ltr' }, `${o.latest_charge.charge_id} · ${o.latest_charge.status}${o.latest_charge.mode === 'test' ? ' · تجريبية' : ''}`)] : null,
       o.paid_at ? [h('dt', null, 'وقت الدفع'), h('dd', null, fmtDate(o.paid_at))] : null,
       o.invoice_ref ? [h('dt', null, 'الفاتورة'), h('dd', { class: 'mono' }, o.invoice_ref)] : null));
     if (!o.paid) card.appendChild(h('p', { class: 'small muted' }, 'غير مدفوع بعد: يبقى بهدوء بانتظار الدفع، ولا يبدأ التنفيذ حتى يؤكد Tap الدفع.'));
     if (can('leads.write')) {
-      const ful = h('select', { 'aria-label': 'حالة التنفيذ' }, Object.entries(ORB_FUL).map(([k, l]) => h('option', { value: k }, l)));
+      const ful = h('select', { 'aria-label': 'حالة التنفيذ' }, Object.entries(fulLabels).map(([k, l]) => h('option', { value: k }, l)));
       ful.value = o.fulfillment_status;
       const dnote = h('textarea', { rows: 2, placeholder: 'ملاحظة التسليم (تظهر في سجل الطلب)', value: o.delivery_note || '' });
       const durl = h('input', { type: 'url', class: 'ltr', placeholder: 'رابط التسليم (اختياري)', value: o.delivery_url || '' });
@@ -4674,11 +4884,12 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
       vat: h('select', null, h('option', { value: '1' }, 'السعر شامل الضريبة'), h('option', { value: '0' }, 'السعر قبل الضريبة')),
       delivery: h('input', { type: 'number', min: 1, placeholder: 'مدة التسليم بالأيام (اختياري)' }),
       status: h('select', null, [['draft', 'مسودة — لا تظهر للزوار'], ['published', 'منشورة — تظهر للطلب والدفع'], ['archived', 'مؤرشفة']].map(([k, l]) => h('option', { value: k }, l))),
+      kind: h('select', null, [['service', 'خدمة'], ['digital', 'منتج رقمي']].map(([k, l]) => h('option', { value: k }, l))),
       addons: h('textarea', { rows: 3, placeholder: 'إضافات اختيارية، كل سطر: الاسم | السعر' }),
     };
     const fld = (label, el) => h('label', { class: 'f' }, h('span', null, label), el);
     const form = h('div', { class: 'card' }, h('h3', null, icon('shopping-cart'), ' إضافة خدمة أو تعديلها'),
-      h('div', { class: 'grid2' }, fld('الرابط (slug)', f.slug), fld('الحالة', f.status),
+      h('div', { class: 'grid2' }, fld('الرابط (slug)', f.slug), fld('الحالة', f.status), fld('النوع', f.kind),
         fld('الاسم بالعربية', f.name_ar), fld('الاسم بالإنجليزية', f.name_en),
         fld('السعر بالريال', f.price), fld('الضريبة', f.vat),
         fld('وصف مختصر عربي', f.summary_ar), fld('وصف مختصر إنجليزي', f.summary_en),
@@ -4695,7 +4906,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
           description_ar: f.description_ar.value.trim(), description_en: f.description_en.value.trim(),
           requirements_ar: f.requirements_ar.value.trim(), price_amount: Number(f.price.value) || 0,
           vat_included: f.vat.value === '1', delivery_days: f.delivery.value ? Number(f.delivery.value) : null,
-          status: f.status.value, addons };
+          status: f.status.value, kind: f.kind.value, addons };
         if (await act(() => api('PUT', '/orbit/products', body), 'حُفظت الخدمة', out)) route();
       } }, 'حفظ الخدمة'));
     main.appendChild(form);
@@ -4704,19 +4915,259 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
       f.description_ar.value = p.description_ar || ''; f.description_en.value = p.description_en || '';
       f.requirements_ar.value = p.requirements_ar || ''; f.price.value = p.price_amount;
       f.vat.value = p.vat_included ? '1' : '0'; f.delivery.value = p.delivery_days || ''; f.status.value = p.status;
+      f.kind.value = p.kind === 'digital' ? 'digital' : 'service';
       f.addons.value = (p.addons || []).map(a => `${a.name_ar} | ${a.price_amount}`).join('\n');
       form.scrollIntoView({ behavior: 'smooth' }); };
-    if (!d.items.length) main.appendChild(h('div', { class: 'card' },
+    const digitalItems = d.items.filter(p => p.kind !== 'physical');
+    if (!digitalItems.length) main.appendChild(h('div', { class: 'card' },
       emptyState('shopping-cart', 'الكتالوج فارغ', 'أضف أول خدمة رقمية من النموذج أعلاه. حتى تنشر خدمة بسعر، تعرض الواجهة حالة فراغ أنيقة ونموذج استفسار فقط.')));
     else main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
       h('thead', null, h('tr', null, ['الخدمة', 'السعر', 'الحالة', 'الإضافات', ''].map(t => h('th', null, t)))),
-      h('tbody', null, d.items.map(p => h('tr', null,
-        h('td', { 'data-label': 'الخدمة' }, h('b', null, p.name_ar), h('div', { class: 'small muted mono ltr' }, p.slug)),
+      h('tbody', null, digitalItems.map(p => h('tr', null,
+        h('td', { 'data-label': 'الخدمة' }, h('b', null, p.name_ar),
+          h('span', { class: 'badge' }, p.kind === 'digital' ? 'منتج رقمي' : 'خدمة'),
+          h('div', { class: 'small muted mono ltr' }, p.slug)),
         h('td', { 'data-label': 'السعر' }, orbSar(p.price_amount), h('div', { class: 'small muted' }, p.vat_included ? 'شامل الضريبة' : 'قبل الضريبة')),
         h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge' }, { draft: 'مسودة', published: 'منشورة', archived: 'مؤرشفة' }[p.status] || p.status)),
         h('td', { 'data-label': 'الإضافات' }, num((p.addons || []).length)),
         h('td', null, h('button', { class: 'btn sm', type: 'button', onclick: () => fill(p) }, 'تعديل'),
           p.status === 'published' ? h('a', { class: 'btn sm', href: `/services/${p.slug}`, target: '_blank', rel: 'noopener' }, 'عرض') : null)))))));
+  }
+
+  async function viewOrbitPhysical() {
+    dirtyCheck = null;
+    const [d, store] = await Promise.all([api('GET', '/orbit/products'),
+      api('GET', '/orbit/store-settings').catch(() => ({ shipping_flat: 0 }))]);
+    const main = shell('المنتجات', [h('a', { class: 'btn', href: '/products', target: '_blank', rel: 'noopener' }, icon('external-link'), 'عرض المنتجات')]);
+    const out = h('div'); main.appendChild(out);
+    main.appendChild(h('p', { class: 'small muted' },
+      `منتجات ملموسة تُشحن لعنوان العميل. رسوم الشحن: لكل منتج رسمه الخاص، وإن تركته فارغًا تُستخدم رسوم المتجر الموحدة (${orbSar(store.shipping_flat || 0)} — من إعدادات الواجهة). المخزون يُخصم عند تأكيد الدفع أو بدء التجهيز، لا عند طلب غير مدفوع.`));
+    const f = {
+      slug: h('input', { type: 'text', class: 'ltr', placeholder: 'product-slug' }),
+      name_ar: h('input', { type: 'text', placeholder: 'اسم المنتج بالعربية' }),
+      name_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Product name (English)' }),
+      summary_ar: h('input', { type: 'text', placeholder: 'وصف مختصر لبطاقة المنتج' }),
+      summary_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Short summary (English)' }),
+      description_ar: h('textarea', { rows: 4, placeholder: 'وصف كامل للمنتج' }),
+      description_en: h('textarea', { rows: 3, class: 'ltr', placeholder: 'Full description (English)' }),
+      price: h('input', { type: 'number', min: 0, step: '0.01', placeholder: 'السعر بالريال' }),
+      vat: h('select', null, h('option', { value: '1' }, 'السعر شامل الضريبة'), h('option', { value: '0' }, 'السعر قبل الضريبة')),
+      stock: h('input', { type: 'number', min: 0, step: 1, placeholder: 'الكمية المتوفرة' }),
+      weight: h('input', { type: 'number', min: 0, step: 1, placeholder: 'الوزن بالجرام (اختياري)' }),
+      shipping: h('input', { type: 'number', min: 0, step: '0.01', placeholder: 'رسوم شحن هذا المنتج (فارغ = الموحدة)' }),
+      status: h('select', null, [['draft', 'مسودة — لا تظهر للزوار'], ['published', 'منشور — يظهر للطلب والدفع'], ['archived', 'مؤرشف']].map(([k, l]) => h('option', { value: k }, l))),
+      addons: h('textarea', { rows: 2, placeholder: 'إضافات اختيارية، كل سطر: الاسم | السعر' }),
+    };
+    const fld = (label, el) => h('label', { class: 'f' }, h('span', null, label), el);
+    const form = h('div', { class: 'card' }, h('h3', null, icon('package'), ' إضافة منتج أو تعديله'),
+      h('div', { class: 'grid2' }, fld('الرابط (slug)', f.slug), fld('الحالة', f.status),
+        fld('الاسم بالعربية', f.name_ar), fld('الاسم بالإنجليزية', f.name_en),
+        fld('السعر بالريال', f.price), fld('الضريبة', f.vat),
+        fld('المخزون', f.stock), fld('الوزن بالجرام', f.weight),
+        fld('رسوم الشحن', f.shipping), fld('وصف مختصر عربي', f.summary_ar),
+        fld('وصف مختصر إنجليزي', f.summary_en)),
+      fld('الوصف الكامل عربي', f.description_ar), fld('الوصف الكامل إنجليزي', f.description_en),
+      fld('الإضافات الاختيارية', f.addons),
+      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        const addons = f.addons.value.split('\n').map(x => x.trim()).filter(Boolean).map(line => {
+          const [name, price] = line.split('|').map(x => (x || '').trim());
+          return { name_ar: name, price_amount: Number(price) || 0 };
+        });
+        const body = { slug: f.slug.value.trim(), name_ar: f.name_ar.value.trim(), name_en: f.name_en.value.trim(),
+          summary_ar: f.summary_ar.value.trim(), summary_en: f.summary_en.value.trim(),
+          description_ar: f.description_ar.value.trim(), description_en: f.description_en.value.trim(),
+          price_amount: Number(f.price.value) || 0, vat_included: f.vat.value === '1',
+          kind: 'physical', stock_qty: Number(f.stock.value) || 0,
+          weight_grams: f.weight.value ? Number(f.weight.value) : null,
+          shipping_fee: f.shipping.value === '' ? null : Number(f.shipping.value),
+          status: f.status.value, addons };
+        if (await act(() => api('PUT', '/orbit/products', body), 'حُفظ المنتج', out)) route();
+      } }, 'حفظ المنتج'));
+    main.appendChild(form);
+    const fill = (pr) => { f.slug.value = pr.slug; f.name_ar.value = pr.name_ar || ''; f.name_en.value = pr.name_en || '';
+      f.summary_ar.value = pr.summary_ar || ''; f.summary_en.value = pr.summary_en || '';
+      f.description_ar.value = pr.description_ar || ''; f.description_en.value = pr.description_en || '';
+      f.price.value = pr.price_amount; f.vat.value = pr.vat_included ? '1' : '0';
+      f.stock.value = pr.stock_qty ?? ''; f.weight.value = pr.weight_grams ?? '';
+      f.shipping.value = pr.shipping_fee ?? ''; f.status.value = pr.status;
+      f.addons.value = (pr.addons || []).map(a => `${a.name_ar} | ${a.price_amount}`).join('\n');
+      form.scrollIntoView({ behavior: 'smooth' }); };
+    const items = d.items.filter(x => x.kind === 'physical');
+    if (!items.length) main.appendChild(h('div', { class: 'card' },
+      emptyState('package', 'لا منتجات ملموسة بعد', 'أضف أول منتج من النموذج أعلاه؛ يظهر في صفحة المنتجات مع مخزونه ورسوم شحنه.')));
+    else main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+      h('thead', null, h('tr', null, ['المنتج', 'السعر', 'المخزون', 'الشحن', 'الحالة', ''].map(t => h('th', null, t)))),
+      h('tbody', null, items.map(pr => h('tr', null,
+        h('td', { 'data-label': 'المنتج' }, h('b', null, pr.name_ar), h('div', { class: 'small muted mono ltr' }, pr.slug)),
+        h('td', { 'data-label': 'السعر' }, orbSar(pr.price_amount)),
+        h('td', { 'data-label': 'المخزون' }, num(pr.stock_qty || 0)),
+        h('td', { 'data-label': 'الشحن' }, pr.shipping_fee == null ? 'الموحدة' : orbSar(pr.shipping_fee)),
+        h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge' }, { draft: 'مسودة', published: 'منشور', archived: 'مؤرشف' }[pr.status] || pr.status)),
+        h('td', null, h('button', { class: 'btn sm', type: 'button', onclick: () => fill(pr) }, 'تعديل'),
+          pr.status === 'published' ? h('a', { class: 'btn sm', href: `/services/${pr.slug}`, target: '_blank', rel: 'noopener' }, 'عرض') : null)))))));
+  }
+  async function viewOrbitPlans() {
+    dirtyCheck = null;
+    const d = await api('GET', '/orbit/plans');
+    const main = shell('الاشتراكات', [h('a', { class: 'btn', href: '/subscriptions', target: '_blank', rel: 'noopener' }, icon('external-link'), 'عرض الباقات')]);
+    const out = h('div'); main.appendChild(out);
+    main.appendChild(h('p', { class: 'small muted' },
+      'باقات اشتراك شهرية. الاشتراك يدخل صندوق الطلبات كنوع «اشتراك» بلقطة سعره، ولا يصبح فعّالًا إلا بعد تأكيد الدفع. التجديد الشهري باتفاقك مع العميل حاليًا — لا خصم تلقائي.'));
+    const f = {
+      slug: h('input', { type: 'text', class: 'ltr', placeholder: 'plan-slug' }),
+      name_ar: h('input', { type: 'text', placeholder: 'اسم الباقة بالعربية' }),
+      name_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Plan name (English)' }),
+      description_ar: h('textarea', { rows: 2, placeholder: 'وصف الباقة' }),
+      description_en: h('textarea', { rows: 2, class: 'ltr', placeholder: 'Plan description (English)' }),
+      features_ar: h('textarea', { rows: 4, placeholder: 'المزايا، كل ميزة في سطر' }),
+      features_en: h('textarea', { rows: 4, class: 'ltr', placeholder: 'Features, one per line' }),
+      price: h('input', { type: 'number', min: 0, step: '0.01', placeholder: 'السعر الشهري بالريال' }),
+      vat: h('select', null, h('option', { value: '1' }, 'السعر شامل الضريبة'), h('option', { value: '0' }, 'السعر قبل الضريبة')),
+      status: h('select', null, [['draft', 'مسودة — لا تظهر للزوار'], ['published', 'منشورة — تظهر للاشتراك'], ['archived', 'مؤرشفة']].map(([k, l]) => h('option', { value: k }, l))),
+    };
+    const fld = (label, el) => h('label', { class: 'f' }, h('span', null, label), el);
+    const form = h('div', { class: 'card' }, h('h3', null, icon('repeat'), ' إضافة باقة أو تعديلها'),
+      h('div', { class: 'grid2' }, fld('الرابط (slug)', f.slug), fld('الحالة', f.status),
+        fld('الاسم بالعربية', f.name_ar), fld('الاسم بالإنجليزية', f.name_en),
+        fld('السعر الشهري بالريال', f.price), fld('الضريبة', f.vat)),
+      fld('وصف الباقة عربي', f.description_ar), fld('وصف الباقة إنجليزي', f.description_en),
+      h('div', { class: 'grid2' }, fld('المزايا عربي (سطر لكل ميزة)', f.features_ar),
+        fld('المزايا إنجليزي', f.features_en)),
+      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        const body = { slug: f.slug.value.trim(), name_ar: f.name_ar.value.trim(), name_en: f.name_en.value.trim(),
+          description_ar: f.description_ar.value.trim(), description_en: f.description_en.value.trim(),
+          features_ar: f.features_ar.value.trim(), features_en: f.features_en.value.trim(),
+          price_monthly: Number(f.price.value) || 0, vat_included: f.vat.value === '1', status: f.status.value };
+        if (await act(() => api('PUT', '/orbit/plans', body), 'حُفظت الباقة', out)) route();
+      } }, 'حفظ الباقة'));
+    main.appendChild(form);
+    const fill = (pl) => { f.slug.value = pl.slug; f.name_ar.value = pl.name_ar || ''; f.name_en.value = pl.name_en || '';
+      f.description_ar.value = pl.description_ar || ''; f.description_en.value = pl.description_en || '';
+      f.features_ar.value = pl.features_ar || ''; f.features_en.value = pl.features_en || '';
+      f.price.value = pl.price_monthly; f.vat.value = pl.vat_included ? '1' : '0'; f.status.value = pl.status;
+      form.scrollIntoView({ behavior: 'smooth' }); };
+    if (!d.items.length) main.appendChild(h('div', { class: 'card' },
+      emptyState('repeat', 'لا باقات بعد', 'أضف أول باقة اشتراك شهرية من النموذج أعلاه.')));
+    else main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+      h('thead', null, h('tr', null, ['الباقة', 'السعر الشهري', 'الحالة', ''].map(t => h('th', null, t)))),
+      h('tbody', null, d.items.map(pl => h('tr', null,
+        h('td', { 'data-label': 'الباقة' }, h('b', null, pl.name_ar), h('div', { class: 'small muted mono ltr' }, pl.slug)),
+        h('td', { 'data-label': 'السعر الشهري' }, orbSar(pl.price_monthly) + ' / شهريًا'),
+        h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge' }, { draft: 'مسودة', published: 'منشورة', archived: 'مؤرشفة' }[pl.status] || pl.status)),
+        h('td', null, h('button', { class: 'btn sm', type: 'button', onclick: () => fill(pl) }, 'تعديل'))))))));
+  }
+  async function viewOrbitBooking() {
+    dirtyCheck = null;
+    const qs = new URLSearchParams((location.hash.split('?')[1]) || '');
+    const [svcs, bookings] = await Promise.all([api('GET', '/orbit/booking-services'),
+      api('GET', '/orbit/bookings' + (qs.toString() ? '?' + qs : ''))]);
+    const main = shell('الحجوزات', [h('a', { class: 'btn', href: '/booking', target: '_blank', rel: 'noopener' }, icon('external-link'), 'عرض صفحة الحجز')]);
+    const out = h('div'); main.appendChild(out);
+    main.appendChild(h('p', { class: 'small muted' },
+      'خدمات وموارد قابلة للحجز بالوقت (عيادات، صالونات، ملاعب…). الأوقات المتاحة تُحسب من أيام وساعات العمل والمدة والفاصل والاستراحة، والسعة محمية من الحجز المزدوج. إلغاء الحجز يحرّر سعة موعده فورًا.'));
+    const DAY_AR = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    const f = {
+      slug: h('input', { type: 'text', class: 'ltr', placeholder: 'booking-slug' }),
+      name_ar: h('input', { type: 'text', placeholder: 'اسم خدمة الحجز بالعربية' }),
+      name_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Booking service (English)' }),
+      description_ar: h('textarea', { rows: 2, placeholder: 'وصف خدمة الحجز' }),
+      description_en: h('textarea', { rows: 2, class: 'ltr', placeholder: 'Description (English)' }),
+      duration: h('input', { type: 'number', min: 5, step: 5, value: 30 }),
+      interval: h('input', { type: 'number', min: 5, step: 5, value: 30 }),
+      buffer: h('input', { type: 'number', min: 0, step: 5, value: 0 }),
+      capacity: h('input', { type: 'number', min: 1, step: 1, value: 1 }),
+      start: h('input', { type: 'time', value: '09:00', class: 'ltr' }),
+      end: h('input', { type: 'time', value: '17:00', class: 'ltr' }),
+      price: h('input', { type: 'number', min: 0, step: '0.01', value: 0 }),
+      cancel: h('input', { type: 'number', min: 0, step: 1, value: 24 }),
+      blackout: h('textarea', { rows: 2, class: 'ltr', placeholder: '2026-12-31\n2027-01-01' }),
+      status: h('select', null, [['draft', 'مسودة — لا تظهر للزوار'], ['published', 'منشورة — تظهر للحجز'], ['archived', 'مؤرشفة']].map(([k, l]) => h('option', { value: k }, l))),
+    };
+    const dayBoxes = DAY_AR.map((label, i) => {
+      const box = h('input', { type: 'checkbox', checked: i <= 4 ? 'checked' : null, 'aria-label': label });
+      return { i, box, el: h('label', { class: 'orb-day' }, box, ' ' + label) };
+    });
+    const fld = (label, el) => h('label', { class: 'f' }, h('span', null, label), el);
+    const form = h('div', { class: 'card' }, h('h3', null, icon('calendar'), ' إضافة خدمة حجز أو تعديلها'),
+      h('div', { class: 'grid2' }, fld('الرابط (slug)', f.slug), fld('الحالة', f.status),
+        fld('الاسم بالعربية', f.name_ar), fld('الاسم بالإنجليزية', f.name_en),
+        fld('المدة بالدقائق', f.duration), fld('فاصل المواعيد بالدقائق', f.interval),
+        fld('استراحة بعد الموعد بالدقائق', f.buffer), fld('السعة لكل موعد', f.capacity),
+        fld('بداية الدوام', f.start), fld('نهاية الدوام', f.end),
+        fld('السعر (٠ = حجز مجاني)', f.price), fld('الإلغاء المجاني قبل (ساعة)', f.cancel)),
+      h('div', { class: 'f' }, h('span', null, 'أيام العمل'), h('div', { class: 'row' }, dayBoxes.map(d => d.el))),
+      fld('وصف عربي', f.description_ar), fld('وصف إنجليزي', f.description_en),
+      fld('أيام مغلقة (تاريخ في كل سطر)', f.blackout),
+      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        const body = { slug: f.slug.value.trim(), name_ar: f.name_ar.value.trim(), name_en: f.name_en.value.trim(),
+          description_ar: f.description_ar.value.trim(), description_en: f.description_en.value.trim(),
+          duration_min: Number(f.duration.value) || 30, slot_interval_min: Number(f.interval.value) || 30,
+          buffer_min: Number(f.buffer.value) || 0, capacity: Number(f.capacity.value) || 1,
+          working_days: dayBoxes.filter(d => d.box.checked).map(d => d.i),
+          start_time: f.start.value, end_time: f.end.value,
+          blackout_dates: f.blackout.value.split('\n').map(x => x.trim()).filter(Boolean),
+          price_amount: Number(f.price.value) || 0, cancel_free_hours: Number(f.cancel.value) || 0,
+          status: f.status.value };
+        if (await act(() => api('PUT', '/orbit/booking-services', body), 'حُفظت خدمة الحجز', out)) route();
+      } }, 'حفظ خدمة الحجز'));
+    main.appendChild(form);
+    const fill = (b) => { f.slug.value = b.slug; f.name_ar.value = b.name_ar || ''; f.name_en.value = b.name_en || '';
+      f.description_ar.value = b.description_ar || ''; f.description_en.value = b.description_en || '';
+      f.duration.value = b.duration_min; f.interval.value = b.slot_interval_min; f.buffer.value = b.buffer_min;
+      f.capacity.value = b.capacity; f.start.value = b.start_time; f.end.value = b.end_time;
+      f.price.value = b.price_amount; f.cancel.value = b.cancel_free_hours; f.status.value = b.status;
+      f.blackout.value = (b.blackout_dates || []).join('\n');
+      dayBoxes.forEach(d => { d.box.checked = (b.working_days || []).includes(d.i); });
+      form.scrollIntoView({ behavior: 'smooth' }); };
+    if (svcs.items.length) main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+      h('thead', null, h('tr', null, ['خدمة الحجز', 'الدوام', 'السعة', 'السعر', 'الحالة', ''].map(t => h('th', null, t)))),
+      h('tbody', null, svcs.items.map(b => h('tr', null,
+        h('td', { 'data-label': 'خدمة الحجز' }, h('b', null, b.name_ar), h('div', { class: 'small muted mono ltr' }, b.slug)),
+        h('td', { 'data-label': 'الدوام' }, (b.working_days || []).map(i => DAY_AR[i]).join('، ') + ` · ${b.start_time}–${b.end_time}`),
+        h('td', { 'data-label': 'السعة' }, num(b.capacity) + ' / ' + num(b.duration_min) + ' دقيقة'),
+        h('td', { 'data-label': 'السعر' }, Number(b.price_amount) > 0 ? orbSar(b.price_amount) : 'مجاني'),
+        h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge' }, { draft: 'مسودة', published: 'منشورة', archived: 'مؤرشفة' }[b.status] || b.status)),
+        h('td', null, h('button', { class: 'btn sm', type: 'button', onclick: () => fill(b) }, 'تعديل'))))))));
+    // bookings list, grouped by Riyadh date, with status actions
+    main.appendChild(h('h2', null, 'الحجوزات'));
+    const chip = (v, l) => { const q = new URLSearchParams(qs); if (v) q.set('status', v); else q.delete('status');
+      return h('a', { class: 'btn sm' + ((qs.get('status') || '') === v ? ' primary' : ''), href: '#/orbit-booking?' + q }, l); };
+    main.appendChild(h('div', { class: 'row rq-chips' }, chip('', 'الكل'), chip('confirmed', 'مؤكد'),
+      chip('cancelled', 'ملغي'), chip('attended', 'تم الحضور'), chip('no_show', 'لم يحضر')));
+    if (!bookings.items.length) main.appendChild(h('div', { class: 'card' },
+      emptyState('calendar', 'لا حجوزات بعد', 'حجوزات العملاء تظهر هنا مجمعة بالتاريخ، وتدخل صندوق الطلبات أيضًا.')));
+    else {
+      const byDate = new Map();
+      for (const b of bookings.items) {
+        const key = new Date(b.starts_at).toLocaleDateString('ar-SA-u-nu-latn',
+          { timeZone: 'Asia/Riyadh', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        if (!byDate.has(key)) byDate.set(key, []);
+        byDate.get(key).push(b);
+      }
+      for (const [dateLabel, list] of byDate) {
+        main.appendChild(h('h3', null, dateLabel));
+        main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+          h('thead', null, h('tr', null, ['الوقت', 'الخدمة', 'العميل', 'الحالة', 'إجراء'].map(t => h('th', null, t)))),
+          h('tbody', null, list.map(b => {
+            const sel = h('select', { 'aria-label': 'حالة الحجز' },
+              [['confirmed', 'مؤكد'], ['cancelled', 'ملغي'], ['attended', 'تم الحضور'], ['no_show', 'لم يحضر']]
+                .map(([k, l]) => h('option', { value: k }, l)));
+            sel.value = b.status;
+            return h('tr', null,
+              h('td', { 'data-label': 'الوقت' }, new Date(b.starts_at).toLocaleTimeString('ar-SA-u-nu-latn',
+                { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit' }),
+                b.ref ? h('div', { class: 'small muted mono' }, b.ref) : null),
+              h('td', { 'data-label': 'الخدمة' }, b.service_ar),
+              h('td', { 'data-label': 'العميل' }, h('b', null, b.customer_name),
+                h('div', { class: 'small muted' }, b.customer_phone), h('div', { class: 'small muted ltr' }, b.customer_email)),
+              h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge' }, b.status_label)),
+              h('td', { 'data-label': 'إجراء' }, can('leads.write') ? h('span', { class: 'row' }, sel,
+                h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+                  if (await act(() => api('PATCH', `/orbit/bookings/${b.id}`, { status: sel.value }), 'حُفظت حالة الحجز', out)) route();
+                } }, 'حفظ')) : null));
+          })))));
+      }
+    }
   }
   async function viewRequests() {
     dirtyCheck = null;
@@ -4756,7 +5207,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     if (st.followups_due && qs.get('followup') !== 'due') main.append(h('a', { class: 'rq-alert', href: '#/requests?followup=due' }, icon('bell'), h('b', null, st.followups_due === 1 ? 'موعد متابعة طلب واحد قد حان' : `مواعيد متابعة ${num(st.followups_due)} طلبات قد حانت`), h('span', { class: 'spacer' }), 'عرضها ←'));
     const kindChip = (v, l) => { const q = new URLSearchParams(qs); q.delete('offset'); if (v) q.set('kind', v); else q.delete('kind');
       return h('a', { class: 'btn sm' + ((qs.get('kind') || '') === v ? ' primary' : ''), href: '#/requests?' + q }, l); };
-    main.append(h('div', { class: 'row rq-chips' }, kindChip('', 'الكل'), kindChip('purchase', 'طلبات شراء'), kindChip('inquiry', 'استفسارات'),
+    main.append(h('div', { class: 'row rq-chips' }, kindChip('', 'الكل'), kindChip('purchase', 'طلبات شراء'), kindChip('subscription', 'اشتراكات'), kindChip('inquiry', 'استفسارات'),
       h('a', { class: 'btn sm' + (qs.get('unread') ? ' primary' : ''), href: '#/requests?' + uq }, icon('mail-opened'), ` ردود جديدة (${num(st.unread_replies || 0)})`),
       chip('open', 'المفتوحة'), Object.entries(RS).map(([k, l]) => chip(k, l)), trashChip('#/requests', qs)));
     const q = h('input', { type: 'search', placeholder: 'بحث بالاسم أو الشركة أو البريد أو الجوال أو رقم الطلب', value: qs.get('q') || '' });
@@ -4801,7 +5252,8 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
           h('div', null, h('b', null, r.customer.name || '—'), r.customer.company ? h('div', { class: 'small muted' }, r.customer.company) : null,
             r.known_customer ? h('div', null, h('span', { class: 'badge open' }, 'عميل سابق')) : null))),
         h('td', { 'data-label': 'نوع الطلب' }, h('div', null, r.type),
-          r.kind === 'purchase' && r.order ? h('div', { class: 'orb-list-badges' },
+          (r.kind === 'purchase' || r.kind === 'subscription') && r.order ? h('div', { class: 'orb-list-badges' },
+            h('span', { class: 'badge' }, r.kind === 'subscription' ? 'اشتراك' : ({ physical: 'منتج ملموس', digital: 'منتج رقمي', booking: 'حجز', service: 'خدمة' }[r.order.item_kind] || 'طلب شراء')),
             r.order.paid ? h('span', { class: 'badge orb-paid' }, 'مدفوع') : h('span', { class: 'badge orb-await' }, 'بانتظار الدفع'),
             h('span', { class: 'badge' }, ORB_FUL[r.order.fulfillment_status] || r.order.fulfillment_status),
             h('span', { class: 'small muted' }, orbSar(r.order.total))) : h('div', null, h('span', { class: 'badge' }, 'استفسار')),

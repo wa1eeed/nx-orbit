@@ -1844,3 +1844,15 @@ button.crm-step-btn:hover .crm-step-dot{border-color:var(--nx-brand);color:var(-
 .set-sec h3{margin:0;font-size:16px}
 .set-sec p{margin:0;font-size:14px;color:var(--nx-ink-2);line-height:1.7}
 @media (max-width:599px){.mcp-explain{padding:16px}.mcp-cards,.set-overview{grid-template-columns:1fr}}
+
+/* Orbit storefront upgrade (2026-12-27): booking day/module checkboxes */
+.orb-day{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:6px 12px;
+  border:1px solid var(--tblr-border-color,#d9dee6);border-radius:999px;cursor:pointer}
+.orb-day input{width:20px;height:20px}
+.orb-theme-swatch{border:1px solid currentColor}
+.orb-theme-orbital{background:#070b16;color:#e9c46a}
+.orb-theme-light{background:#f6f8fc;color:#00594f}
+.orb-theme-teal{background:#03211e;color:#7fe3d0}
+.orb-theme-sand{background:#faf3e6;color:#7a4500}
+.orb-logo-preview{max-height:64px;max-width:220px;object-fit:contain}
+.orb-side-logo{max-height:36px;max-width:120px;object-fit:contain}
