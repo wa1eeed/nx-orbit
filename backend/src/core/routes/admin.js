@@ -189,7 +189,9 @@ router.get('/overview', A(async (a) => {
     out.series = (await query(`SELECT to_char(d, 'YYYY-MM-DD') AS day,
         (SELECT count(*)::int FROM visits v WHERE NOT v.is_bot AND v.started_at >= d AND v.started_at < d + interval '1 day') AS visits,
         (SELECT count(*)::int FROM hub_leads l WHERE l.status <> 'spam' AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.created_at >= d AND l.created_at < d + interval '1 day') AS leads
-      FROM generate_series(date_trunc('day', now()) - interval '13 days', date_trunc('day', now()), interval '1 day') d ORDER BY d`)).rows;
+      FROM generate_series(date_trunc('day', now() AT TIME ZONE 'Asia/Riyadh') - interval '13 days',
+        date_trunc('day', now() AT TIME ZONE 'Asia/Riyadh'), interval '1 day') d0,
+        LATERAL (SELECT (d0 AT TIME ZONE 'Asia/Riyadh') AS d) x ORDER BY d`)).rows;
   }
   if (out.leads) Object.assign(out.leads, (await query(`SELECT count(*) FILTER (WHERE created_at >= now() - interval '30 days')::int AS month,
       count(*) FILTER (WHERE created_at >= now() - interval '60 days' AND created_at < now() - interval '30 days')::int AS prev,
@@ -199,7 +201,7 @@ router.get('/overview', A(async (a) => {
   if (out.finance) {
     const m = (await query(`SELECT currency, count(*)::int AS n, sum(amount)::text AS gross,
         (sum(amount) - coalesce(sum((SELECT sum(r.amount) FROM refund_records r WHERE r.payment_id = p.id)), 0))::text AS collected
-      FROM payment_records p WHERE status IN ('confirmed','partially_refunded','refunded') AND paid_at >= date_trunc('month', now())::date
+      FROM payment_records p WHERE status IN ('confirmed','partially_refunded','refunded') AND paid_at >= (date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh')::date
       GROUP BY currency ORDER BY count(*) DESC`)).rows;
     const pend = (await query(`SELECT count(*)::int AS n, coalesce(sum(amount), 0)::text AS amount FROM payment_records WHERE status='pending'`)).rows[0];
     out.finance.month = m; out.finance.pending_amount = pend.amount;
@@ -215,8 +217,8 @@ router.get('/overview', A(async (a) => {
     out.orbit = (await query(`SELECT
       (SELECT count(*)::int FROM orbit_orders WHERE created_at >= now() - interval '30 days') AS orders_30d,
       (SELECT count(*)::int FROM orbit_orders WHERE fulfillment_status='awaiting_payment') AS orders_awaiting,
-      (SELECT coalesce(sum(total),0)::text FROM orbit_orders WHERE paid_at >= date_trunc('month', now())) AS collected_month,
-      (SELECT count(*)::int FROM form_submissions WHERE form_key='orbit-inquiry' AND created_at >= now() - interval '30 days') AS inquiries_30d,
+      (SELECT coalesce(sum(total),0)::text FROM orbit_orders WHERE paid_at >= (date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh')) AS collected_month,
+      (SELECT count(*)::int FROM form_submissions s JOIN forms f ON f.id=s.form_id WHERE f.key='orbit-inquiry' AND s.created_at >= now() - interval '30 days') AS inquiries_30d,
       (SELECT count(*)::int FROM orbit_bookings WHERE status='confirmed' AND starts_at >= now()) AS bookings_upcoming,
       (SELECT count(*)::int FROM orbit_client_subscriptions WHERE status='active') AS subscriptions_active,
       (SELECT count(*)::int FROM orbit_products WHERE status='published') AS catalogue_published,
