@@ -1,0 +1,47 @@
+# NX Orbit local stack: app + its own PostgreSQL. For production on Coolify,
+# prefer separate resources (app, database, blog) — see README.md.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nx_orbit
+      POSTGRES_USER: orbit
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-orbitdev}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orbit -d nx_orbit"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgres://orbit:${DB_PASSWORD:-orbitdev}@db:5432/nx_orbit
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+      IP_SALT: ${IP_SALT:?set IP_SALT}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:?set WEBHOOK_SECRET}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-https://orbit.nx.sa}
+      SITE_URL: ${SITE_URL:-https://orbit.nx.sa}
+      BLOG_URL: ${BLOG_URL:-https://blog.orbit.nx.sa}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_NAME: ${ADMIN_NAME:-NX Orbit Admin}
+      MCP_TOKEN: ${MCP_TOKEN:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_ADMIN: ${MAIL_ADMIN:-}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+    expose:
+      - "4000"
+
+volumes:
+  pgdata:

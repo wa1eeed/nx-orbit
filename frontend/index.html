@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NX Orbit — متجر الخدمات الرقمية</title>
+  <meta name="description" content="NX Orbit: خدمات رقمية واضحة السعر، تطلبها وتدفع وتستلم بمتابعة منظمة. Digital services with clear pricing, ordering, payment and delivery.">
+  <meta name="theme-color" content="#070b16">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='9' fill='%23e9c46a'/%3E%3Cellipse cx='32' cy='32' rx='28' ry='12' fill='none' stroke='%237dd3c8' stroke-width='3' transform='rotate(-24 32 32)'/%3E%3Ccircle cx='55' cy='20' r='4' fill='%23f4f6fb'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/orbit-assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n-skip>تخطَّ إلى المحتوى</a>
+
+  <div class="bg-orbits" aria-hidden="true">
+    <span class="bg-orbit bg-orbit--1"></span>
+    <span class="bg-orbit bg-orbit--2"></span>
+    <span class="bg-orbit bg-orbit--3"></span>
+    <span class="bg-star bg-star--1"></span>
+    <span class="bg-star bg-star--2"></span>
+    <span class="bg-star bg-star--3"></span>
+    <span class="bg-star bg-star--4"></span>
+    <span class="bg-star bg-star--5"></span>
+  </div>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" data-nav data-brand-link aria-label="NX Orbit">
+        <svg class="brand-mark" viewBox="0 0 64 64" role="img" aria-hidden="true" focusable="false">
+          <circle cx="32" cy="32" r="8.5" fill="currentColor" class="brand-core"></circle>
+          <ellipse cx="32" cy="32" rx="28" ry="11.5" fill="none" stroke-width="3" transform="rotate(-24 32 32)" class="brand-ring"></ellipse>
+          <ellipse cx="32" cy="32" rx="28" ry="11.5" fill="none" stroke-width="1.6" transform="rotate(38 32 32)" class="brand-ring brand-ring--faint"></ellipse>
+          <circle cx="55" cy="19" r="4" class="brand-node"></circle>
+        </svg>
+        <span class="brand-text">
+          <strong data-site-name>NX Orbit</strong>
+          <small data-brand-tagline>متجر الخدمات الرقمية</small>
+        </span>
+      </a>
+
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav" data-menu-toggle>
+        <span class="menu-toggle-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span data-menu-label>القائمة</span>
+      </button>
+
+      <nav class="primary-nav" id="primary-nav" data-primary-nav aria-label="التنقل الرئيسي"></nav>
+
+      <div class="header-actions">
+        <a class="lang-switch" href="/en/" data-lang-switch hreflang="en" lang="en">English</a>
+        <a class="btn btn--ghost btn--small" href="/admin" data-admin-link>دخول اللوحة</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="site-main" tabindex="-1">
+    <div class="container">
+      <div class="state-card" data-boot-state>
+        <span class="spinner" aria-hidden="true"></span>
+        <p>جارٍ التحميل…</p>
+      </div>
+      <noscript>
+        <div class="state-card state-card--error">
+          <h1>NX Orbit</h1>
+          <p>هذا المتجر يحتاج تفعيل JavaScript لعرض الخدمات وإتمام الطلب. فضلًا فعّله ثم حدّث الصفحة.</p>
+          <p lang="en" dir="ltr">This store needs JavaScript enabled to show services and complete orders. Please enable it and reload.</p>
+        </div>
+      </noscript>
+    </div>
+  </main>
+
+  <footer class="site-footer" data-site-footer></footer>
+
+  <div class="toast-region" aria-live="polite" aria-atomic="true" data-toast-region></div>
+
+  <script src="/orbit-assets/app.js" defer></script>
+</body>
+</html>
