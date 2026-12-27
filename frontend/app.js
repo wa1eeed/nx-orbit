@@ -1764,8 +1764,30 @@ function viewAccount(route, main, token) {
   });
 }
 
+
+/* First-party visit beacon: feeds dashboard statistics (visits table).
+   Same-origin POST /t/e; server filters bots and honours opt-out/GPC. */
+var lastBeaconPath = null;
+function sendBeacon() {
+  try {
+    var path = window.location.pathname;
+    if (path === lastBeaconPath) return;
+    lastBeaconPath = path;
+    var body = JSON.stringify({ type: 'page_view', path: path,
+      query: window.location.search.slice(1), referrer: document.referrer || '',
+      title: document.title || '' });
+    if (navigator.sendBeacon) {
+      navigator.sendBeacon('/t/e', new Blob([body], { type: 'application/json' }));
+    } else {
+      fetch('/t/e', { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: body, keepalive: true, credentials: 'same-origin' }).catch(function () {});
+    }
+  } catch (e) { /* tracking must never break the storefront */ }
+}
+
 /* ---------------- router / boot ---------------- */
 function render() {
+  sendBeacon();
   var route = parseRoute();
   var token = ++renderToken;
   renderChrome(route);

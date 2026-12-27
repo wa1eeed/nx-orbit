@@ -87,6 +87,6 @@ export function loadShell(lang) {
     theme: s.theme || '<meta name="theme-color" content="#136B7E">',
     nav: s.nav || FALLBACK[lang].nav,
     footer: s.footer || FALLBACK[lang].footer,
-    script: s.script || '<script src="/assets/js/orbit.js" defer></script>',
+    script: s.script || '<script>try{navigator.sendBeacon&&navigator.sendBeacon("/t/e",new Blob([JSON.stringify({type:"page_view",path:location.pathname,query:location.search.slice(1),referrer:document.referrer||"",title:document.title||""})],{type:"application/json"}))}catch(e){}</script>',
   };
 }

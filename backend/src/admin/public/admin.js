@@ -1511,6 +1511,16 @@
     const cards = [];
     if (o.traffic) cards.push(kpi({ title: 'الزيارات · 30 يوماً', ic: 'chart-bar', href: '#/analytics', value: num(o.traffic.visits), trend: { now: o.traffic.visits, prev: o.traffic.prev },
       rows: [['زوار فريدون', num(o.traffic.visitors)], ['على صفحات الهبوط', num(o.traffic.landing)], ['من حملات وروابط تتبع', num(o.traffic.campaign)]] }));
+    if (o.orbit) {
+      cards.push(kpi({ title: 'طلبات المتجر · 30 يوماً', ic: 'shopping-cart', href: '#/requests', value: num(o.orbit.orders_30d),
+        rows: [['بانتظار الدفع', num(o.orbit.orders_awaiting), o.orbit.orders_awaiting ? 'warn' : ''],
+          ['استفسارات · 30 يوماً', num(o.orbit.inquiries_30d)],
+          ['محصّل المتجر هذا الشهر', moneyEl(o.orbit.collected_month)]] }));
+      cards.push(kpi({ title: 'الحجوزات والاشتراكات', ic: 'calendar-event', href: '#/orbit-booking', value: num(o.orbit.bookings_upcoming), foot: 'حجز قادم مؤكد',
+        rows: [['اشتراكات نشطة', num(o.orbit.subscriptions_active), 'good'],
+          ['خدمات ومنتجات منشورة', num(o.orbit.catalogue_published)],
+          ['خطط اشتراك منشورة', num(o.orbit.plans_published)]] }));
+    }
     if (o.leads) cards.push(kpi({ title: 'العملاء المحتملون · 30 يوماً', ic: 'user-search', href: '#/leads', value: num(o.leads.month), trend: { now: o.leads.month, prev: o.leads.prev },
       rows: [['جدد بانتظار التواصل', num(o.leads.new), o.leads.new ? 'warn' : ''], ['بدون مسؤول', num(o.leads.unassigned), o.leads.unassigned ? 'bad' : ''], ['مؤهلون', num(o.leads.qualified)], ['تحوّلوا لعملاء', num(o.leads.converted), 'good']] }));
     if (o.finance) {
@@ -1537,6 +1547,11 @@
     // Additive (6.128): since-last-visit summary, then the Decision Inbox
     // section after the KPI grid. Existing overview order is unchanged.
     const change = changeSummary(o); if (change) main.appendChild(change);
+    const allZero = (!o.traffic || !o.traffic.visits) && (!o.leads || !o.leads.month) &&
+      (!o.orbit || (!o.orbit.orders_30d && !o.orbit.inquiries_30d && !o.orbit.bookings_upcoming));
+    if (allZero) main.appendChild(h('div', { class: 'attn-bar' }, icon('info-circle'),
+      h('span', null, h('b', null, 'لا بيانات بعد. '),
+        'هذه الأرقام حقيقية وتُحسب من زيارات المتجر وطلباته واستفساراته وحجوزاته. زيارات الواجهة والمدونة تُسجَّل تلقائيًا من الآن، وستظهر الأرقام مع أول زوار وطلبات فعليين — المحتوى التجريبي لا يُحتسب مبيعات.')));
     main.appendChild(h('div', { class: 'kpi-grid' }, cards));
     const inboxSlot = h('div'); main.appendChild(inboxSlot);
     decisionInbox().then(x => { if (x && inboxSlot.parentNode) inboxSlot.replaceWith(x); }).catch(() => {});

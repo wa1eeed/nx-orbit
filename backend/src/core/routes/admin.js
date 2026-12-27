@@ -209,6 +209,19 @@ router.get('/overview', A(async (a) => {
   if (out.affiliates) Object.assign(out.affiliates, (await query(`SELECT count(*) FILTER (WHERE status='suspended')::int AS suspended FROM affiliate_profiles`)).rows[0],
     a.permissions.has('referrals.read') ? { referrals: (await query(`SELECT count(*) FILTER (WHERE status NOT IN ('successful','rejected','cancelled','reversed'))::int AS open,
       count(*) FILTER (WHERE status='successful')::int AS successful, count(*) FILTER (WHERE created_at >= now() - interval '30 days')::int AS month FROM referrals`)).rows[0] } : {});
+  // NX Orbit store KPIs: real orders/inquiries/bookings/subscriptions, so the
+  // dashboard home reflects the storefront, not only inherited NX surfaces.
+  if (a.permissions.has('leads.read')) {
+    out.orbit = (await query(`SELECT
+      (SELECT count(*)::int FROM orbit_orders WHERE created_at >= now() - interval '30 days') AS orders_30d,
+      (SELECT count(*)::int FROM orbit_orders WHERE fulfillment_status='awaiting_payment') AS orders_awaiting,
+      (SELECT coalesce(sum(total),0)::text FROM orbit_orders WHERE paid_at >= date_trunc('month', now())) AS collected_month,
+      (SELECT count(*)::int FROM form_submissions WHERE form_key='orbit-inquiry' AND created_at >= now() - interval '30 days') AS inquiries_30d,
+      (SELECT count(*)::int FROM orbit_bookings WHERE status='confirmed' AND starts_at >= now()) AS bookings_upcoming,
+      (SELECT count(*)::int FROM orbit_client_subscriptions WHERE status='active') AS subscriptions_active,
+      (SELECT count(*)::int FROM orbit_products WHERE status='published') AS catalogue_published,
+      (SELECT count(*)::int FROM orbit_plans WHERE status='published') AS plans_published`)).rows[0];
+  }
   if (a.permissions.has('audit.read')) out.recent_activity = (await query(`SELECT id, at, actor_label, channel, action, entity_type, entity_id FROM audit_logs ORDER BY id DESC LIMIT 10`)).rows;
   return out;
 }));
