@@ -471,3 +471,6 @@ body .bx-search input{min-height:44px}
   .section,.cta-band{margin-top:48px}
   .panel{padding:16px}
 }
+/* Blog component touch targets + chip row wrap (NX Design System) */
+body .chip,body .bx-pill,body .bx-s,body a.eyebrow{display:inline-flex;align-items:center;min-height:44px}
+body .bx-chips{flex-wrap:wrap}
