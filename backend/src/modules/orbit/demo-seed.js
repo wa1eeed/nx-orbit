@@ -119,7 +119,7 @@ async function ensureDemoCatalogue() {
          requirements_ar,requirements_en,price_amount,currency,vat_included,delivery_days,status,sort,created_by,
          kind,stock_qty,weight_grams,shipping_fee)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'SAR',true,$11,'published',$12,'demo-seed',$13,$14,$15,$16)
-       ON CONFLICT (slug) DO NOTHING RETURNING id`,
+       ON CONFLICT (slug) DO UPDATE SET kind=EXCLUDED.kind RETURNING id`,
       [d.slug, d.name_ar, d.name_en, d.summary_ar, d.summary_en, d.description_ar, d.description_en,
        d.requirements_ar, d.requirements_en, d.price, d.delivery, d.sort,
        d.kind || 'service', d.stock ?? null, d.weight ?? null, d.shipping ?? null]);
