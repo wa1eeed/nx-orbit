@@ -155,7 +155,7 @@ router.post('/api/orbit/payments/webhooks/tap', express.json({ limit: '256kb' })
 const FRONT = path.join(__dirname, '..', '..', '..', '..', 'frontend');
 const STOREFRONT = [/^\/(en\/?)?$/, /^\/(en\/)?services\/[a-z0-9-]+\/?$/, /^\/(en\/)?checkout\/[a-z0-9-]+\/?$/,
   /^\/(en\/)?inquiry\/?$/, /^\/(en\/)?thanks\/[A-Za-z0-9-]+\/?$/, /^\/pay-order\/[A-Za-z0-9-]+\/?$/,
-  /^\/(en\/)?(products|subscriptions|booking|login|register|account)\/?$/,
+  /^\/(en\/)?(products|subscriptions|booking|login|register|account)\/?$/, /^\/(en\/)?solutions\/[a-z-]+\/?$/,
   /^\/(en\/)?subscribe\/[a-z0-9-]+\/?$/, /^\/(en\/)?booking\/[a-z0-9-]+\/?$/,
   /^\/(en\/)?blog\/?$/, /^\/(en\/)?blog\/[a-z0-9-]+\/?$/];
 router.use('/orbit-assets', express.static(FRONT, { index: false, maxAge: '5m', fallthrough: true }));

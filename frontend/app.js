@@ -19,7 +19,7 @@ function applyTheme(theme) {
   try { window.localStorage.setItem('orbit_theme', theme); } catch (e) { /* ignore */ }
   var meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content',
-    { orbital: '#070b16', light: '#f6f8fc', teal: '#03211e', sand: '#faf3e6' }[theme] || '#070b16');
+    { orbital: '#fbfaff', light: '#fbfaff', teal: '#170b33', sand: '#fdf9f2' }[theme] || '#fbfaff');
 }
 var configLoaded = false;
 var renderToken = 0;
@@ -36,7 +36,7 @@ var RESERVED_SEGMENTS = ['admin','app','api','www','blog','orbit','nx','mail','s
   'domain','orders','requests','leads','customers','forms','emails','media','content','links',
   'campaigns','analytics','affiliates','referrals','invoices','payments','commissions',
   'payouts','ai','health','audit','commands','pages','social','calendar','verification',
-  'invite','reset','forgot','onboarding','start','join'];
+  'invite','reset','forgot','onboarding','start','join','solutions'];
 var TENANT_SLUG = (function () {
   var seg = window.location.pathname.split('/').filter(Boolean)[0] || '';
   if (/^[a-z0-9][a-z0-9-]{2,30}$/.test(seg) && RESERVED_SEGMENTS.indexOf(seg) === -1) return seg;
@@ -62,9 +62,9 @@ var STR = {
     tagline: 'متجر الخدمات الرقمية', navLabel: 'التنقل الرئيسي',
     navHome: 'الرئيسية', navServices: 'الخدمات', navBlog: 'المدونة', navInquiry: 'استفسار',
     titleHome: 'NX Orbit — متجر الخدمات الرقمية',
-    heroEyebrow: 'خدمات رقمية بسعر واضح من البداية',
-    heroTitleA: 'خدمتك الرقمية…', heroTitleB: 'في مدارٍ', heroTitleC: 'واضح',
-    heroLead: 'اختر الخدمة، راجع سعرها وإضافاتها ومدة تسليمها، ثم اطلب وادفع وتابع طلبك خطوة بخطوة — بدون غموض وبدون مفاجآت.',
+    heroEyebrow: 'منصة أعمال سعودية متكاملة',
+    heroTitleA: 'منصة واحدة', heroTitleB: 'لنشاطك', heroTitleC: 'كاملًا',
+    heroLead: 'افتح صفحتك، استقبل طلباتك وحجوزاتك ومدفوعاتك، وخلّ المحتوى ينشر عنك — كلها من لوحة وحدة وانت مرتاح.',
     heroCtaServices: 'تصفح الخدمات', heroCtaInquiry: 'عندك احتياج خاص؟ استفسر',
     heroPoint1: 'سعر معلن قبل الطلب', heroPoint2: 'مدة تسليم محددة لكل خدمة', heroPoint3: 'متابعة برقم مرجعي لطلبك',
     heroCardATag: 'طلب منظم', heroCardATitle: 'كل شيء في مكان واحد', heroCardABody: 'الخدمة والإضافات والمتطلبات داخل طلب واحد برقم مرجعي.',
@@ -214,9 +214,9 @@ var STR = {
     tagline: 'Digital services store', navLabel: 'Primary navigation',
     navHome: 'Home', navServices: 'Services', navBlog: 'Blog', navInquiry: 'Inquiry',
     titleHome: 'NX Orbit — Digital Services Store',
-    heroEyebrow: 'Digital services with clear pricing from the start',
-    heroTitleA: 'Your digital service…', heroTitleB: 'in a clear', heroTitleC: 'orbit',
-    heroLead: 'Pick a service, review its price, add-ons and delivery time, then order, pay and track your request step by step — no ambiguity, no surprises.',
+    heroEyebrow: 'One complete business platform',
+    heroTitleA: 'One platform', heroTitleB: 'for your whole', heroTitleC: 'business',
+    heroLead: 'Your own page, orders, bookings and payments, an automated blog and social posts, and one panel to run it all — no code, no complexity.',
     heroCtaServices: 'Browse services', heroCtaInquiry: 'Have a custom need? Ask us',
     heroPoint1: 'Price published before you order', heroPoint2: 'A set delivery time per service', heroPoint3: 'Track with your order reference',
     heroCardATag: 'Organised order', heroCardATitle: 'Everything in one place', heroCardABody: 'Service, add-ons and requirements in a single order with a reference number.',
@@ -396,6 +396,7 @@ function parseRoute() {
   if (seg.length === 0) return { lang: lang, page: 'home', query: query };
   if (seg.length === 2 && seg[0] === 'services') return { lang: lang, page: 'service', slug: seg[1], query: query };
   if (seg.length === 2 && seg[0] === 'checkout') return { lang: lang, page: 'checkout', slug: seg[1], query: query };
+  if (seg.length === 2 && seg[0] === 'solutions') return { lang: lang, page: 'sector', slug: seg[1], query: query };
   if (seg.length === 1 && seg[0] === 'inquiry') return { lang: lang, page: 'inquiry', query: query };
   if (seg.length === 1 && ['products', 'subscriptions', 'booking', 'login', 'register', 'account'].indexOf(seg[0]) !== -1) {
     return { lang: lang, page: seg[0], query: query };
@@ -807,27 +808,23 @@ function formAlert(form, kind, msg) {
 }
 
 /* ---------------- home ---------------- */
-function heroVisual(t) {
-  return '<div class="hero-visual" aria-hidden="true"><div class="orbit-stage">' +
-    '<svg class="orbit-svg" viewBox="0 0 440 440" focusable="false">' +
-    '<defs><radialGradient id="coreGrad" cx="38%" cy="34%" r="80%">' +
-    '<stop offset="0%" stop-color="#ffe9b0"></stop><stop offset="55%" stop-color="#e9c46a"></stop>' +
-    '<stop offset="100%" stop-color="#b98a2e"></stop></radialGradient></defs>' +
-    '<circle class="orbit-ring orbit-ring--dash" cx="220" cy="220" r="196"></circle>' +
-    '<g class="orbit-spin"><ellipse class="orbit-ring" cx="220" cy="220" rx="196" ry="82" transform="rotate(-24 220 220)"></ellipse>' +
-    '<circle class="orbit-node" cx="392" cy="146" r="8"></circle></g>' +
-    '<g class="orbit-spin orbit-spin--rev"><ellipse class="orbit-ring orbit-ring--gold" cx="220" cy="220" rx="158" ry="66" transform="rotate(38 220 220)"></ellipse>' +
-    '<circle class="orbit-node orbit-node--gold" cx="96" cy="300" r="7"></circle></g>' +
-    '<circle class="orbit-ring" cx="220" cy="220" r="104"></circle>' +
-    '<circle class="orbit-node orbit-node--white" cx="220" cy="116" r="5"></circle>' +
-    '<circle class="orbit-core" cx="220" cy="220" r="42"></circle>' +
-    '</svg>' +
-    '<div class="hero-card hero-card--a"><span class="tag">' + esc(t.heroCardATag) + '</span><strong>' +
-    esc(t.heroCardATitle) + '</strong><span>' + esc(t.heroCardABody) + '</span></div>' +
-    '<div class="hero-card hero-card--b"><span class="tag">' + esc(t.heroCardBTag) + '</span><strong>' +
-    esc(t.heroCardBTitle) + '</strong><span>' + esc(t.heroCardBBody) + '</span></div>' +
-    '</div></div>';
+function mockRows(rows){return rows.map(function(r){return '<div class="mock-row"><span class="mock-ava">'+esc(r[0])+'</span><span><b>'+esc(r[1])+'</b><small>'+esc(r[2])+'</small></span><span class="mock-pill '+(r[4]||'')+'">'+esc(r[3])+'</span></div>';}).join('');}
+function mockDash(t,lang){
+  var ar=lang==='ar';
+  return '<div class="mock" role="img" aria-label="'+(ar?'محاكاة توضيحية للوحة المشترك':'Illustrative subscriber panel mockup')+'">'+
+  '<div class="mock-bar"><i></i><i></i><i></i><span class="mock-url">orbit.nx.sa/app</span></div>'+
+  '<div class="mock-body mock-body--app"><div class="mock-side" aria-hidden="true">'+
+  ['نظرة عامة','الطلبات','الحجوزات','المدونة','الإحصائيات'].map(function(x,i){return '<span class="'+(i===0?'on':'')+'">'+(ar?x:['Overview','Orders','Bookings','Blog','Analytics'][i])+'</span>';}).join('')+'</div>'+
+  '<div style="display:grid;gap:16px"><div class="mock-kpis">'+
+  '<div class="mock-kpi"><small>'+(ar?'مبيعات الشهر':'Monthly sales')+'</small><strong>48,250</strong> <em>+18%</em></div>'+
+  '<div class="mock-kpi"><small>'+(ar?'طلبات جديدة':'New orders')+'</small><strong>126</strong> <em>+9%</em></div>'+
+  '<div class="mock-kpi"><small>'+(ar?'حجوزات اليوم':'Bookings today')+'</small><strong>14</strong></div></div>'+
+  '<div class="mock-chart" aria-hidden="true">'+[42,58,48,70,62,84,76,96].map(function(h){return '<i style="height:'+h+'%"></i>';}).join('')+'</div>'+
+  mockRows(ar?[['ط','طلب #1042 — موقع ذكي','قبل ٥ دقائق','مدفوع'],['ح','حجز استشارة — اليوم ٤م','مؤكد تلقائيًا','مؤكد','violet']]:
+              [['O','Order #1042 — Smart site','5 min ago','Paid'],['B','Consultation — today 4pm','Auto-confirmed','Confirmed','violet']])+
+  '</div></div></div>';
 }
+function heroVisual(t,lang){return '<div class="hero-visual">'+mockDash(t,lang)+'</div>';}
 function serviceCard(item, route) {
   var t = STR[route.lang], lang = route.lang;
   var name = localField(item, 'name', lang);
@@ -953,6 +950,106 @@ function loadInto(region, token, fetcher, renderItems, t, route, emptyBody) {
       '<h3>' + esc(t.loadErrorTitle) + '</h3><p>' + esc(errText(err, t)) + '</p></div>';
   });
 }
+
+/* Zid-style landing sections (platform home only): benefits + wide visual,
+   payment strip, numbered features, steps, audience. Original copy;
+   visuals are illustrative UI mockups drawn in code. */
+function zidSections(lang,sectorKey){
+  var ar=lang==='ar';
+  var benefits=ar?[
+    ['🌐','صفحة باسمك','رابطك الخاص orbit.nx.sa/اسمك بهويتك وألوانك، ودومينك الخاص متى ما بغيت.'],
+    ['🧾','طلبات وحجوزات','استقبل الطلبات والحجوزات والاشتراكات في صندوق واحد منظم.'],
+    ['✍️','محتوى مؤتمت','مدونة ومنشورات سوشال مجدولة تنشر عنك باستمرار.'],
+    ['🤖','مساعد ذكاء','اربط مساعدك عبر MCP يكتب وينشر ويدير معك.']]:[
+    ['🌐','Your own page','Your link orbit.nx.sa/you in your identity and colours, custom domain anytime.'],
+    ['🧾','Orders & bookings','Orders, bookings and subscriptions in one organised inbox.'],
+    ['✍️','Automated content','Scheduled blog and social posts that publish for you.'],
+    ['🤖','AI assistant','Connect your assistant over MCP to write, publish and manage.']];
+  var feats=ar?[
+    ['الطلبات والاستفسارات','كل طلب يصلك بمكانه، تعرف دفع أو لا، وتتابعه لين يخلص — بدون ما يضيع بين الرسائل.',['حالة دفع واضحة','تحويل الاستفسار لرابط دفع','متابعة تنفيذ خطوة بخطوة']],
+    ['الحجوزات','عميلك يحجز بنفسه، والموعد يتأكد لحاله، وانت ما تشيل هم التعارض.',['توفر لحظي بلا تعارض','سعة وفترات ومواعيد عمل','حالات حضور وإلغاء']],
+    ['الاشتراكات والباقات','بيع اشتراكات شهرية بباقات واضحة وتجديد ومتابعة من لوحتك.',['باقات بسعر معلن','تجديد ومهلة دفع','سجل فوترة كامل']],
+    ['المدونة','مقالات تنشر عنك بمواعيدها، وتجيب لك عملاء من البحث وانت نايم.',['نشر مجدول','عربي وإنجليزي','تهيئة لمحركات البحث']],
+    ['السوشال ميديا','خطط منشوراتك مرة، وخليها تنزل بوقتها كل يوم.',['تقويم محتوى','جدولة منشورات','مكتبة صور ومقاطع']],
+    ['العملاء والمحتملون','كل عميل ومحتمل محفوظ ببياناته وطلباته، بدون تكرار.',['ملف عميل موحد','منع التكرار','متابعة الفرص']],
+    ['الإحصائيات','تعرف كم زارك وكم اشترى وكم دخلت — أرقام حقيقية مو تخمين.',['زيارات ومبيعات','قمع تحويل','تقارير ١٤ يومًا']],
+    ['شركاء التسويق','روابط تتبع وعمولات للمسوقين تنحسب عند الدفع المؤكد فقط.',['رابط تتبع خاص','عمولة عند التحصيل','محفظة وعقد إلكتروني']],
+    ['الدومين الخاص','اربط دومينك الخاص بصفحتك مع تحقق آمن، وخلّ اسمك هو العنوان.',['تحقق DNS آمن','شهادة تلقائية','بريد نشاطك']]]:[
+    ['Orders & inquiries','Every order and inquiry in one inbox with payment and fulfilment status.',['Clear payment status','Inquiry to payment link','Step-by-step fulfilment']],
+    ['Bookings','Live availability with no double-booking, confirmation and attendance.',['Real-time availability','Capacity and hours','Attendance states']],
+    ['Subscriptions','Sell monthly plans with renewal and billing history.',['Published prices','Renewal and grace','Full billing record']],
+    ['Blog','Your blog on your page, scheduled posts that grow search visibility.',['Scheduled publishing','Arabic and English','SEO ready']],
+    ['Social media','One content calendar to plan and schedule your posts.',['Content calendar','Post scheduling','Media library']],
+    ['Customers & leads','Every customer saved with their orders, deduplicated.',['Unified profile','No duplicates','Opportunity tracking']],
+    ['Analytics','Your real numbers: visits, orders, revenue and bookings.',['Visits and sales','Conversion funnel','14-day reports']],
+    ['Affiliates','Tracked links and commissions paid only on collected payment.',['Tracked links','Commission on collection','Wallet and e-contract']],
+    ['Custom domain','Connect your own domain with secure verification.',['Secure DNS check','Automatic certificate','Your brand address']]];
+  var icons=['🧾','📅','🔁','✍️','📱','👥','📊','🤝','🌐'];
+  var steps=ar?[['📝','سجّل حسابك','بريدك وكلمة مرورك في دقيقة.'],['🔗','اختر اسمك','رابط صفحتك orbit.nx.sa/اسمك.'],['🎨','صمّم واجهتك','ألوانك وشعارك وأقسامك بنفسك.'],['🚀','استقبل طلباتك','طلبات وحجوزات ومدفوعات من أول يوم.']]:
+    [['📝','Register','Email and password in a minute.'],['🔗','Pick your name','Your page orbit.nx.sa/you.'],['🎨','Design your page','Your colours, logo and sections.'],['🚀','Take orders','Orders, bookings and payments from day one.']];
+  var aud=ar?[['💼','الخدمات','موقعك وطلباتك وحجوزات استشاراتك في مكان واحد.','services'],['🛍️','المتاجر','منتجاتك وطلباتك وشحنك ومدفوعاتك منظمة.','stores'],['🏥','العيادات والحجوزات','مواعيد وحجوزات وتأكيدات بدون تعارض.','clinics'],['🔁','الاشتراكات','باقات تتجدد وعميل يدير اشتراكه بنفسه.','subscriptions']]:
+    [['💼','Services','Your site, orders and consultation bookings in one place.','services'],['🛍️','Stores','Products, orders, shipping and payments organised.','stores'],['🏥','Clinics & bookings','Appointments and confirmations with no clashes.','clinics'],['🔁','Subscriptions','Renewing plans clients manage themselves.','subscriptions']];
+  function featMock(i){
+    var rows=ar?[['١','عنصر تجريبي أول','اليوم','مكتمل'],['٢','عنصر تجريبي ثانٍ','أمس','قيد التنفيذ','amber'],['٣','عنصر تجريبي ثالث','قبل يومين','جديد','violet']]:
+                 [['1','Sample item one','Today','Done'],['2','Sample item two','Yesterday','In progress','amber'],['3','Sample item three','2 days ago','New','violet']];
+    return '<div class="mock" aria-hidden="true"><div class="mock-bar"><i></i><i></i><i></i><span class="mock-url">orbit.nx.sa/app</span></div>'+
+      '<div class="mock-body"><div class="mock-kpis">'+
+      '<div class="mock-kpi"><small>'+(ar?'هذا الشهر':'This month')+'</small><strong>'+(120+i*17)+'</strong></div>'+
+      '<div class="mock-kpi"><small>'+(ar?'النمو':'Growth')+'</small><strong>+'+(8+i)+'%</strong></div>'+
+      '<div class="mock-kpi"><small>'+(ar?'الحالة':'Status')+'</small><strong>'+(ar?'نشط':'Active')+'</strong></div></div>'+
+      mockRows(rows)+'<p class="mock-note">'+(ar?'محاكاة توضيحية للواجهة':'Illustrative interface mockup')+'</p></div></div>';
+  }
+  var h='';
+  h+='<section class="section" aria-label="'+(ar?'المزايا':'Benefits')+'"><div class="section-head"><span class="eyebrow">'+(ar?'ليش Orbit؟':'Why Orbit?')+'</span><h2>'+(ar?'كل شغلك في مكان واحد':'Your whole business in one place')+'</h2><p class="lead">'+(ar?'بدون خمس منصات وخمس فواتير.':'No scattered tools, no five subscriptions.')+'</p></div>';
+  h+='<div class="z-benefits">'+benefits.map(function(b){return '<article class="z-benefit"><div class="z-ico" aria-hidden="true">'+b[0]+'</div><h3>'+esc(b[1])+'</h3><p>'+esc(b[2])+'</p></article>';}).join('')+'</div>';
+  h+='<div class="z-wide"><div class="mock" aria-hidden="true"><div class="mock-bar"><i></i><i></i><i></i><span class="mock-url">orbit.nx.sa/yourname</span></div><div class="mock-body">'+
+     '<div style="display:grid;gap:12px">'+mockRows(ar?[['ص','صفحتك منشورة','orbit.nx.sa/اسمك','حية'],['م','مقال مجدول غدًا','المدونة','مجدول','violet'],['ر','رابط دفع مرسل','طلب #1042','بانتظار الدفع','amber']]:
+       [['P','Your page is live','orbit.nx.sa/you','Live'],['B','Post scheduled tomorrow','Blog','Scheduled','violet'],['L','Payment link sent','Order #1042','Awaiting payment','amber']])+'</div>'+
+     '<div class="mock-chart">'+[35,52,44,66,58,80,72,92,84,100].map(function(x){return '<i style="height:'+x+'%"></i>';}).join('')+'</div>'+
+     '</div></div><p class="mock-note">'+(ar?'محاكاة توضيحية للواجهة':'Illustrative interface mockup')+'</p></div></section>';
+  h+='<div class="z-pay" aria-label="'+(ar?'وسائل الدفع':'Payment methods')+'"><p>'+(ar?'استقبل مدفوعاتك عبر':'Accept payments via')+'</p>'+
+     ['Tap','مدى','Visa','Mastercard','Apple Pay','STC Pay'].map(function(x){return '<span>'+esc(x)+'</span>';}).join('')+'</div>';
+  h+='<section class="section"><div class="section-head"><span class="eyebrow">'+(ar?'الوحدات':'Modules')+'</span><h2>'+(ar?'كل اللي تحتاجه، جاهز':'Every module built for your work')+'</h2></div><div class="z-features">'+
+     feats.map(function(f,i){return '<article class="z-feature"><div class="z-feature-text"><div class="z-num" aria-hidden="true">'+String(i+1).padStart(2,'0')+'</div><h3>'+icons[i]+' '+esc(f[0])+'</h3><p>'+esc(f[1])+'</p><ul>'+f[2].map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ul></div>'+featMock(i)+'</article>';}).join('')+'</div></section>';
+  h+='<section class="section"><div class="section-head"><span class="eyebrow">'+(ar?'البداية':'Getting started')+'</span><h2>'+(ar?'ابدأ في أربع خطوات':'Start in four steps')+'</h2></div><div class="z-steps">'+
+     steps.map(function(st){return '<article class="z-step"><div class="z-ico" aria-hidden="true">'+st[0]+'</div><h3>'+esc(st[1])+'</h3><p>'+esc(st[2])+'</p></article>';}).join('')+'</div></section>';
+  h+='<section class="section"><div class="section-head"><span class="eyebrow">'+(ar?'لمن Orbit؟':'Who is Orbit for?')+'</span><h2>'+(ar?'مهما كان نشاطك':'Whatever your activity')+'</h2></div><div class="z-audience">'+
+     aud.map(function(a){return '<a class="z-aud" href="'+(ar?'':'/en')+'/solutions/'+a[3]+'" data-nav style="text-decoration:none;color:inherit"><div class="z-aud-visual" aria-hidden="true">'+a[0]+'</div><div class="z-aud-body"><h3>'+esc(a[1])+'</h3><p>'+esc(a[2])+'</p></div></a>';}).join('')+'</div></section>';
+  return h;
+}
+
+
+/* Sector solution pages (/solutions/{sector}) — same Zid-style template,
+   sector-specific hero/benefits/features/copy. Tenant pages by activity
+   use the same presentation language on their own page. */
+var SECTORS={
+ services:{icon:'💼',ar:{name:'الخدمات',title:'خدماتك تنباع وانت مرتاح',lead:'صفحة تعرض خدماتك بأسعار واضحة، وطلبات وحجوزات استشارات تصلك منظمة وتدفع لك مباشرة.'},
+   en:{name:'Services',title:'Sell your services with ease',lead:'A page that shows your services with clear prices, organised orders and consultation bookings paid straight to you.'}},
+ stores:{icon:'🛍️',ar:{name:'المتاجر',title:'متجرك يبيع طول اليوم',lead:'منتجاتك ومخزونك وطلباتك وشحنك ومدفوعاتك في لوحة وحدة، وعميلك يطلب ويدفع بلمسة زر.'},
+   en:{name:'Stores',title:'Your store sells all day',lead:'Products, stock, orders, shipping and payments in one panel; customers order and pay in one tap.'}},
+ clinics:{icon:'🏥',ar:{name:'العيادات والحجوزات',title:'مواعيدك منظمة بدون تعارض',lead:'مرضاك وعملاؤك يحجزون بأنفسهم، والتأكيد يوصلهم لحاله، وجدولك واضح قدامك.'},
+   en:{name:'Clinics & bookings',title:'Appointments with no clashes',lead:'Patients and clients book themselves, confirmation is automatic, and your schedule stays clear.'}},
+ subscriptions:{icon:'🔁',ar:{name:'الاشتراكات',title:'دخل يتجدد كل شهر',lead:'باقات اشتراك بسعر واضح وتجديد ومتابعة دفع، وعميلك يدير اشتراكه بنفسه.'},
+   en:{name:'Subscriptions',title:'Income that renews monthly',lead:'Clear subscription plans with renewal and payment tracking; clients manage their own plan.'}}
+};
+function viewSector(route,main,token){
+  var t=STR[route.lang],lang=route.lang,ar=lang==='ar';
+  var sec=SECTORS[route.slug];
+  if(!sec){main.innerHTML='<div class="container"><div class="state-card"><h1>'+esc(t.notFoundTitle||'404')+'</h1><p><a class="btn btn--gold" href="'+homePath(lang)+'" data-nav>'+esc(t.navHome||'Home')+'</a></p></div></div>';return;}
+  var c=sec[lang];
+  document.title='NX Orbit — '+c.name;
+  main.innerHTML='<div class="container">'+
+   '<section class="hero"><div><span class="eyebrow">'+sec.icon+' '+(ar?'حلول ':'Solutions: ')+esc(c.name)+'</span>'+
+   '<h1>'+esc(c.title)+'</h1><p class="lead">'+esc(c.lead)+'</p>'+
+   '<div class="hero-actions"><a class="btn btn--gold" href="/app#/register">'+(ar?'ابدأ مجانًا':'Start free')+'</a>'+
+   '<a class="btn btn--ghost" href="'+homePath(lang)+'#saas-plans" data-nav>'+(ar?'شوف الباقات':'See plans')+'</a></div></div>'+
+   heroVisual(t,lang)+'</section>'+
+   zidSections(lang,route.slug)+
+   '<section class="cta-band"><div><h2>'+(ar?'جاهز تبدأ؟':'Ready to start?')+'</h2><p>'+(ar?'سجّل، اختر اسمك، واستقبل أول طلب اليوم.':'Register, pick your name, and take your first order today.')+'</p></div>'+
+   '<a class="btn btn--teal" href="/app#/register">'+(ar?'ابدأ مجانًا':'Start free')+'</a></section>'+
+  '</div>';
+}
+
 function viewHome(route, main, token) {
   var t = STR[route.lang], lang = route.lang;
   var store = storeCfg();
@@ -1014,15 +1111,18 @@ function viewHome(route, main, token) {
           '<span class="accent-teal">' + esc(t.heroTitleC) + '</span></h1>') +
       '<p class="lead">' + esc(heroSub || t.heroLead) + '</p>' +
       '<div class="hero-actions">' +
-        '<a class="btn btn--gold" href="#services" data-scroll-services>' + esc(heroCta || t.heroCtaServices) + '</a>' +
-        '<a class="btn btn--ghost" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.heroCtaInquiry) + '</a>' +
+        (TENANT_SLUG
+          ? '<a class="btn btn--gold" href="#services" data-scroll-services>' + esc(heroCta || t.heroCtaServices) + '</a>' +
+            '<a class="btn btn--ghost" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.heroCtaInquiry) + '</a>'
+          : '<a class="btn btn--gold" href="/app#/register">' + (lang==='ar'?'ابدأ مجانًا':'Start free') + '</a>' +
+            '<a class="btn btn--ghost" href="#saas-plans">' + (lang==='ar'?'شوف الباقات':'See plans') + '</a>') +
       '</div>' +
       '<ul class="hero-points">' +
         '<li><span class="dot"></span>' + esc(t.heroPoint1) + '</li>' +
         '<li><span class="dot"></span>' + esc(t.heroPoint2) + '</li>' +
         '<li><span class="dot"></span>' + esc(t.heroPoint3) + '</li>' +
       '</ul>' +
-    '</div>' + heroVisual(t) + '</section>' +
+    '</div>' + heroVisual(t,lang) + '</section>' +
     (function () {
       var words = [t.navServices, t.navProducts, t.navSubscriptions, t.navBooking, t.navBlog, t.saasTitle, t.heroPoint1, t.heroPoint3];
       var track = words.concat(words).map(function (w) {
@@ -1030,6 +1130,7 @@ function viewHome(route, main, token) {
       }).join('');
       return '<div class="m-marquee hero-marquee" aria-hidden="true"><div class="m-marquee-track">' + track + '</div><div class="m-marquee-track">' + track + '</div></div>';
     })() +
+    (TENANT_SLUG ? '' : zidSections(lang)) +
     (function () {
       var keys = order.slice();
       if (keys.indexOf('saas') === -1 && sections.saas) {
@@ -1967,6 +2068,7 @@ function render() {
   var main = $('#main');
   if (!main) return;
   if (route.page === 'home') viewHome(route, main, token);
+  else if (route.page === 'sector') viewSector(route, main, token);
   else if (route.page === 'service') viewService(route, main, token);
   else if (route.page === 'checkout') viewCheckout(route, main, token);
   else if (route.page === 'inquiry') viewInquiry(route, main);

@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased] — 2026-12-28 (Zid-style identity, sector pages, motion removed)
+
+- Full identity/style change at Waleed's direction: clean light
+  professional SaaS look modelled on Zid's solutions-page rhythm —
+  white/lavender surfaces, deep violet ink, violet primary `#5b2cb4`,
+  fresh green accent — applied consistently to landing, tenant pages,
+  `/app`, `/admin`, auth and blog via `frontend/identity.css`
+  (tokens in `docs/design/IDENTITY.md`). Tenant theme preset keys kept.
+- Landing rebuilt to that structure: light hero with product mockup,
+  4 benefits + wide illustrative visual, payment strip, numbered
+  features 01–09 with alternating illustrative UI mockups drawn in
+  code, 4 start steps, catalogue, demo SaaS plans, sector cards, FAQ.
+  Copy rewritten short, benefit-led, plain Saudi tone (original wording).
+- Sector solution pages `/solutions/{services,stores,clinics,
+  subscriptions}` (ar/en) reuse the template with sector hero/copy;
+  audience cards link to them.
+- Cinematic motion layer removed everywhere (GSAP/ScrollTrigger/Lenis
+  and `motion.js` no longer loaded); subtle hover transitions only.
+
 ## [Unreleased] — 2026-12-28 (cinematic motion, maximum level)
 
 - Award-site scroll storytelling on the platform landing and every

@@ -1,3 +1,9 @@
+> **Superseded 2026-12-28:** Waleed directed removal of the cinematic
+> motion layer in favour of a clean Zid-style design. GSAP/Lenis/
+> `motion.js` are no longer loaded on any surface; only subtle hover
+> transitions remain. See `docs/design/IDENTITY.md`. The text below is
+> kept as history.
+
 # Motion & interactive UX system
 
 One cohesive motion layer across the platform storefront, tenant

@@ -211,7 +211,7 @@ ${imageMeta}
 ${shell.fonts}
 ${shell.css}
 <link rel="stylesheet" href="/${lang}/blog/_a/blog.css?v=${assetsV}">
-<link rel="stylesheet" href="/${lang}/blog/_a/motion.css?v=2">
+<link rel="stylesheet" href="/${lang}/blog/_a/identity.css?v=1">
 ${shell.icons}
 ${shell.theme}
 ${(jsonld || []).map((j) => `<script type="application/ld+json">${JSON.stringify(j).replace(/</g, '\\u003c')}</script>`).join('\n')}
@@ -232,7 +232,6 @@ function bodyClose({ lang, shell, assetsV, preview }) {
 ${shell.footer}
 ${shell.script}
 <script src="/${lang}/blog/_a/blog.js?v=${assetsV}" defer></script>
-<script src="/${lang}/blog/_a/motion.js?v=2" data-motion="storefront" defer></script>
 </body>
 </html>
 `;

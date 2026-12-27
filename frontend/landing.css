@@ -1,45 +1,93 @@
-/* NX Orbit landing redesign layer (2026-12-28) — exceptional interactive UX.
-   Loaded after styles.css; substance/content unchanged, presentation elevated:
-   bolder hero, gradient accents, glass depth, marquee, section rhythm. */
-.hero{padding-block:48px 24px;gap:56px}
-.hero h1{font-size:clamp(38px,6vw,64px);letter-spacing:-.5px}
-.hero h1 .accent{background:linear-gradient(120deg,var(--accent-a),var(--gold) 55%,var(--accent-c));
-  -webkit-background-clip:text;background-clip:text;color:transparent}
-.hero h1 .accent-teal{background:linear-gradient(120deg,var(--teal),#38bdf8);
-  -webkit-background-clip:text;background-clip:text;color:transparent}
-.hero .lead{font-size:clamp(17px,2vw,21px);max-width:34em}
-.hero .eyebrow{background:var(--chip-bg);border:1px solid var(--line-soft);border-radius:999px;padding:6px 14px}
-.hero-actions .btn{padding:14px 30px;font-size:17px;min-height:52px}
-.hero-points li{backdrop-filter:blur(8px);transition:transform .25s cubic-bezier(.34,1.56,.64,1),border-color .25s ease}
-.hero-points li:hover{transform:translateY(-3px);border-color:var(--ring-line)}
-.hero-visual{min-height:420px}
-.hero-card{backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);
-  border-radius:16px;padding:16px 20px;box-shadow:0 24px 50px rgba(0,0,0,.4)}
-.hero-marquee{margin-top:40px;padding-block:16px;border-block:1px solid var(--line-soft);
-  font-weight:800;font-size:17px;color:var(--muted)}
-.marquee-item{display:inline-flex;align-items:center;gap:12px;white-space:nowrap}
-.marquee-item .dot{width:8px;height:8px;border-radius:50%;background:linear-gradient(135deg,var(--gold),var(--teal));flex:none}
-.section{margin-top:88px}
-.section-head h2{font-size:clamp(27px,3.8vw,44px)}
-.section-head .eyebrow{background:var(--chip-bg);border:1px solid var(--line-soft);border-radius:999px;padding:5px 14px}
-.service-card{border-radius:20px;box-shadow:0 14px 36px rgba(0,0,0,.28)}
-.service-card:hover{box-shadow:0 28px 56px rgba(0,0,0,.42);border-color:var(--ring-line)}
-.service-card-media svg{transition:transform .6s cubic-bezier(.22,1,.36,1)}
-.service-card:hover .service-card-media svg{transform:scale(1.12) rotate(-4deg)}
+/* NX Orbit landing — clean SaaS layout in the spirit of Zid's solutions
+   pages (Waleed 2026-12-28): light hero, benefits + big product visual,
+   payment strip, numbered features with visuals, steps, plans, audience.
+   Original copy/visuals; subtle hover only, no cinematic motion. */
+.hero{padding-block:56px 40px;gap:48px;align-items:center}
+.hero h1{font-size:clamp(34px,4.6vw,54px);line-height:1.3;color:var(--text)}
+.hero h1 .accent{color:var(--id-primary)}
+.hero h1 .accent-teal{color:var(--id-accent)}
+.hero .lead{font-size:clamp(17px,2vw,20px);max-width:36em;color:var(--muted)}
+.hero .eyebrow,.section-head .eyebrow{display:inline-flex;align-items:center;min-height:36px;background:var(--surface-3);color:var(--gold-strong);border:1px solid var(--line-soft);border-radius:999px;padding:4px 16px;font-weight:800;font-size:14px}
+.hero-actions .btn{padding:14px 32px;font-size:17px;min-height:54px;border-radius:14px}
+.hero-points li{background:var(--surface);border:1px solid var(--line-soft);border-radius:999px;padding:6px 16px;font-weight:700;color:var(--muted);display:inline-flex;gap:8px;align-items:center}
+.hero-points .dot{background:var(--id-accent-bright)}
+.hero-visual{min-height:0}
+.hero-marquee{display:none}
+.section{margin-top:96px}
+.section-head{max-width:820px;margin-inline:auto;text-align:center;margin-bottom:40px}
+.section-head h2{font-size:clamp(27px,3.6vw,42px)}
+.section-head .lead{color:var(--muted);font-size:18px}
+.service-card{border:1px solid var(--line-soft);box-shadow:0 8px 28px rgba(36,16,71,.07);transition:transform .2s ease,box-shadow .2s ease}
+.service-card:hover{transform:translateY(-4px);box-shadow:0 18px 40px rgba(36,16,71,.13)}
 .step-card{border-radius:20px}
-.step-card:hover .step-num{transform:scale(1.12) rotate(-6deg)}
-.step-num{transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
-.cta-band{border-radius:26px;overflow:hidden;position:relative}
-.faq-item{border-radius:16px;transition:border-color .25s ease,transform .25s ease}
-.faq-item:hover{transform:translateY(-2px)}
-.site-footer{position:relative}
-.footer-cta{border-radius:24px}
-@media (max-width:840px){
-  .hero{padding-block:24px 8px;gap:32px}
-  .hero-visual{min-height:320px}
-  .section{margin-top:56px}
-  .hero-marquee{font-size:15px;margin-top:24px}
-}
-@media (prefers-reduced-motion:reduce){
-  .hero-points li,.service-card-media svg,.step-num,.faq-item{transition:none}
-}
+.cta-band{border-radius:26px;background:linear-gradient(135deg,#341a6e,#5b2cb4);color:#fff}
+.cta-band p{color:#e2d7fb}
+.faq-item{border-radius:16px}
+/* product mockups (illustrative UI drawn in code) */
+.mock{background:var(--surface);border:1px solid var(--line-soft);border-radius:22px;box-shadow:0 28px 64px rgba(36,16,71,.16);overflow:hidden;text-align:start}
+.mock-bar{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line-soft);background:var(--surface-2)}
+.mock-bar i{width:11px;height:11px;border-radius:50%;background:#ff8a70}
+.mock-bar i:nth-child(2){background:#ffc24d}.mock-bar i:nth-child(3){background:#2fd08c}
+.mock-url{margin-inline-start:8px;background:var(--surface);border:1px solid var(--line-soft);border-radius:999px;padding:2px 14px;font-size:13px;color:var(--faint);direction:ltr}
+.mock-body{padding:20px;display:grid;gap:16px}
+.mock-side{display:none}
+.mock-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.mock-kpi{background:var(--surface-2);border-radius:16px;padding:14px}
+.mock-kpi small{display:block;color:var(--faint);font-size:13px;font-weight:700}
+.mock-kpi strong{font-size:22px;color:var(--text)}
+.mock-kpi em{font-style:normal;color:var(--id-accent);font-weight:800;font-size:13px}
+.mock-chart{display:flex;align-items:flex-end;gap:8px;height:110px;background:var(--surface-2);border-radius:16px;padding:16px}
+.mock-chart i{flex:1;border-radius:8px 8px 3px 3px;background:linear-gradient(180deg,var(--id-primary-2),var(--id-primary))}
+.mock-chart i:nth-child(3n){background:linear-gradient(180deg,#2fd08c,var(--id-accent))}
+.mock-row{display:flex;align-items:center;gap:12px;background:var(--surface-2);border-radius:14px;padding:12px 16px}
+.mock-ava{width:38px;height:38px;border-radius:12px;flex:none;display:grid;place-items:center;background:var(--surface-3);color:var(--gold-strong);font-weight:900}
+.mock-row b{display:block;font-size:15px;color:var(--text)}
+.mock-row small{color:var(--faint);font-size:13px}
+.mock-pill{margin-inline-start:auto;border-radius:999px;padding:2px 12px;font-size:13px;font-weight:800;background:#e6f6ec;color:#14532d;white-space:nowrap}
+.mock-pill.violet{background:#efe9ff;color:#4a1f96}
+.mock-pill.amber{background:#fdf3d7;color:#6b4e00}
+.mock-note{font-size:13px;color:var(--faint);text-align:center}
+@media (min-width:840px){.mock-body--app{grid-template-columns:150px 1fr}.mock-side{display:grid;gap:8px;align-content:start}.mock-side span{border-radius:10px;padding:8px 12px;font-size:14px;font-weight:700;color:var(--muted)}.mock-side span.on{background:var(--id-primary);color:#fff}}
+/* benefits */
+.z-benefits{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.z-benefit{background:var(--surface);border:1px solid var(--line-soft);border-radius:20px;padding:24px;transition:transform .2s ease,box-shadow .2s ease}
+.z-benefit:hover{transform:translateY(-4px);box-shadow:0 16px 36px rgba(36,16,71,.12)}
+.z-ico{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;font-size:24px;background:var(--surface-3);margin-bottom:16px}
+.z-benefit h3{font-size:19px;margin-bottom:8px}
+.z-benefit p{color:var(--muted);margin:0;font-size:15px}
+.z-wide{margin-top:28px}
+.z-wide .mock-body{grid-template-columns:1fr 1fr}
+@media (max-width:840px){.z-wide .mock-body{grid-template-columns:1fr}}
+/* payment strip */
+.z-pay{margin-top:56px;background:var(--surface);border:1px solid var(--line-soft);border-radius:20px;padding:24px;display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:center}
+.z-pay p{margin:0;font-weight:800;color:var(--muted)}
+.z-pay span{border:1px solid var(--line-soft);border-radius:12px;padding:8px 20px;font-weight:900;color:var(--text);background:var(--surface-2);min-height:44px;display:inline-flex;align-items:center}
+/* numbered features */
+.z-features{display:grid;gap:72px}
+.z-feature{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:center}
+.z-feature:nth-child(even) .z-feature-text{order:2}
+.z-num{font-size:56px;font-weight:900;color:var(--surface-3);line-height:1;-webkit-text-stroke:2px var(--id-primary-2)}
+.z-feature h3{font-size:clamp(23px,3vw,32px);margin:12px 0}
+.z-feature p{color:var(--muted);font-size:17px;max-width:34em}
+.z-feature ul{list-style:none;padding:0;margin:16px 0 0;display:grid;gap:8px;color:var(--muted);font-weight:700}
+.z-feature ul li::before{content:"✓ ";color:var(--id-accent);font-weight:900}
+/* steps + audience */
+.z-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.z-step{background:var(--surface);border:1px solid var(--line-soft);border-radius:20px;padding:28px 24px;text-align:center}
+.z-step .z-ico{margin-inline:auto}
+.z-step h3{font-size:19px}
+.z-step p{color:var(--muted);margin:0;font-size:15px}
+.z-audience{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+.z-aud:nth-child(4) .z-aud-visual{background:linear-gradient(135deg,#341a6e,#00875a)}
+.z-aud{border-radius:22px;overflow:hidden;border:1px solid var(--line-soft);background:var(--surface);transition:transform .2s ease,box-shadow .2s ease}
+.z-aud:hover{transform:translateY(-4px);box-shadow:0 18px 40px rgba(36,16,71,.13)}
+.z-aud-visual{height:170px;display:grid;place-items:center;font-size:64px;color:#fff}
+.z-aud:nth-child(1) .z-aud-visual{background:linear-gradient(135deg,#5b2cb4,#7c4dff)}
+.z-aud:nth-child(2) .z-aud-visual{background:linear-gradient(135deg,#00875a,#00c853)}
+.z-aud:nth-child(3) .z-aud-visual{background:linear-gradient(135deg,#e8501e,#ff8a50)}
+.z-aud-body{padding:24px}
+.z-aud-body p{color:var(--muted);margin:0}
+@media (max-width:1024px){.z-benefits{grid-template-columns:1fr 1fr}.z-steps{grid-template-columns:1fr 1fr}.z-audience{grid-template-columns:1fr 1fr}}
+@media (max-width:840px){.hero{padding-block:32px 16px;gap:32px}.section{margin-top:64px}.z-feature{grid-template-columns:1fr;gap:24px}.z-feature:nth-child(even) .z-feature-text{order:0}.z-features{gap:48px}.z-audience{grid-template-columns:1fr}.mock-kpi strong{font-size:17px}}
+@media (max-width:560px){.z-benefits,.z-steps{grid-template-columns:1fr}.hero-actions .btn{width:100%}}
+@media (prefers-reduced-motion:reduce){.z-benefit,.z-aud,.service-card{transition:none}.z-benefit:hover,.z-aud:hover,.service-card:hover{transform:none}}

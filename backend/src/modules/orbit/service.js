@@ -68,7 +68,7 @@ const ACTIVITY_PRESETS = {
   subscriptions: { modules: { services: true, products: false, subscriptions: true, bookings: false, blog: true },
                    sections: ['subscriptions', 'services', 'how', 'faq', 'inquiry'] },
 };
-const THEME_BG = { orbital: '#070b16', light: '#f6f8fc', teal: '#03211e', sand: '#faf3e6' };
+const THEME_BG = { orbital: '#fbfaff', light: '#fbfaff', teal: '#170b33', sand: '#fdf9f2' };
 const FONTS = ['system', 'segoe', 'tahoma', 'serif'];
 function storeDefaults() {
   return { theme: 'orbital', shipping_flat: 0, activity: 'general',
