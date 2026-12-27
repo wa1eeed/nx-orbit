@@ -68,6 +68,25 @@ const FRONT = path.join(__dirname, '..', '..', '..', '..', 'frontend');
 const STOREFRONT = [/^\/(en\/?)?$/, /^\/(en\/)?services\/[a-z0-9-]+\/?$/, /^\/(en\/)?checkout\/[a-z0-9-]+\/?$/,
   /^\/(en\/)?inquiry\/?$/, /^\/(en\/)?thanks\/[A-Za-z0-9-]+\/?$/, /^\/pay-order\/[A-Za-z0-9-]+\/?$/];
 router.use('/orbit-assets', express.static(FRONT, { index: false, maxAge: '5m', fallthrough: true }));
+// Blog shell asset paths (the blog app expects the main site's assets here).
+router.get('/assets/css/orbit.css', (req, res) => res.sendFile(path.join(FRONT, 'styles.css')));
+router.get('/assets/js/orbit.js', (req, res) => res.sendFile(path.join(FRONT, 'app.js')));
+const ORBIT_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="10" fill="#e8c476"/><ellipse cx="32" cy="32" rx="28" ry="11" fill="none" stroke="#5fd4c4" stroke-width="3" transform="rotate(-18 32 32)"/></svg>';
+router.get(['/assets/images/logo.png', '/assets/images/favicon.png'], (req, res) => {
+  res.set('Content-Type', 'image/svg+xml'); res.send(ORBIT_SVG);
+});
+// Blog pages live on this domain; the blog app serves them behind this proxy.
+router.use(['/ar/blog', '/en/blog'], (req, res) => {
+  const https = require('https');
+  const target = new URL((process.env.BLOG_INTERNAL_URL || 'https://blog.orbit.nx.sa') + req.originalUrl);
+  const up = https.request(target, { method: req.method, headers: { 'x-orbit-proxy': '1', accept: req.headers.accept || '*/*' } }, (r) => {
+    res.status(r.statusCode || 502);
+    for (const h of ['content-type', 'cache-control', 'location']) if (r.headers[h]) res.set(h, r.headers[h]);
+    r.pipe(res);
+  });
+  up.on('error', () => { if (!res.headersSent) res.status(502).send('Blog unavailable'); });
+  up.end();
+});
 router.get(STOREFRONT, (req, res) => {
   res.set({ 'Cache-Control': 'no-cache',
     'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" });
