@@ -191,6 +191,8 @@ export function build() {
     write(tmp, `${lang}/blog/404.html`, notFoundPage({ lang, shell, assetsV }));
     write(tmp, `${lang}/blog/_a/blog.css`, css);
     write(tmp, `${lang}/blog/_a/blog.js`, js);
+    write(tmp, `${lang}/blog/_a/motion.css`, fs.readFileSync(path.join(APP_DIR, 'assets', 'motion.css')));
+    write(tmp, `${lang}/blog/_a/motion.js`, fs.readFileSync(path.join(APP_DIR, 'assets', 'motion.js')));
   }
   write(tmp, 'ar/blog/sitemap.xml', sitemap(liveBySlug, categoriesUsed));
 

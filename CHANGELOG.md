@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased] — 2026-12-28 (interactive motion layer + landing redesign)
+
+- Exceptional interactive UX across storefront/tenant landing pages,
+  subscriber panel, super-admin, auth/onboarding and blog: GSAP +
+  ScrollTrigger + Lenis (vendored locally in `frontend/vendor/`, no CDN)
+  on marketing surfaces, lightweight CSS/WAAPI micro-interactions in
+  dashboards, IntersectionObserver fallback so content never stays hidden.
+- Landing presentation redesigned (content/offers unchanged): bolder
+  hero with gradient accents, floating glass cards, marquee strip,
+  section rhythm, card depth; navbar shrink/glass with smart hide/show,
+  scroll progress, parallax, tilt/shine cards, magnetic buttons, ripple,
+  animated counters, chart draw-in, sliding sidebar pill, tab ink glide,
+  direction-aware onboarding step transitions.
+- `prefers-reduced-motion` fully respected; transform/opacity only;
+  RTL + English; mobile verified with zero horizontal overflow.
+  See `docs/MOTION.md` for tokens and rules.
+
 ## [Unreleased] — 2026-12-28 (auth + onboarding redesign)
 
 - Subscriber login/register are now a centered card on a branded orbit

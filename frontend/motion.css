@@ -1,0 +1,156 @@
+/* NX Orbit motion system — original, built on the NX Design System.
+   Tokens: durations 150/250/350/600ms, easings below. Transform/opacity only.
+   Initial hidden states are applied by motion.js (.m-pre) so content is
+   fully visible when JavaScript or the libraries fail to load. */
+:root{
+  --m-fast:150ms; --m-base:250ms; --m-slow:350ms; --m-hero:600ms;
+  --m-ease:cubic-bezier(.22,1,.36,1);            /* easeOutQuint-ish */
+  --m-ease-spring:cubic-bezier(.34,1.56,.64,1);  /* gentle overshoot */
+  --m-ease-inout:cubic-bezier(.65,0,.35,1);
+}
+html.m-motion{scroll-behavior:smooth}
+html.m-motion.m-lenis{scroll-behavior:auto}
+.lenis.lenis-smooth{scroll-behavior:auto!important}
+
+/* ---- scroll progress hairline (storefront) ---- */
+.m-progress{position:fixed;inset-block-start:0;inset-inline-start:0;height:3px;width:100%;
+  transform-origin:0 50%;transform:scaleX(0);z-index:1200;pointer-events:none;
+  background:linear-gradient(90deg,#38bdf8,#7dd3c8,#e9c46a)}
+[dir="rtl"] .m-progress{transform-origin:100% 50%}
+
+/* ---- reveal choreography ---- */
+.m-pre{opacity:0;transform:translateY(26px);will-change:opacity,transform}
+.m-pre.m-from-start{transform:translateX(34px)}
+[dir="ltr"] .m-pre.m-from-start{transform:translateX(-34px)}
+.m-pre.m-from-end{transform:translateX(-34px)}
+[dir="ltr"] .m-pre.m-from-end{transform:translateX(34px)}
+.m-pre.m-zoom{transform:translateY(14px) scale(.96)}
+.m-pre.m-clip{clip-path:inset(0 0 100% 0);transform:translateY(10px)}
+.m-in{opacity:1;transform:none;clip-path:inset(0 0 0 0);
+  transition:opacity var(--m-hero) var(--m-ease),transform var(--m-hero) var(--m-ease),clip-path var(--m-hero) var(--m-ease)}
+.m-dash .m-in{transition-duration:var(--m-slow)}
+.m-dash .m-pre{transform:translateY(14px)}
+
+/* ---- navbar: shrink + glass + smart hide/show ---- */
+.site-header{transition:transform var(--m-slow) var(--m-ease),background var(--m-base) ease,box-shadow var(--m-base) ease,backdrop-filter var(--m-base) ease}
+.site-header .header-inner{transition:min-height var(--m-slow) var(--m-ease),padding var(--m-slow) var(--m-ease)}
+.site-header.m-scrolled{backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);
+  box-shadow:0 10px 34px rgba(4,12,28,.22)}
+.site-header.m-scrolled .header-inner{min-height:56px}
+.site-header.m-scrolled .brand-mark{transform:scale(.86) rotate(-8deg)}
+.brand-mark{transition:transform var(--m-slow) var(--m-ease-spring)}
+.site-header.m-hidden{transform:translateY(-110%)}
+.primary-nav a{position:relative}
+.primary-nav a::after{content:"";position:absolute;inset-inline:14%;bottom:4px;height:2px;border-radius:2px;
+  background:currentColor;transform:scaleX(0);transform-origin:50% 50%;transition:transform var(--m-base) var(--m-ease)}
+.primary-nav a:hover::after,.primary-nav a[aria-current="page"]::after{transform:scaleX(1)}
+
+/* ---- buttons: magnetic handled in JS, press spring + ripple here ---- */
+.btn,.auth-btn{position:relative;overflow:hidden;transition:transform var(--m-fast) var(--m-ease-spring),box-shadow var(--m-base) ease,background var(--m-base) ease}
+.btn:hover,.auth-btn:hover{transform:translateY(-2px)}
+.btn:active,.auth-btn:active{transform:translateY(0) scale(.97)}
+.m-ripple{position:absolute;border-radius:50%;pointer-events:none;background:currentColor;opacity:.22;
+  transform:translate(-50%,-50%) scale(0);animation:m-ripple .55s var(--m-ease) forwards}
+@keyframes m-ripple{to{transform:translate(-50%,-50%) scale(1);opacity:0}}
+
+/* ---- cards: lift, tilt, cursor shine ---- */
+.m-tilt{transform-style:preserve-3d;transition:transform var(--m-base) var(--m-ease),box-shadow var(--m-base) ease}
+.m-tilt::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;
+  transition:opacity var(--m-base) ease;z-index:1;
+  background:radial-gradient(420px circle at var(--mx,50%) var(--my,50%),rgba(125,211,200,.16),transparent 65%)}
+.m-tilt:hover::before{opacity:1}
+.m-tilt{position:relative}
+.cards-grid>*:hover,.plan-card:hover,.module-card:hover,.media-card:hover{transform:translateY(-4px)}
+.cards-grid>*,.plan-card,.module-card,.media-card,.kpi{transition:transform var(--m-base) var(--m-ease),box-shadow var(--m-base) ease,border-color var(--m-base) ease}
+.kpi:hover{transform:translateY(-3px)}
+
+/* ---- hero depth ---- */
+.hero-visual{will-change:transform}
+.bg-orbits{will-change:transform}
+.hero-card{animation:m-float 7s var(--m-ease-inout) infinite alternate}
+.hero-card--b{animation-delay:-3.5s}
+@keyframes m-float{from{transform:translateY(0)}to{transform:translateY(-12px)}}
+.orbit-svg{animation:m-slow-spin 90s linear infinite}
+@keyframes m-slow-spin{to{transform:rotate(360deg)}}
+
+/* ---- image reveal masks ---- */
+.m-imgwrap{overflow:hidden}
+.m-imgwrap img{transform:scale(1.12);transition:transform 1.1s var(--m-ease)}
+.m-imgwrap.m-in img{transform:scale(1)}
+
+/* ---- marquee strips (if present) ---- */
+.m-marquee{display:flex;gap:2.5rem;overflow:hidden;mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.m-marquee-track{display:flex;gap:2.5rem;flex:none;animation:m-marquee 32s linear infinite}
+.m-marquee:hover .m-marquee-track{animation-play-state:paused}
+@keyframes m-marquee{to{transform:translateX(-100%)}}
+[dir="rtl"] .m-marquee-track{animation-name:m-marquee-rtl}
+@keyframes m-marquee-rtl{to{transform:translateX(100%)}}
+
+/* ---- dashboards: view transitions, sidebar pill, tabs ---- */
+.m-view-in{animation:m-view-in var(--m-slow) var(--m-ease) both}
+@keyframes m-view-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.side,.sidebar{position:relative}
+.m-side-pill{position:absolute;inset-inline:8px;border-radius:10px;pointer-events:none;z-index:0;
+  background:linear-gradient(120deg,rgba(56,189,248,.22),rgba(125,211,200,.14));
+  border:1px solid rgba(125,211,200,.35);
+  transition:top var(--m-slow) var(--m-ease-spring),height var(--m-slow) var(--m-ease-spring),opacity var(--m-base) ease}
+.side a,.sidebar a{position:relative;z-index:1}
+.m-tabbar{position:relative}
+.m-tab-ink{position:absolute;bottom:0;height:3px;border-radius:3px;background:#38bdf8;pointer-events:none;
+  transition:left var(--m-slow) var(--m-ease-spring),width var(--m-slow) var(--m-ease-spring),opacity var(--m-base) ease}
+
+/* ---- modal / drawer / toast entrances ---- */
+[role="dialog"],.modal,.drawer,.sheet{animation:m-pop var(--m-slow) var(--m-ease-spring) both}
+@keyframes m-pop{from{opacity:0;transform:translateY(16px) scale(.97)}to{opacity:1;transform:none}}
+.scrim{animation:m-fade var(--m-base) ease both}
+@keyframes m-fade{from{opacity:0}to{opacity:1}}
+.toast,.nx-toast{animation:m-toast-in var(--m-slow) var(--m-ease-spring) both}
+@keyframes m-toast-in{from{opacity:0;transform:translateY(14px) scale(.96)}to{opacity:1;transform:none}}
+
+/* ---- charts draw-in ---- */
+.m-chart path,.m-chart polyline{stroke-dasharray:1;stroke-dashoffset:1}
+.m-chart.m-in path,.m-chart.m-in polyline{stroke-dashoffset:0;transition:stroke-dashoffset 1.1s var(--m-ease)}
+.m-bars>*{transform-origin:50% 100%;transform:scaleY(0)}
+.m-bars.m-in>*{transform:scaleY(1);transition:transform .8s var(--m-ease)}
+
+/* ---- switches / toggles physics ---- */
+input[type="checkbox"][role="switch"],.switch{transition:background var(--m-base) ease}
+input[type="checkbox"][role="switch"]::after,.switch::after{transition:transform var(--m-base) var(--m-ease-spring)}
+
+/* ---- auth: entrance + step transitions (card stays centered, links plain) ---- */
+.auth-card{animation:m-auth-in var(--m-hero) var(--m-ease) both}
+@keyframes m-auth-in{from{opacity:0;transform:translateY(22px) scale(.985)}to{opacity:1;transform:none}}
+.m-step-in{animation:m-step-in var(--m-slow) var(--m-ease) both}
+.m-step-in-back{animation:m-step-in-back var(--m-slow) var(--m-ease) both}
+@keyframes m-step-in{from{opacity:0;transform:translateX(-26px)}to{opacity:1;transform:none}}
+@keyframes m-step-in-back{from{opacity:0;transform:translateX(26px)}to{opacity:1;transform:none}}
+[dir="ltr"] .m-step-in{animation-name:m-step-in-back}
+[dir="ltr"] .m-step-in-back{animation-name:m-step-in}
+.onb-dot,.onb-progress i{transition:all var(--m-slow) var(--m-ease-spring)}
+.activity-card,.plan-pick-card{transition:transform var(--m-base) var(--m-ease-spring),border-color var(--m-base) ease,box-shadow var(--m-base) ease}
+.activity-card:hover,.plan-pick-card:hover{transform:translateY(-3px)}
+.activity-card:active,.plan-pick-card:active{transform:scale(.98)}
+
+/* ---- list rows ---- */
+.plain-list>*,.account-item,.funnel-row{transition:transform var(--m-fast) var(--m-ease),background var(--m-fast) ease}
+.plain-list>*:hover{transform:translateX(-3px)}
+[dir="ltr"] .plain-list>*:hover{transform:translateX(3px)}
+
+/* ---- skeleton shimmer ---- */
+.skeleton{position:relative;overflow:hidden}
+.skeleton::after{content:"";position:absolute;inset:0;
+  background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.35) 50%,transparent 70%);
+  animation:m-shimmer 1.4s infinite}
+@keyframes m-shimmer{from{transform:translateX(100%)}to{transform:translateX(-100%)}}
+
+/* ---- reduced motion: everything settles instantly ---- */
+@media (prefers-reduced-motion:reduce){
+  html.m-motion{scroll-behavior:auto}
+  .m-pre{opacity:1!important;transform:none!important;clip-path:none!important}
+  .m-in,.btn,.auth-btn,.m-tilt,.cards-grid>*,.plan-card,.module-card,.media-card,.kpi,
+  .site-header,.site-header .header-inner,.brand-mark,.primary-nav a::after,
+  .activity-card,.plan-pick-card,.plain-list>*{transition:none!important}
+  .hero-card,.orbit-svg,.m-marquee-track,.skeleton::after{animation:none!important}
+  .m-view-in,.auth-card,.m-step-in,.m-step-in-back,[role="dialog"],.modal,.drawer,.sheet,.toast,.nx-toast{animation:none!important}
+  .m-progress{display:none}
+}

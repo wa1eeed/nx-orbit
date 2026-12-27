@@ -1024,6 +1024,13 @@ function viewHome(route, main, token) {
       '</ul>' +
     '</div>' + heroVisual(t) + '</section>' +
     (function () {
+      var words = [t.navServices, t.navProducts, t.navSubscriptions, t.navBooking, t.navBlog, t.saasTitle, t.heroPoint1, t.heroPoint3];
+      var track = words.concat(words).map(function (w) {
+        return '<span class="marquee-item"><span class="dot"></span>' + esc(w) + '</span>';
+      }).join('');
+      return '<div class="m-marquee hero-marquee" aria-hidden="true"><div class="m-marquee-track">' + track + '</div><div class="m-marquee-track">' + track + '</div></div>';
+    })() +
+    (function () {
       var keys = order.slice();
       if (keys.indexOf('saas') === -1 && sections.saas) {
         var at = -1;
