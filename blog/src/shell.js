@@ -67,7 +67,7 @@ function fromPage(lang) {
 
 const FALLBACK = {
   ar: {
-    nav: `<nav class="bar" id="bar"><div class="wrap bar-in"><a href="/ar/" class="logo"><img src="/assets/images/logo.png" alt="NX Orbit" class="logo-img" width="132" height="40"></a><div class="nav-drawer"><div class="nav-links"><a href="/ar/"><span class="nt">الرئيسية</span></a><a href="/ar/blog/"><span class="nt">المدونة</span></a></div><div class="nav-cta"><span class="lang" onclick="location.href='__LANG_SWITCH__'">EN</span></div></div></div></nav>`,
+    nav: `<nav class="bar" id="bar"><div class="wrap bar-in"><a href="/" class="logo"><img src="/assets/images/logo.png" alt="NX Orbit" class="logo-img" width="132" height="40"></a><div class="nav-drawer"><div class="nav-links"><a href="/"><span class="nt">الرئيسية</span></a><a href="/ar/blog/"><span class="nt">المدونة</span></a></div><div class="nav-cta"><span class="lang" onclick="location.href='__LANG_SWITCH__'">EN</span></div></div></div></nav>`,
     footer: '<footer><div class="wrap"><div class="copy"><span>© NX Orbit</span></div></div></footer>',
   },
   en: {

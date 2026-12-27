@@ -350,7 +350,7 @@ function renderChrome(route) {
   var nav = $('[data-primary-nav]');
   if (nav) {
     nav.setAttribute('aria-label', t.navLabel);
-    var blog = safeUrl(config.blog_url);
+    var blog = safeUrl(config.blog_url); if (blog && route.lang === 'en') blog = blog.replace('/ar/blog', '/en/blog');
     var items = [
       { href: homePath(route.lang), label: t.navHome, current: route.page === 'home', nav: true },
       { href: homePath(route.lang) + '#services', label: t.navServices, current: route.page === 'service' || route.page === 'checkout', nav: true }
@@ -368,7 +368,7 @@ function renderChrome(route) {
   }
   var footer = $('[data-site-footer]');
   if (footer) {
-    var blogUrl = safeUrl(config.blog_url);
+    var blogUrl = safeUrl(config.blog_url); if (blogUrl && route.lang === 'en') blogUrl = blogUrl.replace('/ar/blog', '/en/blog');
     var year = new Date().getFullYear();
     footer.innerHTML =
       '<div class="container footer-inner">' +

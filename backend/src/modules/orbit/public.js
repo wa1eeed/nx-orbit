@@ -72,9 +72,10 @@ router.use('/orbit-assets', express.static(FRONT, { index: false, maxAge: '5m', 
 router.get('/assets/css/orbit.css', (req, res) => res.sendFile(path.join(FRONT, 'styles.css')));
 router.get('/assets/js/orbit.js', (req, res) => res.sendFile(path.join(FRONT, 'app.js')));
 const ORBIT_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="10" fill="#e8c476"/><ellipse cx="32" cy="32" rx="28" ry="11" fill="none" stroke="#5fd4c4" stroke-width="3" transform="rotate(-18 32 32)"/></svg>';
-router.get(['/assets/images/logo.png', '/assets/images/favicon.png'], (req, res) => {
+router.get(['/assets/images/logo.png', '/assets/images/favicon.png', '/assets/images/og-cover.png'], (req, res) => {
   res.set('Content-Type', 'image/svg+xml'); res.send(ORBIT_SVG);
 });
+router.get(['/ar', '/ar/'], (req, res) => res.redirect(301, '/'));
 // Blog pages live on this domain; the blog app serves them behind this proxy.
 router.use(['/ar/blog', '/en/blog'], (req, res) => {
   const https = require('https');
