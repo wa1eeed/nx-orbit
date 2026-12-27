@@ -474,3 +474,4 @@ body .bx-search input{min-height:44px}
 /* Blog component touch targets + chip row wrap (NX Design System) */
 body .chip,body .bx-pill,body .bx-s,body a.eyebrow{display:inline-flex;align-items:center;min-height:44px}
 body .bx-chips{flex-wrap:wrap;overflow-x:visible;margin-inline:0;padding-inline:0;mask-image:none}
+.qty-control input{min-height:44px}
