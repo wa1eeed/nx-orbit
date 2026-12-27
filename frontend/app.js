@@ -23,6 +23,36 @@ function applyTheme(theme) {
 }
 var configLoaded = false;
 var renderToken = 0;
+/* Subscriber page by username: orbit.nx.sa/{username}[/...]. The server only
+   serves this shell under a real username, so a non-reserved first segment
+   is that tenant; every API call is then scoped with ?tenant={username}
+   and internal links stay under the username prefix. Subdomain and custom
+   domain forms resolve server-side by Host and need no prefix. */
+var RESERVED_SEGMENTS = ['admin','app','api','www','blog','orbit','nx','mail','support','help',
+  'login','register','signup','account','dashboard','hub','mcp','assets','static','cdn','pay',
+  'checkout','en','ar','demo','system','root','test','saas','tenants','plans','pricing',
+  'affiliate','services','products','subscriptions','subscribe','booking','bookings','inquiry',
+  'thanks','pay-order','orbit-assets','landing','legal','t','go','settings','billing','team',
+  'domain','orders','requests','leads','customers','forms','emails','media','content','links',
+  'campaigns','analytics','affiliates','referrals','invoices','payments','commissions',
+  'payouts','ai','health','audit','commands','pages','social','calendar','verification',
+  'invite','reset','forgot','onboarding','start','join'];
+var TENANT_SLUG = (function () {
+  var seg = window.location.pathname.split('/').filter(Boolean)[0] || '';
+  if (/^[a-z0-9][a-z0-9-]{2,30}$/.test(seg) && RESERVED_SEGMENTS.indexOf(seg) === -1) return seg;
+  var q = new URLSearchParams(window.location.search).get('tenant');
+  return q && /^[a-z0-9][a-z0-9-]{2,30}$/.test(q) ? q : null;
+})();
+function tenantPrefix() { return TENANT_SLUG ? '/' + TENANT_SLUG : ''; }
+function affiliateRef() {
+  try {
+    var q = new URLSearchParams(window.location.search).get('ref');
+    var key = 'orbit_ref_' + (TENANT_SLUG || 'orbit');
+    if (q) window.sessionStorage.setItem(key, q.slice(0, 40));
+    return q || window.sessionStorage.getItem(key) || undefined;
+  } catch (e) { return undefined; }
+}
+affiliateRef();
 
 /* ---------------- i18n ---------------- */
 var STR = {
@@ -350,6 +380,9 @@ function safeUrl(u) {
 }
 function parseRoute() {
   var path = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (TENANT_SLUG && (path === '/' + TENANT_SLUG || path.indexOf('/' + TENANT_SLUG + '/') === 0)) {
+    path = path.slice(TENANT_SLUG.length + 1) || '/';
+  }
   var lang = 'ar';
   var rest = path;
   if (path === '/en' || path.indexOf('/en/') === 0) {
@@ -369,12 +402,14 @@ function parseRoute() {
   }
   if (seg.length === 2 && seg[0] === 'subscribe') return { lang: lang, page: 'subscribe', slug: seg[1], query: query };
   if (seg.length === 2 && seg[0] === 'booking') return { lang: lang, page: 'booking-service', slug: seg[1], query: query };
+  if (seg.length === 1 && seg[0] === 'blog') return { lang: lang, page: 'blog', query: query };
+  if (seg.length === 2 && seg[0] === 'blog') return { lang: lang, page: 'blog-article', slug: seg[1], query: query };
   if (seg.length === 2 && seg[0] === 'thanks') return { lang: lang, page: 'thanks', ref: seg[1], query: query };
   if (seg.length === 2 && seg[0] === 'pay-order') return { lang: lang, page: 'pay', ref: seg[1], query: query };
   return { lang: lang, page: 'notfound', query: query };
 }
-function prefix(lang) { return lang === 'en' ? '/en' : ''; }
-function homePath(lang) { return lang === 'en' ? '/en/' : '/'; }
+function prefix(lang) { return tenantPrefix() + (lang === 'en' ? '/en' : ''); }
+function homePath(lang) { return tenantPrefix() + (lang === 'en' ? '/en/' : '/'); }
 function money(amount, currency, lang) {
   var n = Number(amount);
   if (!isFinite(n)) n = 0;
@@ -399,6 +434,9 @@ function paragraphs(text) {
 }
 function api(path, options) {
   options = options || {};
+  if (TENANT_SLUG && path.indexOf('/api/orbit/') === 0) {
+    path += (path.indexOf('?') === -1 ? '?' : '&') + 'tenant=' + encodeURIComponent(TENANT_SLUG);
+  }
   var init = { method: options.method || 'GET', headers: { 'Accept': 'application/json' } };
   if (options.body !== undefined) {
     init.headers['Content-Type'] = 'application/json';
@@ -476,11 +514,13 @@ function navigate(path) {
 function otherLangPath(route) {
   var path = window.location.pathname.replace(/\/+$/, '') || '/';
   var search = window.location.search || '';
+  var tp = tenantPrefix();
+  var rest = tp && path.indexOf(tp) === 0 ? (path.slice(tp.length) || '/') : path;
   if (route.lang === 'en') {
-    var stripped = path.slice(3) || '/';
-    return stripped + search;
+    var stripped = rest.slice(3) || '/';
+    return tp + stripped + search;
   }
-  return '/en' + (path === '/' ? '/' : path) + search;
+  return tp + '/en' + (rest === '/' ? '/' : rest) + search;
 }
 function renderChrome(route) {
   var t = STR[route.lang];
@@ -526,7 +566,10 @@ function renderChrome(route) {
       var mod = key === 'booking' ? 'bookings' : key;
       if (sectionOrder.indexOf(key) === -1 && moduleOn(mod)) items.push(moduleItems[key]);
     });
-    if (blog && moduleOn('blog')) items.push({ href: blog, label: t.navBlog, current: false, external: true });
+    if (TENANT_SLUG && moduleOn('blog')) {
+      items.push({ href: prefix(route.lang) + '/blog', label: t.navBlog,
+        current: route.page === 'blog' || route.page === 'blog-article', nav: true });
+    } else if (blog && moduleOn('blog')) items.push({ href: blog, label: t.navBlog, current: false, external: true });
     items.push({ href: prefix(route.lang) + '/inquiry', label: t.navInquiry, current: route.page === 'inquiry', nav: true });
     items.push({ href: prefix(route.lang) + (client ? '/account' : '/login'),
       label: client ? t.navAccount : t.navLogin,
@@ -1087,7 +1130,7 @@ function bindInquiryForm(form, route, presetInterest) {
         company: form.elements.company.value.trim(),
         message: form.elements.message.value.trim(),
         interest: interestInput ? interestInput.value.trim() : (presetInterest || ''),
-        lang: route.lang
+        ref: affiliateRef(), lang: route.lang
       }
     }).then(function (data) {
       var ref = data && data.ref;
@@ -1293,7 +1336,7 @@ function viewCheckout(route, main, token) {
           email: form.elements.email.value.trim(),
           phone: form.elements.phone.value.trim(),
           company: form.elements.company.value.trim(),
-          requirements: form.elements.requirements.value.trim(),
+          requirements: form.elements.requirements.value.trim(), ref: affiliateRef(),
           delivery_address: item.kind === 'physical' ? {
             city: form.elements.city.value.trim(), district: form.elements.district.value.trim(),
             street: form.elements.street.value.trim(), building: form.elements.building.value.trim(),
@@ -1488,6 +1531,48 @@ function viewNotFound(route, main) {
     '</div></div>';
 }
 
+/* ---------------- tenant blog ---------------- */
+function viewBlog(route, main, token) {
+  var t = STR[route.lang], lang = route.lang;
+  document.title = t.navBlog + ' — ' + (config.site_name || 'NX Orbit');
+  main.innerHTML = '<div class="container"><div class="section-head"><h1>' + esc(t.navBlog) +
+    '</h1></div><div data-blog-region><p class="muted">' + esc(t.loading) + '</p></div></div>';
+  loadInto($('[data-blog-region]', main), token, function () { return api('/api/orbit/blog'); },
+    function (items) {
+      return '<div class="cards-grid">' + items.map(function (a) {
+        var title = (lang === 'en' && a.title_en) || a.title;
+        var excerpt = (lang === 'en' && a.excerpt_en) || a.excerpt_ar || '';
+        return '<article class="card">' +
+          (a.cover_url ? '<img src="' + esc(a.cover_url) + '" alt="" loading="lazy" style="width:100%;border-radius:12px;margin-bottom:12px">' : '') +
+          '<h3><a href="' + prefix(lang) + '/blog/' + encodeURIComponent(a.slug) + '" data-nav>' +
+          esc(title) + '</a></h3>' +
+          (a.category ? '<p class="muted">' + esc(a.category) + '</p>' : '') +
+          '<p>' + esc(excerpt) + '</p>' +
+          '<a class="btn btn--ghost" href="' + prefix(lang) + '/blog/' +
+          encodeURIComponent(a.slug) + '" data-nav>' + esc(t.details) + '</a></article>';
+      }).join('') + '</div>';
+    }, t, route, lang === 'en' ? 'No articles published yet.' : 'لا مقالات منشورة بعد.');
+}
+function viewBlogArticle(route, main, token) {
+  var t = STR[route.lang], lang = route.lang;
+  main.innerHTML = '<div class="container"><p class="muted">' + esc(t.loading) + '</p></div>';
+  api('/api/orbit/blog/' + encodeURIComponent(route.slug)).then(function (data) {
+    if (token !== renderToken) return;
+    var a = data.item || {};
+    var title = (lang === 'en' && a.title_en) || a.title || '';
+    var body = (lang === 'en' && a.body_en) || a.body_ar || '';
+    document.title = title + ' — ' + (config.site_name || 'NX Orbit');
+    main.innerHTML = '<div class="container"><article class="panel" style="max-width:820px;margin-inline:auto">' +
+      '<p><a href="' + prefix(lang) + '/blog" data-nav>← ' + esc(t.navBlog) + '</a></p>' +
+      '<h1>' + esc(title) + '</h1>' +
+      (a.cover_url ? '<img src="' + esc(a.cover_url) + '" alt="" style="width:100%;border-radius:12px;margin-bottom:16px">' : '') +
+      paragraphs(body) + '</article></div>';
+  }).catch(function () {
+    if (token !== renderToken) return;
+    viewNotFound(route, main);
+  });
+}
+
 /* ---------------- products / subscriptions / booking / account ---------------- */
 function listPage(route, main, token, title, lead, regionAttr) {
   var t = STR[route.lang];
@@ -1577,7 +1662,7 @@ function viewSubscribe(route, main, token) {
       api('/api/orbit/subscribe', { method: 'POST', body: {
         slug: plan.slug, name: form.elements.name.value.trim(), email: form.elements.email.value.trim(),
         phone: form.elements.phone.value.trim(), company: form.elements.company.value.trim(),
-        requirements: form.elements.requirements.value.trim(), lang: lang
+        requirements: form.elements.requirements.value.trim(), ref: affiliateRef(), lang: lang
       } }).then(function (data) { afterOrder(data, route, t); })
       .catch(function (err) { setBusy(btn, false, t.sending, t.confirmSubscribe); formAlert(form, 'error', errText(err, t)); });
     });
@@ -1676,7 +1761,7 @@ function viewBookingService(route, main, token) {
       api('/api/orbit/bookings', { method: 'POST', body: {
         slug: svc.slug, date: dateInput.value, time: selected,
         name: form.elements.name.value.trim(), email: form.elements.email.value.trim(),
-        phone: form.elements.phone.value.trim(), notes: form.elements.notes.value.trim(), lang: lang
+        phone: form.elements.phone.value.trim(), notes: form.elements.notes.value.trim(), ref: affiliateRef(), lang: lang
       } }).then(function (data) {
         if (safeUrl(data && data.payment_url)) { window.location.assign(data.payment_url); return; }
         main.innerHTML = '<div class="container"><div class="panel" style="max-width:760px;margin-inline:auto;text-align:center">' +
@@ -1850,6 +1935,19 @@ function sendBeacon() {
       fetch('/t/e', { method: 'POST', headers: { 'content-type': 'application/json' },
         body: body, keepalive: true, credentials: 'same-origin' }).catch(function () {});
     }
+    /* Tenant statistics beacon: this store's own visits (panel overview). */
+    var visitorId = null;
+    try {
+      visitorId = window.localStorage.getItem('orbit_visitor');
+      if (!visitorId && window.crypto && crypto.randomUUID) {
+        visitorId = crypto.randomUUID();
+        window.localStorage.setItem('orbit_visitor', visitorId);
+      }
+    } catch (e) { /* private mode: visit still counts, visitor unknown */ }
+    var q = new URLSearchParams(window.location.search);
+    api('/api/orbit/visit', { method: 'POST', body: { path: path, visitor_id: visitorId,
+      utm_source: q.get('utm_source') || undefined, utm_medium: q.get('utm_medium') || undefined,
+      utm_campaign: q.get('utm_campaign') || undefined } }).catch(function () {});
   } catch (e) { /* tracking must never break the storefront */ }
 }
 
@@ -1873,6 +1971,8 @@ function render() {
   else if (route.page === 'login') viewAuth(route, main, 'login');
   else if (route.page === 'register') viewAuth(route, main, 'register');
   else if (route.page === 'account') viewAccount(route, main, token);
+  else if (route.page === 'blog') viewBlog(route, main, token);
+  else if (route.page === 'blog-article') viewBlogArticle(route, main, token);
   else if (route.page === 'thanks') viewThanks(route, main, token);
   else if (route.page === 'pay') viewPay(route, main, token);
   else viewNotFound(route, main);
@@ -1921,7 +2021,9 @@ function applyBrand() {
   root.style.setProperty('--font', fonts[brand.font] || fonts.system);
   var site = store.site || {};
   var lang = parseRoute().lang;
-  config.site_name = (lang === 'ar' ? site.name_ar : site.name_en) || site.name_ar || 'NX Orbit';
+  if (!TENANT_SLUG) {
+    config.site_name = (lang === 'ar' ? site.name_ar : site.name_en) || site.name_ar || 'NX Orbit';
+  }
   var tagline = $('[data-brand-tagline]');
   if (tagline) tagline.textContent = (lang === 'ar' ? site.tagline_ar : site.tagline_en) ||
     STR[lang].tagline;
