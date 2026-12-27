@@ -1,0 +1,9 @@
+node_modules/
+.env
+.env.*
+!.env.example
+blog/content/
+blog/dist/
+blog/cache/
+*.log
+.DS_Store

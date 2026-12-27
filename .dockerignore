@@ -1,0 +1,8 @@
+**/node_modules
+**/.env
+**/.env.*
+blog/content
+blog/dist
+
+*.md
+screenshots
