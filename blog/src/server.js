@@ -16,6 +16,7 @@ import { handleMessage } from './mcp.js';
 import { listPosts, isLive, writePost, serialize } from './content.js';
 import { ensureOg, ogCurrent, syncOgCache } from './og.js';
 import { queueMissing, setOnChange } from './tts.js';
+import { ensureDemoArticles } from './demo-seed.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -285,6 +286,7 @@ async function main() {
   }
   await refreshShell().catch(() => {});
   if (!storage.status.error) await syncOgCache(listPosts()).catch((e) => console.error('[og]', e.message));
+  try { const demo = ensureDemoArticles(); if (demo) console.log('[demo-seed]', demo); } catch (e) { console.error('[demo-seed] failed:', e.message); }
   safeBuild('startup');
   setOnChange((why) => safeBuild(why));
   lastLiveSet = liveSet();

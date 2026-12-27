@@ -27,6 +27,7 @@ function shutdown(sig) {
   server = app.listen(config.port, () => console.log(`[nx-orbit] listening on :${config.port} (${config.env})`));
   // optional bootstraps from env — after listen, never block boot (6.144)
   try { if (await ensureHubAdminFromEnv()) console.log('[hub-admin] super admin ready'); } catch (e) { console.error('[hub-admin] bootstrap failed:', e.message); }
+  try { const demo = await require('./modules/orbit/demo-seed').ensureDemoCatalogue(); if (demo) console.log('[demo-seed]', demo); } catch (e) { console.error('[demo-seed] failed:', e.message); }
   try { if (await ensureMcpTokenFromEnv()) console.log('[mcp] MCP_TOKEN identity ready'); } catch (e) { console.error('[mcp] token bootstrap failed:', e.message); }
   events.startWorker(pool);
     // scheduled publishing and campaign expiry (Spec §21)

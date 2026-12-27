@@ -715,7 +715,7 @@ function inquiryFormHtml(route, opts) {
       (opts.compact ? '' : fieldHtml({ id: 'inq-interest', name: 'interest', type: 'text', label: t.interest, optionalLabel: t.optional, placeholder: t.interestPh, value: interest, full: true })) +
       fieldHtml({ id: 'inq-message', name: 'message', type: 'textarea', label: t.message, required: true, placeholder: t.messagePh, full: true }) +
     '</div>' +
-    '<div style="margin-top:1.3rem"><button type="submit" class="btn btn--gold btn--block" data-submit>' +
+    '<div style="margin-top:24px"><button type="submit" class="btn btn--gold btn--block" data-submit>' +
     esc(t.sendInquiry) + '</button></div></form>';
 }
 function bindInquiryForm(form, route, presetInterest) {
@@ -770,7 +770,7 @@ function viewInquiry(route, main) {
 /* ---------------- service page ---------------- */
 function loadingHtml(t) {
   return '<div class="container"><div class="state-card"><span class="spinner" aria-hidden="true"></span>' +
-    '<p style="margin-top:1rem">' + esc(t.loading) + '</p></div></div>';
+    '<p style="margin-top:16px">' + esc(t.loading) + '</p></div></div>';
 }
 function fetchProduct(slug) {
   return api('/api/orbit/products/' + encodeURIComponent(slug)).then(function (data) {
@@ -796,13 +796,13 @@ function viewService(route, main, token) {
       '</a><span class="sep">/</span><a href="' + homePath(lang) + '#services" data-nav>' + esc(t.services) +
       '</a><span class="sep">/</span><span aria-current="page">' + esc(name) + '</span></nav>' +
       '<div class="split"><div>' +
-        (img ? '<div class="service-card-media" style="border-radius:var(--radius);border:1px solid var(--line-soft);margin-bottom:1.6rem">' +
+        (img ? '<div class="service-card-media" style="border-radius:var(--radius);border:1px solid var(--line-soft);margin-bottom:24px">' +
           '<img src="' + esc(img) + '" alt="' + esc(name) + '"></div>' : '') +
         '<h1>' + esc(name) + '</h1>' +
         (summary ? '<p class="lead">' + esc(summary) + '</p>' : '') +
         (delivery ? '<p>' + delivery + '</p>' : '') +
-        (description ? '<h2 style="margin-top:2rem">' + esc(t.aboutService) + '</h2><div class="prose">' + paragraphs(description) + '</div>' : '') +
-        (requirements ? '<h2 style="margin-top:2rem">' + esc(t.requirementsTitle) + '</h2><div class="prose">' + paragraphs(requirements) + '</div>' : '') +
+        (description ? '<h2 style="margin-top:32px">' + esc(t.aboutService) + '</h2><div class="prose">' + paragraphs(description) + '</div>' : '') +
+        (requirements ? '<h2 style="margin-top:32px">' + esc(t.requirementsTitle) + '</h2><div class="prose">' + paragraphs(requirements) + '</div>' : '') +
       '</div>' +
       '<aside class="panel sticky-box" aria-label="' + esc(t.orderSummary) + '">' +
         '<div class="service-price-row" style="border-top:0;padding-top:0;margin-top:0">' +
@@ -813,7 +813,7 @@ function viewService(route, main, token) {
         '<form data-service-form novalidate>' + addonsHtml(item, [], t, lang, 'svc') +
         '<hr class="divider">' + qtyHtml(1, t) +
         '<hr class="divider"><div data-live-summary></div>' +
-        '<div style="display:grid;gap:.7rem;margin-top:1.3rem">' +
+        '<div style="display:grid;gap:12px;margin-top:24px">' +
           '<button type="submit" class="btn btn--gold btn--block">' + esc(t.orderNow) + '</button>' +
           '<a class="btn btn--ghost btn--block" href="' + prefix(lang) + '/inquiry?interest=' +
             encodeURIComponent(name) + '" data-nav>' + esc(t.askAboutService) + '</a>' +
@@ -839,7 +839,7 @@ function viewService(route, main, token) {
     var notFound = err && (err.status === 404 || err.message === 'not-found');
     main.innerHTML = '<div class="container"><div class="state-card' + (notFound ? '' : ' state-card--error') + '">' +
       orbitMarkSvg('state-icon') +
-      '<h1 style="font-size:1.7rem">' + esc(notFound ? t.serviceNotFoundTitle : t.loadErrorTitle) + '</h1>' +
+      '<h1 style="font-size:32px">' + esc(notFound ? t.serviceNotFoundTitle : t.loadErrorTitle) + '</h1>' +
       '<p>' + esc(notFound ? t.serviceNotFoundBody : errText(err, t)) + '</p>' +
       '<a class="btn btn--gold" href="' + homePath(lang) + '#services" data-nav>' + esc(t.backToServices) + '</a> ' +
       '<a class="btn btn--ghost" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.emptyCta) + '</a>' +
@@ -869,7 +869,7 @@ function viewCheckout(route, main, token) {
       '<p class="lead">' + esc(t.checkoutLead) + '</p>' +
       (paymentOff ? '<div data-payment-note>' + alertHtml('warn', t.paymentDisabledNote) + '</div>' : '') +
       '<form data-checkout-form novalidate><div class="split">' +
-      '<div class="panel"><h2 style="font-size:1.35rem">' + esc(t.yourDetails) + '</h2>' +
+      '<div class="panel"><h2 style="font-size:20px">' + esc(t.yourDetails) + '</h2>' +
         '<div data-form-alert></div><div class="form-grid">' +
         fieldHtml({ id: 'co-name', name: 'name', type: 'text', label: t.name, required: true, autocomplete: 'name' }) +
         fieldHtml({ id: 'co-email', name: 'email', type: 'email', label: t.email, required: true, autocomplete: 'email', ltr: true, placeholder: 'name@example.com' }) +
@@ -877,12 +877,12 @@ function viewCheckout(route, main, token) {
         fieldHtml({ id: 'co-company', name: 'company', type: 'text', label: t.company, optionalLabel: t.optional, autocomplete: 'organization' }) +
         fieldHtml({ id: 'co-requirements', name: 'requirements', type: 'textarea', label: t.requirements, optionalLabel: t.optional, hint: t.requirementsHint, placeholder: t.requirementsPh, full: true }) +
         '</div></div>' +
-      '<aside class="panel sticky-box"><h2 style="font-size:1.35rem">' + esc(t.orderSummary) + '</h2>' +
-        '<h3 style="font-size:1.05rem">' + esc(t.addonsTitle) + '</h3>' +
+      '<aside class="panel sticky-box"><h2 style="font-size:20px">' + esc(t.orderSummary) + '</h2>' +
+        '<h3 style="font-size:16px">' + esc(t.addonsTitle) + '</h3>' +
         addonsHtml(item, initialAddons, t, lang, 'co') +
         '<hr class="divider">' + qtyHtml(initialQty, t) +
         '<hr class="divider"><div data-live-summary></div>' +
-        '<div style="margin-top:1.3rem"><button type="submit" class="btn btn--gold btn--block" data-submit>' +
+        '<div style="margin-top:24px"><button type="submit" class="btn btn--gold btn--block" data-submit>' +
         esc(t.confirmOrder) + '</button></div>' +
         '<p class="summary-note" style="text-align:center">' +
         '<a href="' + prefix(lang) + '/inquiry?interest=' + encodeURIComponent(name) + '" data-nav>' +
@@ -941,7 +941,7 @@ function viewCheckout(route, main, token) {
     var notFound = err && (err.status === 404 || err.message === 'not-found');
     main.innerHTML = '<div class="container"><div class="state-card' + (notFound ? '' : ' state-card--error') + '">' +
       orbitMarkSvg('state-icon') +
-      '<h1 style="font-size:1.7rem">' + esc(notFound ? t.serviceNotFoundTitle : t.loadErrorTitle) + '</h1>' +
+      '<h1 style="font-size:32px">' + esc(notFound ? t.serviceNotFoundTitle : t.loadErrorTitle) + '</h1>' +
       '<p>' + esc(notFound ? t.serviceNotFoundBody : errText(err, t)) + '</p>' +
       '<a class="btn btn--gold" href="' + homePath(lang) + '#services" data-nav>' + esc(t.backToServices) + '</a>' +
       '</div></div>';
@@ -975,7 +975,7 @@ function orderDetailsHtml(order, t, lang) {
     return '<li><span>' + esc(nm) + ' <span class="muted">(' + esc(t.qtyShort) + ': ' + esc(it.qty) + ')</span></span>' +
       '<strong>' + esc(money(it.line_total, order.currency, lang)) + '</strong></li>';
   }).join('');
-  return (items ? '<h3 style="margin-top:1.6rem">' + esc(t.orderItems) + '</h3><ul class="summary-lines">' + items + '</ul>' : '') +
+  return (items ? '<h3 style="margin-top:24px">' + esc(t.orderItems) + '</h3><ul class="summary-lines">' + items + '</ul>' : '') +
     (order.total != null
       ? '<div class="summary-total"><span class="total-label">' + esc(t.total) + '</span>' +
         '<span class="total-value">' + esc(money(order.total, order.currency, lang)) + '</span></div>' : '') +
@@ -1000,7 +1000,7 @@ function viewThanks(route, main, token) {
     var body = state === 'paid' ? t.paidBody : state === 'awaiting' ? t.awaitingBody : t.checkingBody;
     main.innerHTML = '<div class="container"><div class="panel" style="max-width:760px;margin-inline:auto;text-align:center">' +
       orbitMarkSvg('state-icon') +
-      '<h1 style="font-size:2rem">' + esc(t.thanksTitle) + '</h1>' +
+      '<h1 style="font-size:32px">' + esc(t.thanksTitle) + '</h1>' +
       '<p class="lead">' + esc(t.thanksLead) + '</p>' +
       '<p>' + statusBadge(state, t) + '</p>' +
       '<p class="muted">' + esc(body) + '</p>' +
@@ -1008,7 +1008,7 @@ function viewThanks(route, main, token) {
       (note ? alertHtml('info', note) : '') +
       '<p>' + esc(t.orderRef) + ': <span class="ref-chip">' + esc(ref) + '</span></p>' +
       '<div style="text-align:start">' + orderDetailsHtml(order, t, lang) + '</div>' +
-      '<div style="display:flex;flex-wrap:wrap;gap:.7rem;justify-content:center;margin-top:1.8rem">' +
+      '<div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:32px">' +
         (orderToken ? '<button type="button" class="btn btn--ghost" data-refresh-status>' + esc(t.refreshStatus) + '</button>' : '') +
         '<a class="btn btn--gold" href="' + homePath(lang) + '" data-nav>' + esc(t.backHome) + '</a>' +
         '<a class="btn btn--ghost" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.navInquiry) + '</a>' +
@@ -1039,7 +1039,7 @@ function viewPay(route, main, token) {
   var orderToken = route.query.get('token') || '';
   if (!orderToken) {
     main.innerHTML = '<div class="container"><div class="state-card state-card--error">' + orbitMarkSvg('state-icon') +
-      '<h1 style="font-size:1.7rem">' + esc(t.payTitle) + '</h1><p>' + esc(t.payMissingToken) + '</p>' +
+      '<h1 style="font-size:32px">' + esc(t.payTitle) + '</h1><p>' + esc(t.payMissingToken) + '</p>' +
       '<a class="btn btn--gold" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.navInquiry) + '</a></div></div>';
     return;
   }
@@ -1049,7 +1049,7 @@ function viewPay(route, main, token) {
     var state = paymentState(order && order.payment_status);
     main.innerHTML = '<div class="container"><div class="panel" style="max-width:760px;margin-inline:auto">' +
       '<div style="text-align:center">' + orbitMarkSvg('state-icon') +
-      '<h1 style="font-size:2rem">' + esc(t.payTitle) + '</h1>' +
+      '<h1 style="font-size:32px">' + esc(t.payTitle) + '</h1>' +
       '<p class="lead">' + esc(t.payLead) + '</p>' +
       '<p>' + statusBadge(state, t) + '</p>' +
       '<p>' + esc(t.orderRef) + ': <span class="ref-chip">' + esc(ref) + '</span></p></div>' +
@@ -1057,9 +1057,9 @@ function viewPay(route, main, token) {
       orderDetailsHtml(order, t, lang) +
       (state === 'paid'
         ? alertHtml('success', t.payAlreadyPaid) +
-          '<div style="text-align:center;margin-top:1.2rem"><a class="btn btn--gold" href="' + homePath(lang) +
+          '<div style="text-align:center;margin-top:16px"><a class="btn btn--gold" href="' + homePath(lang) +
           '" data-nav>' + esc(t.backHome) + '</a></div>'
-        : '<div style="margin-top:1.8rem"><button type="button" class="btn btn--gold btn--block" data-pay-btn>' +
+        : '<div style="margin-top:32px"><button type="button" class="btn btn--gold btn--block" data-pay-btn>' +
           esc(t.payNow) + '</button></div>') +
       '</div></div>';
     var payBtn = $('[data-pay-btn]', main);
@@ -1081,7 +1081,7 @@ function viewPay(route, main, token) {
   }).catch(function (err) {
     if (token !== renderToken) return;
     main.innerHTML = '<div class="container"><div class="state-card state-card--error">' + orbitMarkSvg('state-icon') +
-      '<h1 style="font-size:1.7rem">' + esc(t.payTitle) + '</h1>' +
+      '<h1 style="font-size:32px">' + esc(t.payTitle) + '</h1>' +
       '<p>' + esc(t.orderLoadError) + '</p><p class="small muted">' + esc(errText(err, t)) + '</p>' +
       '<a class="btn btn--gold" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.navInquiry) + '</a></div></div>';
   });
@@ -1090,7 +1090,7 @@ function viewNotFound(route, main) {
   var t = STR[route.lang];
   document.title = t.notFoundTitle + ' — ' + (config.site_name || 'NX Orbit');
   main.innerHTML = '<div class="container"><div class="state-card">' + orbitMarkSvg('state-icon') +
-    '<h1 style="font-size:1.8rem">' + esc(t.notFoundTitle) + '</h1><p>' + esc(t.notFoundBody) + '</p>' +
+    '<h1 style="font-size:32px">' + esc(t.notFoundTitle) + '</h1><p>' + esc(t.notFoundBody) + '</p>' +
     '<a class="btn btn--gold" href="' + homePath(route.lang) + '" data-nav>' + esc(t.backHome) + '</a> ' +
     '<a class="btn btn--ghost" href="' + homePath(route.lang) + '#services" data-nav>' + esc(t.navServices) + '</a>' +
     '</div></div>';
