@@ -323,8 +323,8 @@
   // Sidebar: sections in the order the business works (content → sales → marketing → marketing partners → money).
   const NAV = [
     [null, [['#/', 'نظرة عامة', 'layout-dashboard', null], ['#/commands', 'الأوامر', 'bolt', 'content.read']]],
-    ['المحتوى', [['#/content/blog', 'المدونة', 'book', 'content.read'],
-      ['#/media', 'مكتبة الوسائط', 'photo', 'landing.read']]],
+    ['المحتوى', [['#/content/calendar', 'تقويم المحتوى', 'calendar-event', 'content.read'], ['#/content/blog', 'المدونة', 'book', 'content.read'], ['#/content/social', 'السوشال ميديا', 'device-mobile', 'content.read'],
+      ['#/media', 'مكتبة الصور والمقاطع', 'photo', 'landing.read']]],
     ['المبيعات', [['#/requests', 'الطلبات', 'inbox', 'leads.read'], ['#/orbit-products', 'الخدمات الرقمية', 'shopping-cart', 'pricing.read'], ['#/orbit-physical', 'المنتجات', 'package', 'pricing.read'], ['#/orbit-plans', 'الاشتراكات', 'repeat', 'pricing.read'], ['#/orbit-booking', 'الحجوزات', 'calendar', 'leads.read'], ['#/leads', 'إدارة العملاء المحتملين', 'user-search', 'leads.read'], ['#/emails', 'المراسلات', 'mail', 'leads.read'], ['#/customers', 'العملاء', 'users', 'customers.read'], ['#/forms', 'النماذج', 'forms', 'forms.read']]],
     ['التسويق', [['#/links', 'روابط التتبع', 'link', 'tracking.read'], ['#/campaigns', 'الحملات', 'speakerphone', 'campaigns.read'], ['#/analytics', 'التحليلات', 'chart-bar', 'analytics.read'],
       ['#/verification-center', 'مركز التحقق والرصد الذكي', 'shield-check', 'verify.read']]],
@@ -371,7 +371,7 @@
     [/^#\/(affiliates|referrals|affiliate-program)(\/|$)/, 'partners', 'شركاء التسويق'],
     [/^#\/(invoices|payments|commissions|payouts)(\/|$)/, 'finance', 'المالية'],
     [/^#\/(ai|ai-jobs|health|settings|audit|account|commands)(\/|$)/, 'system', 'النظام والربط'],
-    [/^#\/media(\/|$)/, 'media', 'مكتبة الوسائط'],
+    [/^#\/media(\/|$)/, 'media', 'مكتبة الصور والمقاطع'],
   ];
   const boldSection = (hash) => { for (const [re, key, label] of BOLD_SECTIONS) if (re.test(hash)) return { key, label }; return null; };
   function baseShell(title, actions, pretitle) {
@@ -7531,7 +7531,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
       'من خطة مواضيع السوشال في هذه الصفحة أولاً: الموضوع المستحق في يومه أو قبله، أو الذي بلا موعد، يُنفَّذ قبل ابتكار موضوع جديد، مع الالتزام بقنواته وركيزته وزاويته. الموضوع بلا قنوات محددة يصلح لأي قناة، وبعد تنفيذه يخرج من الخطة.',
       'إذا لم تغطِّ الخطة كل الأوقات، يبتكر المساعد المنفّذ الباقي كل ليلة داخل إطار دليل المحتوى المحفوظ في تبويب التعليمات.',
       'لإضافة موضوع أو تعديله أو حذفه: قسم خطة مواضيع السوشال في هذه الصفحة، أو تقويم المحتوى حيث تظهر المواضيع المؤرخة في أيامها وغير المؤرخة تحت «مواضيع بلا موعد».',
-      'الإطار يشمل ركائز المحتوى ونسبها الأسبوعية، وقاعدة 80% قيمة صافية مقابل 20% كحد أقصى لذكر NX دون إعلانات، وتدوير حلول NX وخدماتها دون تكرار الحل نفسه خلال سبعة أيام.']],
+      'الإطار يشمل ركائز المحتوى ونسبها الأسبوعية، وقاعدة 80% قيمة صافية مقابل 20% كحد أقصى لذكر المتجر دون إعلانات، وتدوير خدمات المتجر ومنتجاته دون تكرار الحل نفسه خلال سبعة أيام.']],
     ['الجدولة والنشر', [
       'التشغيلة ليلية 23:10 بتوقيت الرياض، يستلمها المنفّذ عند مروره ويجهز منشورات الأيام الثلاثة التالية ويجدولها في Buffer، بحد أقصى عشرة منشورات مجدولة لكل قناة.',
       'ثلاثة منشورات يومياً لكل قناة: إكس 07:45 و13:15 و21:30 أيام العمل و13:30 و17:00 و21:30 في نهاية الأسبوع، إنستغرام 13:00 و17:00 و21:00، تيك توك 17:00 و20:30 و22:30 فيديوهات عمودية فقط.',
@@ -7547,7 +7547,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
       'المدونة يومياً 05:37 وتنشر 08:00، ومشاركة المقالات 10:55 و18:55، والسوشال 23:10 يجهز جدول ثلاثة أيام قادمة. كل المواعيد بتوقيت الرياض.']],
     ['إذا توقف المنفّذ', [
       'تبقى التشغيلة منتظرة ثم تُغلق فائتة مع إشعار، ومواضيع المدونة والسوشال تبقى في الخطة ولا تضيع. الحل تغيير المنفّذ المثبّت من «الذكاء الاصطناعي والربط» ← اتصالات MCP أو تركه لأي اتصال مؤهل.',
-      'ما جُدول فعلاً في المدونة أو Buffer يُنشر في موعده حتى لو توقف كل المساعدين. إعدادات كل قسم وتعليماته في صفحته: المدونة والسوشال ميديا من القائمة الجانبية.']]]);
+      'ما جُدول فعلاً في المدونة أو Buffer يُنشر في موعده حتى لو توقف كل المساعدين. إعدادات كل قسم وتعليماته في صفحته: المدونة والسوشال من القائمة الجانبية تحت «المحتوى».']]]);
 
   function ctStrip(s, o, slim) {
     const last = s.last_run; const ready = (s.counts.scheduled || 0) + (s.counts.approved || 0); const run = last && ['queued', 'fired', 'claimed'].includes(last.status);
@@ -7810,7 +7810,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     add(main, [ctSyncNote(o), cdRoom(nx), ctHowCalendar(), h('div', { class: 'cal-bar' }, h('div', { class: 'cal-nav' }, h('a', { class: 'btn sm', href: link({ d: prev }), 'aria-label': 'السابق' }, icon('chevron-right')), h('a', { class: 'btn sm', href: link({ d: today }) }, 'اليوم'), h('a', { class: 'btn sm', href: link({ d: next }), 'aria-label': 'التالي' }, icon('chevron-left')), h('b', { class: 'cal-range' }, range)), h('span', { class: 'spacer' }),
       h('div', { class: 'an-seg' }, h('a', { href: link({ view: '' }), class: month ? '' : 'on' }, 'أسبوع'), h('a', { href: link({ view: 'month' }), class: month ? 'on' : '' }, 'شهر'))),
       h('div', { class: 'row ct-filter' }, h('div', { class: 'an-seg cal-only' }, [['', 'الكل'], ['blog', 'المدونة'], ...o.channels.map(x => [x.service, (CT_CH[x.service] || [x.service])[0]])].map(([k, l]) => h('a', { href: link({ only: k }), class: only === k ? 'on' : '' }, l))))]);
-    const off = o.streams.filter(s => !s.enabled && (!only || (only === 'blog' ? s.key === 'blog' : s.key === 'social'))); if (off.length) main.appendChild(h('p', { class: 'small muted' }, `النشر التلقائي متوقف في اللوحة لـ: ${off.map(s => ({ blog: 'كتابة المقالات', blog_social: 'نشر المقالات في السوشال', social: 'محتوى السوشال ميديا' })[s.key]).join('، ')}.`));
+    const off = o.streams.filter(s => !s.enabled && (!only || (only === 'blog' ? s.key === 'blog' : s.key === 'social'))); if (off.length) main.appendChild(h('div', { class: 'notice' }, `التخطيط والجدولة يعملان هنا، لكن النشر التلقائي متوقف حالياً لـ: ${off.map(s => ({ blog: 'كتابة المقالات', blog_social: 'نشر المقالات في السوشال', social: 'محتوى السوشال ميديا' })[s.key]).join('، ')}. لن يُنشر شيء تلقائياً حتى تفعّل المنفّذ من إعدادات كل قسم.`));
 
     const open = (x) => (x.stream === 'social' && x.status === 'planned' ? (write ? ctSocialTopic(x, null, o.channels.map(c => c.service)) : null) : x.kind === 'post' ? ctPostDialog(x) : x.slug && x.status !== 'in_progress' ? (location.hash = `#/content/article/${x.slug}`) : ['planned', 'changes'].includes(x.status) && write ? ctTopic(x) : (location.hash = '#/content/blog'));
     const movable = (x) => write && (x.kind === 'article' ? ['planned', 'changes', 'scheduled'] : ['planned', 'review', 'approved', 'scheduled']).includes(x.status);
@@ -7913,7 +7913,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     const qs = new URLSearchParams(location.hash.split('?')[1] || ''); const tab = qs.get('tab') || ''; const o = await api('GET', '/content/overview'); const s = o.streams.find(x => x.key === 'social');
     const main = shell('السوشال ميديا', ctActions(s, 'جهّز محتوى الآن', o)); main.classList.add('ct-page');
     const nx = tab ? null : await cdNext();
-    add(main, [ctSyncNote(o), nx ? cdChannels(nx) : null, ctStrip(s, o, !!nx), tab === '' ? ctHowSocial() : null, ctTabs('#/content/social', [['', 'الجدول', s.counts.review], ['guides', 'التعليمات', o.guides_waiting.filter(k => k.startsWith('social')).length], ['runs', 'السجل'], ['settings', 'الإعدادات']], tab)]);
+    add(main, [ctSyncNote(o), !s.enabled ? h('div', { class: 'notice' }, 'النشر التلقائي للسوشال متوقف حالياً: تقدر تخطط المواضيع وتجدولها هنا، ولن يُنشر شيء تلقائياً حتى تربط حساباتك وتفعّل المنفّذ من تبويب الإعدادات.') : null, nx ? cdChannels(nx) : null, ctStrip(s, o, !!nx), tab === '' ? ctHowSocial() : null, ctTabs('#/content/social', [['', 'الجدول', s.counts.review], ['guides', 'التعليمات', o.guides_waiting.filter(k => k.startsWith('social')).length], ['runs', 'السجل'], ['settings', 'الإعدادات']], tab)]);
     if (tab === 'guides') return ctGuides(main, ['social-playbook', 'social-run'], o);
     if (tab === 'runs') return ctRuns(main, 'social');
     if (tab === 'settings') { if (can('content.write')) ctStream(main, s, o); if (can('content.manage')) main.appendChild(h('section', { class: 'card' }, h('div', { class: 'nx-row' }, h('div', null, h('h2', null, 'الربط'), h('p', { class: 'small muted' }, 'اتصالات المساعدين والمدونة والسوشال ميديا تُدار من صفحة واحدة، ومعها حالة كل ربط.')), h('span', { class: 'spacer' }), h('a', { class: 'btn', href: '#/ai' }, icon('plug'), 'فتح صفحة الربط')))); return null; }
@@ -7922,7 +7922,11 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     if (!past) main.appendChild(ctSocialPlan((await api('GET', '/content/items?stream=social&kind=post&status=planned&limit=500')).items, o));
     const list = r.items.filter(p => p.status !== 'cancelled' && p.status !== 'planned' && (past ? new Date(p.publish_at) < Date.now() : p.status !== 'published' && (new Date(p.publish_at) >= Date.now() - 36e5 || p.status === 'failed')));
     main.appendChild(h('div', { class: 'row ct-filter' }, h('div', { class: 'an-seg' }, h('a', { href: link(false, ch), class: past ? '' : 'on' }, 'القادم'), h('a', { href: link(true, ch), class: past ? 'on' : '' }, 'آخر 14 يوماً')), h('div', { class: 'an-seg' }, h('a', { href: link(past, ''), class: ch ? '' : 'on' }, 'كل القنوات'), o.channels.map(c => h('a', { href: link(past, c.service), class: ch === c.service ? 'on' : '' }, (CT_CH[c.service] || [c.service])[0]))), h('span', { class: 'spacer' }), h('span', { class: 'small muted' }, o.synced_at ? ['آخر تحديث من Buffer: ', ctTime(o.synced_at)] : '')));
-    if (!list.length) { main.appendChild(h('div', { class: 'card muted' }, !o.channels.length ? ['لم يُربط Buffer بعد. ', h('a', { href: '#/content/social?tab=settings' }, 'اربطه من الإعدادات')] : past ? 'لا توجد منشورات في هذه الفترة.' : 'لا يوجد محتوى مجدول. يظهر هنا كل منشور مع وقت إرساله، بما فيها ما يُضاف في Buffer مباشرة.')); return null; }
+    if (!list.length) { main.appendChild(!o.channels.length
+      ? h('section', { class: 'card' }, h('h2', null, 'اربط حسابات السوشال الخاصة بك'),
+          h('p', { class: 'small muted' }, 'لا توجد حسابات مربوطة في NX Orbit بعد، ولم تُنقل أي حسابات من موقع NX. اربط حساباتك عبر Buffer من صفحة الربط، وفعّل القنوات التي تريد النشر عليها، وستظهر هنا منشوراتك المجدولة والمنشورة.'),
+          h('div', { class: 'row' }, h('a', { class: 'btn primary', href: '#/ai' }, icon('plug'), 'ربط الحسابات'), h('a', { class: 'btn', href: '#/content/social?tab=settings' }, icon('settings'), 'إعدادات السوشال')))
+      : h('div', { class: 'card muted' }, past ? 'لا توجد منشورات في هذه الفترة.' : 'لا يوجد محتوى مجدول. يظهر هنا كل منشور مع وقت إرساله، بما فيها ما يُضاف في Buffer مباشرة.')); return null; }
     const days = [...new Set(list.map(p => ctDay(p.publish_at)))];
     for (const d of days) { const ps = list.filter(p => ctDay(p.publish_at) === d); main.appendChild(h('section', { class: 'ct-day' }, h('h2', null, ctDayName(d), h('span', { class: 'ct-n' }, num(ps.length))), h('div', { class: 'ct-posts' }, ps.map(ctPost)))); }
     return null;

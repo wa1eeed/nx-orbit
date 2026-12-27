@@ -108,7 +108,9 @@ async function ensureDemoCatalogue() {
     const rb = await pool.query(
       "UPDATE orbit_booking_services SET status='archived', updated_at=now() WHERE slug=$1 AND status <> 'archived'",
       [DEMO_BOOKING.slug]).catch(() => ({ rowCount: 0 }));
-    const n = r.rowCount + rp.rowCount + rb.rowCount;
+    const rc = await pool.query(
+      "UPDATE content_items SET status='cancelled', updated_at=now() WHERE created_by='demo-seed' AND status <> 'cancelled'").catch(() => ({ rowCount: 0 }));
+    const n = r.rowCount + rp.rowCount + rb.rowCount + rc.rowCount;
     return n ? `archived ${n} demo item(s)` : null;
   }
   if (mode !== '1') return null;
@@ -152,6 +154,32 @@ async function ensureDemoCatalogue() {
      DEMO_BOOKING.description_ar, DEMO_BOOKING.description_en, DEMO_BOOKING.price, DEMO_BOOKING.sort])
     .catch(() => ({ rows: [] }));
   if (bk.rows.length) created++;
+  // Demo content-calendar items (planned only; executor stays off, nothing publishes).
+  const riyadhDay = (offset) => {
+    const d = new Date(Date.now() + offset * 864e5);
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(d);
+  };
+  const DEMO_CONTENT = [
+    { key: 'demo-content-article', stream: 'blog', kind: 'article', offset: 2,
+      title: 'موضوع مقال تجريبي: كيف تبيع خدماتك ومنتجاتك من مكان واحد',
+      data: { demo: true, note: 'محتوى تجريبي لعرض تقويم المحتوى فقط' } },
+    { key: 'demo-content-social-1', stream: 'social', kind: 'post', offset: 3,
+      title: 'موضوع سوشال تجريبي: تعريف بخدمات المتجر',
+      data: { demo: true, channels: [], pillar: 'تجريبي', note: 'محتوى تجريبي لعرض تقويم المحتوى فقط' } },
+    { key: 'demo-content-social-2', stream: 'social', kind: 'post', offset: 5,
+      title: 'موضوع سوشال تجريبي: نصيحة أسبوعية للعملاء',
+      data: { demo: true, channels: [], pillar: 'تجريبي', note: 'محتوى تجريبي لعرض تقويم المحتوى فقط' } },
+  ];
+  for (const c of DEMO_CONTENT) {
+    const ins = await pool.query(
+      `INSERT INTO content_items (stream, kind, status, title, planned_for, data, created_by)
+       SELECT $1,$2,'planned',$3,$4::date,$5::jsonb,'demo-seed'
+       WHERE NOT EXISTS (SELECT 1 FROM content_items WHERE data->>'demo_key'=$6)
+       RETURNING id`,
+      [c.stream, c.kind, c.title, riyadhDay(c.offset), JSON.stringify({ ...c.data, demo_key: c.key }), c.key]
+    ).catch(() => ({ rows: [] }));
+    if (ins.rows.length) created++;
+  }
   return created ? `seeded ${created} demo item(s)` : null;
 }
 

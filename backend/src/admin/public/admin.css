@@ -1935,3 +1935,8 @@ html[data-admin-theme="dark"] .login-theme .tb-btn{background:#111C2E;border-col
 html[data-admin-theme="dark"] .boot{color:#A9BED6}
 html[data-admin-theme="dark"] .set-a,html[data-admin-theme="dark"] .set-nav a{color:#C9D8EC}
 html[data-admin-theme="dark"] ::-webkit-scrollbar-thumb{background:#2C4266}
+html[data-admin-theme="dark"] details.adv{background:#111C2E;border-color:#263A58;color:#EAF1FA}
+html[data-admin-theme="dark"] details.adv>summary{color:#9CC4F2}
+html[data-admin-theme="dark"] .cal-d,html[data-admin-theme="dark"] .cal-c{background:#111C2E;border-color:#263A58;color:#EAF1FA}
+html[data-admin-theme="dark"] .cal-d.today{border-color:#2C74B3}
+html[data-admin-theme="dark"] .ct-tag{background:#1C2E4A;color:#C9D8EC}
