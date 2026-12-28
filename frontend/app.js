@@ -2198,13 +2198,10 @@ function applyBrand() {
   var radius = { sm: ['8px', '8px'], md: ['16px', '12px'], lg: ['24px', '16px'] }[brand.radius] || ['16px', '12px'];
   root.style.setProperty('--radius', radius[0]);
   root.style.setProperty('--radius-sm', radius[1]);
-  var fonts = {
-    system: '"Segoe UI",Tahoma,"Noto Kufi Arabic","Noto Sans Arabic",Arial,sans-serif',
-    segoe: '"Segoe UI","Noto Sans Arabic",Arial,sans-serif',
-    tahoma: 'Tahoma,"Noto Sans Arabic",Arial,sans-serif',
-    serif: 'Georgia,"Noto Naskh Arabic",serif'
-  };
-  root.style.setProperty('--font', fonts[brand.font] || fonts.system);
+  // Tajawal for all typography (Waleed 2026-12-28); legacy brand.font
+  // values (system/segoe/tahoma/serif) all resolve to Tajawal.
+  root.style.setProperty('--font', '"Tajawal","Segoe UI",Tahoma,"Noto Sans Arabic",Arial,sans-serif');
+  root.style.setProperty('--font-display', '"Tajawal","Segoe UI",Tahoma,"Noto Sans Arabic",Arial,sans-serif');
   var site = store.site || {};
   var lang = parseRoute().lang;
   if (!TENANT_SLUG) {

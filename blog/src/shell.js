@@ -81,7 +81,7 @@ export function loadShell(lang) {
   return {
     gtmHead: s.gtmHead || '',
     gtmBody: s.gtmBody || '',
-    fonts: s.fonts || '<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">',
+    fonts: s.fonts || '<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">',
     css: s.css || '<link rel="stylesheet" href="/assets/css/orbit.css">',
     icons: s.icons || '<link rel="icon" type="image/png" href="/assets/images/favicon.png">',
     theme: s.theme || '<meta name="theme-color" content="#136B7E">',

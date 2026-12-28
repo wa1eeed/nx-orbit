@@ -98,14 +98,4 @@ journeys (desktop + mobile) in `screenshots/motion-max-2026-12-28/`.
 
 ## Typography (2026-12-28)
 
-Body/UI is Tajawal (OFL, served from the existing data-URI
-`fonts.css`, now also loaded by the storefront). Headings use the
-`--font-display` stack headed by "Thmanyah Serif Display" with Tajawal
-fallback. The Thmanyah licence permits commercial website use but
-forbids redistribution/hosting of the font files, extraction via web
-embedding, and modification (including subsetting); this repo is
-public, so the font files are **not** embedded here. Once written
-permission for webfont embedding in this SaaS is obtained from
-thmanyah (ask@thmanyah.com), drop the woff2 files behind the same
-stack and headings upgrade with no code change. Local preview renders
-with Thmanyah are in `screenshots/motion-max-2026-12-28/`.
+All typography is Tajawal (Waleed, 2026-12-28): Black (900) headlines, ExtraBold (800) subheads, Bold (700) small heads, Regular/Medium body — self-hosted data-URI woff2 subsets in `fonts.css` (OFL), loaded by storefront, tenant pages, /app, /admin, auth and blog.

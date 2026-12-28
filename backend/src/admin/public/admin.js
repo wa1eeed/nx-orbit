@@ -3283,7 +3283,7 @@
           primary.text.value = a; secondary.text.value = b; accent.text.value = c;
         } }, l)));
       const radius = sel(brand.radius || 'md', [['sm', 'زوايا خفيفة'], ['md', 'زوايا متوسطة (الافتراضي)'], ['lg', 'زوايا كبيرة']]);
-      const font = sel(brand.font || 'system', [['system', 'خط النظام (الافتراضي)'], ['segoe', 'Segoe UI'], ['tahoma', 'Tahoma'], ['serif', 'Serif كلاسيكي']]);
+      const font = sel('tajawal', [['tajawal', 'Tajawal (خط المنصة)']]);
       const logoUrl = inp(brand.logo_url, { ltr: true, ph: 'https://… (فارغ = علامة Orbit)' });
       const logoFile = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', 'aria-label': 'رفع شعار' });
       const site = store.site || {};

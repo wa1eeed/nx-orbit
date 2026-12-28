@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased] — 2026-12-28 (Tajawal everywhere)
+
+- All Orbit typography converted to Tajawal at Waleed's direction
+  («حول الخط ل Tajawal»), including headings/display — the
+  Thmanyah-first display stack is removed everywhere (landing, sector
+  pages, tenant storefronts, `/app`, `/admin`, auth, blog, campaign
+  landing pages). Weights: Black 900 headlines, ExtraBold 800
+  subheads, Bold 700 small heads, Regular/Medium body.
+- Tajawal Black (900) Arabic+Latin woff2 subsets added to the
+  self-hosted data-URI `fonts.css` (OFL, from Waleed's Tajawal.zip);
+  blog now loads the same self-hosted file instead of relying on the
+  borrowed shell's Google Fonts. Asset versions bumped for cache.
+
 ## [Unreleased] — 2026-12-28 (creativity raise: motion, icons, navbar auth, rich footer)
 
 - Tasteful premium motion restored (not cinematic): scroll-reveal

@@ -60,8 +60,8 @@ const BY_KEY = new Map(TOKENS.map(t => [t.key, t]));
 
 // Fonts are fixed by the design system (loaded from Google Fonts in render.js); documented for Claude.
 const FONTS = {
-  ar: { display: 'Alexandria', body: 'IBM Plex Sans Arabic' },
-  en: { display: 'Sora', body: 'Inter' },
+  ar: { display: 'Tajawal', body: 'Tajawal' },
+  en: { display: 'Tajawal', body: 'Tajawal' },
   mono: 'JetBrains Mono',
 };
 

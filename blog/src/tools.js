@@ -324,7 +324,7 @@ export const tools = [
   },
   {
     name: 'render_image',
-    description: 'Designs an image from HTML/CSS and stores it on R2 (served from the public media URL). Use it for covers (1200x630) and in-body visuals. The blog fonts (Tajawal, Plus Jakarta Sans, JetBrains Mono) and brand CSS variables (--brand, --hi, --grad, --ink...) are preloaded; send a fragment for <body> or a full HTML document. Returns the public URL.',
+    description: 'Designs an image from HTML/CSS and stores it on R2 (served from the public media URL). Use it for covers (1200x630) and in-body visuals. The blog fonts (Tajawal for everything, JetBrains Mono for code/labels) and brand CSS variables (--brand, --hi, --grad, --ink...) are preloaded; send a fragment for <body> or a full HTML document. Returns the public URL.',
     inputSchema: {
       type: 'object',
       properties: {

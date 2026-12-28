@@ -19,9 +19,8 @@ const ASSET_V = (() => { const fs = require('fs'); const path = require('path');
 // The campaign design system plus the identity tokens generated from the landing design guide (owner 6.61).
 // The stamp changes whenever the guide is saved, and saving also clears the page cache, so pages pick it up.
 const pageCss = () => `\n<link rel="stylesheet" href="/landing/_a/page.css?v=${ASSET_V}">\n<link rel="stylesheet" href="/landing/_a/identity.css?v=${ASSET_V}.${require('../guide/service').cssStamp()}">`;
-// Landing pages have their own type system (owner 6.18): Arabic display Alexandria + IBM Plex Sans Arabic,
-// Latin Sora + Inter, mono JetBrains Mono. The site stylesheet (nx.css) is not loaded on campaign pages.
-const LPX_FONTS = '<link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700;800&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Sora:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">';
+// Landing pages use Tajawal for all typography (Waleed 2026-12-28), mono JetBrains Mono for code/numbers.
+const LPX_FONTS = '<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">';
 // Configured ad/analytics pixels (§19). Loaded by landing.js only after the visitor accepts
 // the consent banner; never in previews. IDs are validated when saved (settings).
 const PIXEL_KEYS = ['ga4', 'gtm', 'meta', 'tiktok', 'snapchat', 'x', 'linkedin'];
@@ -71,7 +70,7 @@ ${og.image ? `<meta property="og:image" content="${esc(og.image)}">\n<meta prope
 ${og.image ? `<meta name="twitter:image" content="${esc(og.image)}">${og.imageAlt ? `\n<meta name="twitter:image:alt" content="${esc(og.imageAlt)}">` : ''}` : ''}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-${chromeHead || `<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+${chromeHead || `<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/css/nx.css">`}
 <link rel="stylesheet" href="/landing/_a/landing.css?v=${ASSET_V}">${extraCss}
 <link rel="icon" type="image/png" href="/assets/images/favicon.png">

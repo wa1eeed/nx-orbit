@@ -13,7 +13,7 @@ export const BRAND = {
     brand: '#144272', brand2: '#205295', highlight: '#2C74B3', sky: '#5BA3DF', gold: '#B7902E (accent, sparingly)', teal: '#136B7E',
     gradient: 'linear-gradient(135deg,#144272 0%,#205295 50%,#2C74B3 100%)',
   },
-  fonts: 'Arabic: Tajawal (400/500/700/800). Latin: Plus Jakarta Sans (400-800). Labels and numbers: JetBrains Mono. All three are preloaded.',
+  fonts: 'Tajawal for everything Arabic and Latin (400/500/700/800/900; Black headlines). JetBrains Mono only for code/labels. Both are preloaded.',
   style: 'Premium, light and clean with tasteful depth: generous white space, hairline borders, soft shadows, line icons (SVG), no emoji, no stock-photo clichés. Vary layouts between posts.',
 };
 
@@ -22,13 +22,13 @@ const BASE_CSS = `
 :root{--canvas:#F6F7F9;--surface:#fff;--ink:#0A1A2F;--ink-2:#3A4A60;--muted:#6B7888;--line:#E7EBF0;
 --brand:#144272;--brand-2:#205295;--hi:#2C74B3;--sky:#5BA3DF;--gold:#B7902E;--teal:#136B7E;
 --grad:linear-gradient(135deg,#144272 0%,#205295 50%,#2C74B3 100%);
---sans:'Plus Jakarta Sans','Tajawal',sans-serif;--ar:'Tajawal','Plus Jakarta Sans',sans-serif;--mono:'JetBrains Mono',monospace}
+--sans:'Tajawal','Segoe UI',Tahoma,sans-serif;--ar:'Tajawal','Segoe UI',Tahoma,sans-serif;--mono:'JetBrains Mono',monospace}
 html,body{width:100%;height:100%}
 body{font-family:var(--sans);color:var(--ink);background:var(--canvas);-webkit-font-smoothing:antialiased;overflow:hidden}
 [dir=rtl],[lang=ar]{font-family:var(--ar)}
 `;
 
-const FONTS = '<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=block" rel="stylesheet">';
+const FONTS = '<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=block" rel="stylesheet">';
 
 function wrap(html, width, height) {
   if (/<html[\s>]/i.test(html)) {

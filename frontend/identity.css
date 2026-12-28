@@ -11,7 +11,7 @@
   --id-ink:#22113f; --id-muted:#453a63; --id-faint:#55497a; --id-line:#ddd3f5;
   --radius:20px; --radius-sm:14px;
   --font:"Tajawal","Segoe UI",Tahoma,"Noto Sans Arabic",Arial,sans-serif;
-  --font-display:"Thmanyah Serif Display","Tajawal","Segoe UI",Tahoma,sans-serif;
+  --font-display:"Tajawal","Segoe UI",Tahoma,"Noto Sans Arabic",Arial,sans-serif;
 }
 /* ---- storefront / tenant / blog tokens (default = light) ---- */
 :root,:root[data-theme="orbital"],:root[data-theme="light"]{
@@ -118,3 +118,10 @@ html[data-app-theme="dark"] .btn.primary,html[data-admin-theme="dark"] .btn.prim
 .card,.kpi,.module-card,.chart-card,.auth-card{border-radius:18px}
 input,select,textarea{border-radius:12px}
 @media (prefers-reduced-motion:reduce){.btn{transition:none}.btn:hover{transform:none}}
+/* Typography: Tajawal for everything (Waleed 2026-12-28) — Black headlines,
+   ExtraBold subheads, Bold small heads, Regular/Medium body. */
+body,button,input,select,textarea{font-family:var(--font)}
+h1{font-family:var(--font-display);font-weight:900}
+h2{font-family:var(--font-display);font-weight:800}
+h3,h4{font-family:var(--font-display);font-weight:700}
+.login h1,.auth-card h1{font-weight:900}

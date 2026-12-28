@@ -69,11 +69,11 @@ const ACTIVITY_PRESETS = {
                    sections: ['subscriptions', 'services', 'how', 'faq', 'inquiry'] },
 };
 const THEME_BG = { orbital: '#fbfaff', light: '#fbfaff', teal: '#170b33', sand: '#fdf9f2' };
-const FONTS = ['system', 'segoe', 'tahoma', 'serif'];
+const FONTS = ['tajawal', 'system', 'segoe', 'tahoma', 'serif']; // legacy values resolve to Tajawal in the storefront
 function storeDefaults() {
   return { theme: 'orbital', shipping_flat: 0, activity: 'general',
     modules: { ...ACTIVITY_PRESETS.general.modules },
-    brand: { primary: '', secondary: '', accent: '', radius: 'md', font: 'system', logo_url: '' },
+    brand: { primary: '', secondary: '', accent: '', radius: 'md', font: 'tajawal', logo_url: '' },
     site: { name_ar: '', name_en: '', tagline_ar: '', tagline_en: '' },
     hero: { title_ar: '', title_en: '', subtitle_ar: '', subtitle_en: '', cta_ar: '', cta_en: '' },
     sections: [...ACTIVITY_PRESETS.general.sections], hidden_sections: [], featured: [],

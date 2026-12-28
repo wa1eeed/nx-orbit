@@ -26,9 +26,13 @@ saved tenant settings keep working.
 
 ## Typography
 
-Tajawal for body/UI everywhere; display stack headed by Thmanyah Serif
-Display with Tajawal fallback (font files not embedded pending written
-webfont permission from thmanyah).
+Tajawal for ALL typography (Waleed, 2026-12-28): Black (900) headlines,
+ExtraBold (800) subheads, Bold (700) small heads, Regular/Medium body.
+Self-hosted as data-URI woff2 subsets (Arabic + Latin, weights
+400/500/700/800/900) in `backend/src/admin/public/vendor/fonts.css`
+(OFL); blog loads the same file from the platform origin. Latin falls
+back to Segoe UI/Tahoma only if Tajawal fails to load. JetBrains Mono
+remains for code/technical labels only.
 
 ## Shape & components
 
