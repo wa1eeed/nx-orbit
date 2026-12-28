@@ -126,6 +126,7 @@ App resource:
 | `SESSION_SECRET`, `IP_SALT`, `WEBHOOK_SECRET` | strong random values; production refuses dev defaults |
 | `PUBLIC_ORIGIN`, `SITE_URL` | `https://orbit.nx.sa` |
 | `BLOG_URL` | blog link in the storefront menu (default `https://blog.orbit.nx.sa`) |
+| `BLOG_INTERNAL_URL` | internal Docker-network address of the blog app for the `/ar/blog` + `/en/blog` proxy, e.g. `http://nx-orbit-blog-internal:3000` (blog app's Coolify custom network alias). Preferred over `BLOG_URL` so blog pages never depend on the public TLS/Traefik path; falls back to `BLOG_URL` if unreachable |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | first super admin seed |
 | `MCP_TOKEN` | optional hub MCP identity |
 | `RESEND_API_KEY`, `MAIL_FROM`, `MAIL_REPLY_TO`, `MAIL_ADMIN` | transactional email (optional; without it, in-app notices only) |

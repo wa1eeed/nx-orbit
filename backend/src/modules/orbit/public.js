@@ -181,16 +181,31 @@ router.get(['/assets/images/logo.png', '/assets/images/favicon.png', '/assets/im
 });
 router.get(['/ar', '/ar/'], (req, res) => res.redirect(301, '/'));
 // Blog pages live on this domain; the blog app serves them behind this proxy.
+// Prefer the internal Docker-network address (BLOG_INTERNAL_URL, plain http,
+// no public TLS/Traefik path); fall back to the public blog URL if the
+// internal hop fails before any response bytes are sent.
 router.use(['/ar/blog', '/en/blog'], (req, res) => {
-  const https = require('https');
-  const target = new URL((process.env.BLOG_INTERNAL_URL || 'https://blog.orbit.nx.sa') + req.originalUrl);
-  const up = https.request(target, { method: req.method, headers: { 'x-orbit-proxy': '1', accept: req.headers.accept || '*/*' } }, (r) => {
-    res.status(r.statusCode || 502);
-    for (const h of ['content-type', 'cache-control', 'location']) if (r.headers[h]) res.set(h, r.headers[h]);
-    r.pipe(res);
-  });
-  up.on('error', () => { if (!res.headersSent) res.status(502).send('Blog unavailable'); });
-  up.end();
+  const bases = [process.env.BLOG_INTERNAL_URL, process.env.BLOG_URL, 'https://blog.orbit.nx.sa']
+    .filter(Boolean).map(b => b.replace(/\/$/, ''));
+  const attempt = (i) => {
+    let target;
+    try { target = new URL(bases[i] + req.originalUrl); }
+    catch { if (i + 1 < bases.length) return attempt(i + 1); return res.status(502).send('Blog unavailable'); }
+    const lib = target.protocol === 'http:' ? require('http') : require('https');
+    const up = lib.request(target, { method: req.method, timeout: 10000,
+      headers: { 'x-orbit-proxy': '1', accept: req.headers.accept || '*/*' } }, (r) => {
+      res.status(r.statusCode || 502);
+      for (const h of ['content-type', 'cache-control', 'location']) if (r.headers[h]) res.set(h, r.headers[h]);
+      r.pipe(res);
+    });
+    up.on('timeout', () => up.destroy(new Error('blog proxy timeout')));
+    up.on('error', () => {
+      if (!res.headersSent && i + 1 < bases.length) return attempt(i + 1);
+      if (!res.headersSent) res.status(502).send('Blog unavailable');
+    });
+    up.end();
+  };
+  attempt(0);
 });
 // ---- SEO/AEO/GEO: server-injected meta + JSON-LD, sitemap/robots/llms ----
 const fs = require('fs');

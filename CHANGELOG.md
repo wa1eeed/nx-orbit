@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased] — 2026-12-28 (blog proxy internal route)
+
+- Fixed live blog 502: the main app proxied `/ar/blog` and `/en/blog` to
+  `https://blog.orbit.nx.sa`, whose Traefik/TLS path was broken, and the
+  proxy always used the `https` module even for an internal `http` URL.
+  The proxy now honours the URL protocol, prefers `BLOG_INTERNAL_URL`
+  (internal Docker-network address of the blog container, set in Coolify
+  to the blog app's custom network alias on port 3000), falls back to
+  `BLOG_URL` on connection failure, and times out after 10s. Blog pages
+  no longer depend on the public certificate path.
+
 ## [Unreleased] — 2026-12-28 (anti-AI-slop design pass)
 
 - Audited Orbit against the anti-slop repos Waleed shared (impeccable,
