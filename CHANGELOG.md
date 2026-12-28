@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased] — 2026-12-29 (tenant/platform separation)
+
+- Tenant storefronts (username path, tenant subdomain, custom domain)
+  no longer show platform marketing: the SaaS business-plans section
+  («باقات المنشآت»), the start-free CTA banner, sector pages, and the
+  platform footer (platform/solutions/company columns, subscriber
+  login, business-account signup, platform socials/legal) are
+  platform-landing only. Tenant pages render their own hero, offerings,
+  footer identity/contact (tenant settings), and customer-account
+  access («دخول العملاء» / «حساب عميل جديد») scoped to that tenant.
+- Tenant detection now uses username slug, host, and
+  `config.tenant.is_platform`; tenant module visibility follows the
+  tenant's entitlements, and tenant tagline/contact/branding come from
+  tenant settings instead of platform store settings.
+
 ## [Unreleased] — 2026-12-28 (modern polish + Tajawal CSP fix)
 
 - Root-caused the landing still rendering the old font: the storefront CSP

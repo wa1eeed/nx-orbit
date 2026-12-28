@@ -145,3 +145,17 @@ monthly run limit comes from the plan. Paid endpoints are never used.
   commission is snapshotted at capture and approved only on verified
   payment. Visit statistics are first-party (random visitor UUID, hashed
   IP, no fingerprinting, bots filtered).
+
+
+## Tenant/platform presentation boundary
+
+The storefront shell serves both the platform landing (`orbit.nx.sa/`)
+and tenant storefronts (`orbit.nx.sa/{username}`, tenant subdomains,
+custom domains). Presentation is separated in `frontend/app.js`
+(`tenantPage()`): platform marketing — SaaS plans, start-free CTA,
+sector solution pages, platform footer/auth framing — renders only on
+the platform landing. Tenant pages show only that business's hero,
+catalogue, bookings, subscriptions it sells, blog, inquiry, footer
+identity/contact from tenant settings, and tenant-scoped customer
+account access. Module visibility on tenant pages follows the tenant's
+entitlements (`config.tenant.modules_enabled`).

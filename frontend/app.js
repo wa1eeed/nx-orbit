@@ -44,7 +44,26 @@ var TENANT_SLUG = (function () {
   var q = new URLSearchParams(window.location.search).get('tenant');
   return q && /^[a-z0-9][a-z0-9-]{2,30}$/.test(q) ? q : null;
 })();
+if (TENANT_SLUG) config.site_name = ''; /* never flash platform name on a tenant page */
 function tenantPrefix() { return TENANT_SLUG ? '/' + TENANT_SLUG : ''; }
+/* Platform vs tenant presentation boundary (Waleed 2026-12-29): a tenant
+   storefront (username path, tenant subdomain, or custom domain) shows
+   ONLY that business's own content. Platform marketing — SaaS plans,
+   start-free CTA, sector pages, platform footer/auth framing — belongs
+   to the platform landing alone. Host check covers subdomain/custom
+   domain before config loads; config.tenant.is_platform confirms it. */
+var PLATFORM_HOSTS = ['orbit.nx.sa', 'www.orbit.nx.sa', 'localhost', '127.0.0.1'];
+function tenantPage() {
+  if (TENANT_SLUG) return true;
+  if (config.tenant) return !config.tenant.is_platform;
+  return PLATFORM_HOSTS.indexOf(window.location.hostname) === -1;
+}
+function tenantCfg() { return (config.tenant && !config.tenant.is_platform) ? config.tenant : null; }
+function tenantSettings() { var tn = tenantCfg(); return (tn && tn.settings) || {}; }
+function tenantTagline(lang) {
+  var st = tenantSettings();
+  return (lang === 'en' ? (st.tagline_en || st.tagline_ar) : st.tagline_ar) || '';
+}
 function affiliateRef() {
   try {
     var q = new URLSearchParams(window.location.search).get('ref');
@@ -490,6 +509,13 @@ function kindBadge(kind, t) {
 }
 function storeCfg() { return config.store || {}; }
 function moduleOn(name) {
+  var tn = tenantCfg();
+  if (tn && tn.modules_enabled) {
+    var map = { services: ['services', 'digital'], products: ['physical'],
+      subscriptions: ['subscriptions'], bookings: ['bookings'], blog: ['blog'] };
+    var keys = map[name] || [name];
+    return keys.some(function (k) { return tn.modules_enabled[k] !== false; });
+  }
   var m = storeCfg().modules;
   return !m || m[name] !== false;
 }
@@ -530,7 +556,7 @@ function renderChrome(route) {
   document.documentElement.dir = t.dir;
   var skip = $('[data-i18n-skip]'); if (skip) skip.textContent = t.skip;
   var menuLabel = $('[data-menu-label]'); if (menuLabel) menuLabel.textContent = t.menu;
-  var tagline = $('[data-brand-tagline]'); if (tagline) tagline.textContent = t.tagline;
+  var tagline = $('[data-brand-tagline]'); if (tagline) tagline.textContent = tenantPage() ? tenantTagline(route.lang) : t.tagline;
   var siteName = $('[data-site-name]'); if (siteName) siteName.textContent = config.site_name || 'NX Orbit';
   var brand = $('[data-brand-link]'); if (brand) brand.setAttribute('href', homePath(route.lang));
   /* Global-platforms auth pattern: signed in -> single dashboard button;
@@ -539,8 +565,9 @@ function renderChrome(route) {
   var dash = null, loginHref = '/app#/login', registerHref = '/app#/register';
   if (authBox) {
     var ar = route.lang === 'ar';
-    if (TENANT_SLUG) {
-      if (client || (sessionState && sessionState.client)) dash = { href: prefix(route.lang) + '/account', label: ar ? 'الدخول للوحة' : 'Open dashboard' };
+    if (tenantPage()) {
+      /* Tenant client account only — never platform signup framing. */
+      if (client || (sessionState && sessionState.client)) dash = { href: prefix(route.lang) + '/account', label: ar ? 'حسابي' : 'My account' };
       loginHref = prefix(route.lang) + '/login'; registerHref = prefix(route.lang) + '/register';
     } else {
       if (sessionState && sessionState.admin) dash = { href: '/admin', label: ar ? 'الدخول للوحة' : 'Open dashboard' };
@@ -549,8 +576,8 @@ function renderChrome(route) {
     }
     authBox.innerHTML = dash
       ? '<a class="btn btn--dashboard" href="' + dash.href + '">' + ico('spark') + esc(dash.label) + '</a>'
-      : '<a class="btn btn--login" href="' + loginHref + '">' + esc(t.navLogin) + '</a>' +
-        '<a class="btn btn--register" href="' + registerHref + '">' + esc(ar ? 'حساب جديد' : 'Create account') + '</a>';
+      : '<a class="btn btn--login" href="' + loginHref + '">' + esc(tenantPage() ? (ar ? 'دخول العملاء' : 'Customer sign in') : t.navLogin) + '</a>' +
+        '<a class="btn btn--register" href="' + registerHref + '">' + esc(tenantPage() ? (ar ? 'حساب عميل جديد' : 'New customer account') : (ar ? 'حساب جديد' : 'Create account')) + '</a>';
   }
   var langSwitch = $('[data-lang-switch]');
   if (langSwitch) {
@@ -581,7 +608,7 @@ function renderChrome(route) {
       var mod = key === 'booking' ? 'bookings' : key;
       if (sectionOrder.indexOf(key) === -1 && moduleOn(mod)) items.push(moduleItems[key]);
     });
-    if (TENANT_SLUG && moduleOn('blog')) {
+    if (tenantPage() && moduleOn('blog')) {
       items.push({ href: prefix(route.lang) + '/blog', label: t.navBlog,
         current: route.page === 'blog' || route.page === 'blog-article', nav: true });
     } else if (blog && moduleOn('blog')) items.push({ href: blog, label: t.navBlog, current: false, external: true });
@@ -596,9 +623,9 @@ function renderChrome(route) {
        login+register pattern). */
     '<span class="nav-auth">' + (dash
       ? '<a class="btn btn--dashboard" href="' + dash.href + '">' + esc(dash.label) + '</a>'
-      : '<a class="btn btn--login" href="' + loginHref + '">' + esc(t.navLogin) + '</a>' +
+      : '<a class="btn btn--login" href="' + loginHref + '">' + esc(tenantPage() ? (route.lang === 'ar' ? 'دخول العملاء' : 'Customer sign in') : t.navLogin) + '</a>' +
         '<a class="btn btn--register" href="' + registerHref + '">' +
-        esc(route.lang === 'ar' ? 'حساب جديد' : 'Create account') + '</a>') + '</span>';
+        esc(tenantPage() ? (route.lang === 'ar' ? 'حساب عميل جديد' : 'New customer account') : (route.lang === 'ar' ? 'حساب جديد' : 'Create account')) + '</a>') + '</span>';
     nav.classList.remove('open');
     var toggle = $('[data-menu-toggle]');
     if (toggle) toggle.setAttribute('aria-expanded', 'false');
@@ -622,7 +649,55 @@ function renderChrome(route) {
     var social = [['x','X'],['instagram','Instagram'],['linkedin','LinkedIn'],['youtube','YouTube']].map(function (x) {
       return '<a class="footer-social" href="https://nx.sa" target="_blank" rel="noopener" aria-label="' + x[1] + '">' + ico(x[0]) + '</a>';
     }).join('');
-    footer.innerHTML =
+    if (tenantPage()) {
+      /* Tenant footer: this business only — no platform CTA, plans,
+         sector/company columns, subscriber login, or platform socials. */
+      var tst = tenantSettings();
+      var tEmail = tst.contact_email || '';
+      var tPhone = tst.contact_phone || '';
+      var tName = config.site_name || '';
+      footer.innerHTML =
+      '<div class="container">' +
+        '<div class="footer-inner">' +
+          '<div class="footer-brand">' +
+            '<a class="brand" href="' + homePath(route.lang) + '" data-nav aria-label="' + esc(tName) + '">' +
+              orbitMarkSvg('brand-mark') +
+              '<span class="brand-text"><strong>' + esc(tName) + '</strong>' +
+              (tenantTagline(route.lang) ? '<small>' + esc(tenantTagline(route.lang)) + '</small>' : '') + '</span></a>' +
+            '<p>' + esc(tenantTagline(route.lang) || (arF
+              ? 'خدماتنا ومنتجاتنا وحجوزاتنا في مكان واحد، بسعر معلن وطلب منظم برقم مرجعي.'
+              : 'Our services, products and bookings in one place, with published prices and an organised order reference.')) + '</p>' +
+            '<ul class="footer-contact">' +
+              (tEmail ? '<li>' + ico('mail') + '<a href="mailto:' + esc(tEmail) + '" dir="ltr">' + esc(tEmail) + '</a></li>' : '') +
+              (tPhone ? '<li>' + ico('phone') + '<a href="tel:' + esc(String(tPhone).replace(/[^+\d]/g, '')) + '" dir="ltr">' + esc(tPhone) + '</a></li>' : '') +
+            '</ul>' +
+          '</div>' +
+          col(arF ? 'تصفح' : 'Browse', [
+            li(homePath(route.lang), t.navHome, true),
+            moduleOn('services') ? li(homePath(route.lang) + '#services', t.navServices, true) : '',
+            moduleOn('products') ? li(pfx + '/products', t.navProducts, true) : '',
+            moduleOn('subscriptions') ? li(pfx + '/subscriptions', t.navSubscriptions, true) : '',
+            moduleOn('bookings') ? li(pfx + '/booking', t.navBooking, true) : '',
+            moduleOn('blog') ? li(pfx + '/blog', t.navBlog, true) : ''
+          ]) +
+          col(arF ? 'حساب العميل' : 'Customer account', [
+            li(pfx + '/login', arF ? 'دخول العملاء' : 'Customer sign in', true),
+            li(pfx + '/register', arF ? 'حساب عميل جديد' : 'New customer account', true),
+            li(pfx + '/account', t.navAccount, true)
+          ]) +
+          col(arF ? 'تواصل معنا' : 'Contact us', [
+            li(pfx + '/inquiry', t.navInquiry, true),
+            tEmail ? '<li><a href="mailto:' + esc(tEmail) + '" dir="ltr">' + esc(tEmail) + '</a></li>' : '',
+            '<li><a href="' + esc(otherLangPath(route)) + '" data-nav lang="' + t.otherLang + '">' + esc(t.langName) + '</a></li>'
+          ]) +
+        '</div>' +
+        '<div class="footer-bottom"><span>' + esc(t.footerRights(year, tName)) + '</span>' +
+          '<span>' + esc(t.footerNote) + '</span>' +
+          '<a class="footer-top-btn" href="#main" data-back-top aria-label="' + esc(t.backToTop) + '">' +
+            '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></a>' +
+        '</div>' +
+      '</div>';
+    } else footer.innerHTML =
       '<div class="container">' +
         '<div class="footer-cta"><div><span class="eyebrow">' + ico('spark') + esc(arF ? 'لنبدأ نشاطك' : 'Let us start') + '</span>' +
           '<h2>' + esc(arF ? 'جاهز تشغّل نشاطك من مكان واحد؟' : 'Ready to run your business from one place?') + '</h2>' +
@@ -967,6 +1042,25 @@ function heroVisual(t,lang){
     '<p class="sim-note"><span class="sim-live-dot" aria-hidden="true"></span>'+esc(L.sim)+' · '+esc(L.tryIt)+'</p>'+
   '</div></div>';
 }
+/* Tenant hero visual: this business's own offerings only — never the
+   platform dashboard simulation or NX Orbit branding. */
+function tenantHeroVisual(route) {
+  var t = STR[route.lang], ar = route.lang === 'ar';
+  var rows = [];
+  if (moduleOn('services')) rows.push(['briefcase', t.navServices, ar ? 'خدمات بسعر معلن ومدة واضحة' : 'Published prices, clear delivery']);
+  if (moduleOn('products')) rows.push(['bag', t.navProducts, ar ? 'منتجات تصلك بالشحن' : 'Products shipped to you']);
+  if (moduleOn('subscriptions')) rows.push(['refresh', t.navSubscriptions, ar ? 'باقات شهرية بمزايا واضحة' : 'Monthly plans, clear features']);
+  if (moduleOn('bookings')) rows.push(['calendar', t.navBooking, ar ? 'احجز موعدك بنفسك' : 'Book your appointment yourself']);
+  if (moduleOn('blog')) rows.push(['pen', t.navBlog, ar ? 'مقالات وأخبار من فريقنا' : 'Articles and news from our team']);
+  if (!rows.length) rows.push(['mail', t.navInquiry, ar ? 'اشرح احتياجك وسنرد عليك' : 'Tell us your need and we will reply']);
+  return '<div class="hero-visual"><div class="sim" data-tenant-hero>' +
+    '<div class="sim-head"><span class="sim-brand"><b>' + esc(config.site_name || '') + '</b></span>' +
+    (tenantTagline(route.lang) ? '<span class="sim-url">' + esc(tenantTagline(route.lang)) + '</span>' : '') + '</div>' +
+    '<div class="sim-body"><div class="sim-rows">' + rows.map(function (r) {
+      return '<div class="mock-row"><span class="fm-ico" aria-hidden="true">' + ico(r[0]) + '</span>' +
+        '<span class="mock-row-tx"><b>' + esc(r[1]) + '</b><small>' + esc(r[2]) + '</small></span></div>';
+    }).join('') + '</div></div></div></div>';
+}
 function serviceCard(item, route) {
   var t = STR[route.lang], lang = route.lang;
   var name = localField(item, 'name', lang);
@@ -1225,6 +1319,7 @@ var SECTORS={
 };
 function viewSector(route,main,token){
   var t=STR[route.lang],lang=route.lang,ar=lang==='ar';
+  if (tenantPage()) { viewNotFound(route, main); return; } /* platform-only pages */
   var sec=SECTORS[route.slug];
   if(!sec){main.innerHTML='<div class="container"><div class="state-card"><h1>'+esc(t.notFoundTitle||'404')+'</h1><p><a class="btn btn--gold" href="'+homePath(lang)+'" data-nav>'+esc(t.navHome||'Home')+'</a></p></div></div>';return;}
   var c=sec[lang];
@@ -1248,7 +1343,7 @@ function viewHome(route, main, token) {
   var heroTitle = (lang === 'ar' ? hero.title_ar : hero.title_en) || '';
   var heroSub = (lang === 'ar' ? hero.subtitle_ar : hero.subtitle_en) || '';
   var heroCta = (lang === 'ar' ? hero.cta_ar : hero.cta_en) || '';
-  document.title = t.titleHome;
+  document.title = tenantPage() ? (config.site_name || t.titleHome) : t.titleHome;
   var order = (store.sections && store.sections.length ? store.sections
     : ['services', 'products', 'subscriptions', 'booking', 'how', 'faq', 'inquiry']);
   var hidden = {};
@@ -1266,7 +1361,7 @@ function viewHome(route, main, token) {
       ? sectionShell('subscriptions', t.navSubscriptions, t.subsTitle, t.subsLead, 'data-plans-region') : '',
     booking: moduleOn('bookings') && !hidden.booking
       ? sectionShell('booking', t.navBooking, t.bookingTitle, t.bookingLead, 'data-booking-region') : '',
-    saas: !hidden.saas
+    saas: !tenantPage() && !hidden.saas
       ? sectionShell('saas-plans', t.saasEyebrow, t.saasTitle, t.saasLead, 'data-saas-plans-region') : '',
     how: !hidden.how
       ? '<section class="section" aria-labelledby="how-title"><div class="section-head">' +
@@ -1295,15 +1390,21 @@ function viewHome(route, main, token) {
   };
   main.innerHTML = '<div class="container">' +
     '<section class="hero"><div>' +
-      '<span class="eyebrow">' + esc(t.heroEyebrow) + '</span>' +
-      (heroTitle
+      '<span class="eyebrow">' + esc(tenantPage() ? (tenantTagline(lang) || config.site_name || '') : t.heroEyebrow) + '</span>' +
+      (heroTitle && !tenantPage()
         ? '<h1>' + esc(heroTitle) + '</h1>'
-        : '<h1>' + esc(t.heroTitleA) + '<br><span class="accent">' + esc(t.heroTitleB) + '</span> ' +
-          '<span class="accent-teal">' + esc(t.heroTitleC) + '</span></h1>') +
-      '<p class="lead">' + esc(heroSub || t.heroLead) + '</p>' +
+        : tenantPage()
+          ? '<h1>' + esc(config.site_name || '') + '</h1>'
+          : '<h1>' + esc(t.heroTitleA) + '<br><span class="accent">' + esc(t.heroTitleB) + '</span> ' +
+            '<span class="accent-teal">' + esc(t.heroTitleC) + '</span></h1>') +
+      '<p class="lead">' + esc(tenantPage()
+        ? (tenantTagline(lang) || (lang === 'ar'
+            ? 'تصفح خدماتنا ومنتجاتنا وحجوزاتنا، واطلب أو استفسر مباشرة — كل شيء بسعر معلن ومتابعة برقم مرجعي.'
+            : 'Browse our services, products and bookings, then order or ask us directly — published prices and a reference number for every order.'))
+        : (heroSub || t.heroLead)) + '</p>' +
       '<div class="hero-actions">' +
-        (TENANT_SLUG
-          ? '<a class="btn btn--gold" href="#services" data-scroll-services>' + esc(heroCta || t.heroCtaServices) + '</a>' +
+        (tenantPage()
+          ? '<a class="btn btn--gold" href="#services" data-scroll-services>' + esc(t.heroCtaServices) + '</a>' +
             '<a class="btn btn--ghost" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.heroCtaInquiry) + '</a>'
           : '<a class="btn btn--gold" href="/app#/register">' + (lang==='ar'?'ابدأ مجانًا':'Start free') + '</a>' +
             '<a class="btn btn--ghost" href="#saas-plans">' + (lang==='ar'?'شوف الباقات':'See plans') + '</a>') +
@@ -1313,15 +1414,17 @@ function viewHome(route, main, token) {
         '<li><span class="dot"></span>' + esc(t.heroPoint2) + '</li>' +
         '<li><span class="dot"></span>' + esc(t.heroPoint3) + '</li>' +
       '</ul>' +
-    '</div>' + heroVisual(t,lang) + '</section>' +
+    '</div>' + (tenantPage() ? tenantHeroVisual(route) : heroVisual(t,lang)) + '</section>' +
     (function () {
-      var words = [t.navServices, t.navProducts, t.navSubscriptions, t.navBooking, t.navBlog, t.saasTitle, t.heroPoint1, t.heroPoint3];
+      var words = tenantPage()
+        ? [t.navServices, t.navProducts, t.navSubscriptions, t.navBooking, t.navBlog, t.heroPoint1, t.heroPoint3]
+        : [t.navServices, t.navProducts, t.navSubscriptions, t.navBooking, t.navBlog, t.saasTitle, t.heroPoint1, t.heroPoint3];
       var track = words.concat(words).map(function (w) {
         return '<span class="marquee-item"><span class="dot"></span>' + esc(w) + '</span>';
       }).join('');
       return '<div class="m-marquee hero-marquee" aria-hidden="true"><div class="m-marquee-track">' + track + '</div><div class="m-marquee-track">' + track + '</div></div>';
     })() +
-    (TENANT_SLUG ? '' : zidSections(lang)) +
+    (tenantPage() ? '' : zidSections(lang)) +
     (function () {
       var keys = order.slice();
       if (keys.indexOf('saas') === -1 && sections.saas) {
@@ -2318,12 +2421,18 @@ function applyBrand() {
   root.style.setProperty('--font-display', '"Tajawal","Segoe UI",Tahoma,"Noto Sans Arabic",Arial,sans-serif');
   var site = store.site || {};
   var lang = parseRoute().lang;
-  if (!TENANT_SLUG) {
+  var tn = tenantCfg();
+  if (tn) {
+    config.site_name = tn.name || config.site_name;
+    var tb = tn.branding || {};
+    if (tb.primary) { setVar('--gold', tb.primary); setVar('--accent-b', tb.primary); }
+    brand = { logo_url: tb.logo_url || '' };
+  } else if (!tenantPage()) {
     config.site_name = (lang === 'ar' ? site.name_ar : site.name_en) || site.name_ar || 'NX Orbit';
   }
   var tagline = $('[data-brand-tagline]');
-  if (tagline) tagline.textContent = (lang === 'ar' ? site.tagline_ar : site.tagline_en) ||
-    STR[lang].tagline;
+  if (tagline) tagline.textContent = tenantPage() ? tenantTagline(lang)
+    : ((lang === 'ar' ? site.tagline_ar : site.tagline_en) || STR[lang].tagline);
   if (brand.logo_url) {
     $all('.brand-mark').forEach(function (svg) {
       var img = document.createElement('img');
@@ -2356,6 +2465,8 @@ api('/api/orbit/config').then(function (data) {
     if (data.contact_email !== undefined) config.contact_email = data.contact_email;
     if (data.mail_configured !== undefined) config.mail_configured = data.mail_configured;
     if (data.store) config.store = data.store;
+    if (data.tenant !== undefined) config.tenant = data.tenant;
+    if (tenantCfg()) config.contact_email = tenantSettings().contact_email || null;
   }
   configLoaded = true;
   applyBrand();

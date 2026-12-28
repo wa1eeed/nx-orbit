@@ -142,6 +142,13 @@ Blog resource: see `blog/README.md` (`MCP_TOKEN`, `R2_*`, `SITE_URL`,
 
 ## Deploy on Coolify
 
+Standing instruction from the owner (2026-12-29): changes for this Orbit
+project are pushed to `main` and deployed without asking for approval in
+chat first («ادفع دايم لهالمشروع دون الحاجه لطلب الموافقه»). This applies
+to Orbit only, never to the NX website (nx.sa). A system approval card
+may still appear for the push tool itself; that is outside the project's
+control.
+
 One project, three resources, nothing shared with the NX website project:
 
 1. **Database**: PostgreSQL 16 resource, its own database and credentials.
