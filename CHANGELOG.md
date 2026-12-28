@@ -12,6 +12,14 @@
   self-hosted data-URI `fonts.css` (OFL, from Waleed's Tajawal.zip);
   blog now loads the same self-hosted file instead of relying on the
   borrowed shell's Google Fonts. Asset versions bumped for cache.
+- Font visibility fix: Tajawal was already the platform font, so the
+  conversion was barely perceptible and stale asset versions
+  (`fonts.css?v=2`, unversioned `styles.css`) let browsers keep old
+  files. All asset versions bumped again (fonts v3, identity v4,
+  landing v5, creativity v2, styles v2, app/subscriber/admin/blog),
+  `fonts.css` preloaded, hero headline strengthened to Tajawal Black
+  900 at clamp(38px,5.4vw,64px). Verified computed Tajawal 900 +
+  `document.fonts.check` true for 400/800/900.
 
 ## [Unreleased] — 2026-12-28 (creativity raise: motion, icons, navbar auth, rich footer)
 

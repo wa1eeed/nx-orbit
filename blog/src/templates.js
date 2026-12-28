@@ -210,9 +210,10 @@ ${imageMeta}
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 ${shell.fonts}
 ${shell.css}
-<link rel="stylesheet" href="${config.siteUrl}/admin/_a/vendor/fonts.css?v=2">
+<link rel="preload" as="style" href="${config.siteUrl}/admin/_a/vendor/fonts.css?v=3">
+<link rel="stylesheet" href="${config.siteUrl}/admin/_a/vendor/fonts.css?v=3">
 <link rel="stylesheet" href="/${lang}/blog/_a/blog.css?v=${assetsV}">
-<link rel="stylesheet" href="/${lang}/blog/_a/identity.css?v=3">
+<link rel="stylesheet" href="/${lang}/blog/_a/identity.css?v=4">
 ${shell.icons}
 ${shell.theme}
 ${(jsonld || []).map((j) => `<script type="application/ld+json">${JSON.stringify(j).replace(/</g, '\\u003c')}</script>`).join('\n')}
