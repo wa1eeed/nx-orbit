@@ -1,33 +1,17 @@
 # Changelog
 
-## [Unreleased] — 2026-12-28 (Buffer publish probe during a limit pause)
+## [Unreleased] — 2026-12-28 (anti-AI-slop design pass)
 
-- Refinement of owner 6.178: a Buffer 429 still pauses automatic sync for
-  the full `pause_hours`, but publishing no longer waits it out blindly.
-  New Buffer-card setting «تجربة النشر أثناء الإيقاف كل» (`publish_probe_hours`,
-  default 1, allowed 0–12, 0 = full pause): while the pause is active,
-  deliver probes with at most one otherwise-deliverable approved post per
-  interval (first probe one interval after the pause started), only when a
-  post is actually waiting — no waiting post means no call, and a probe
-  never triggers a sync. Success clears the pause; another 429 renews the
-  sync pause and spaces the next probe; a non-429 failure keeps the
-  existing fail handling and still spends the probe, so a broken post is
-  not probed repeatedly. Probe calls are counted, and counter/pause/probe
-  state stays scoped per Buffer account with tenant posts excluded. The
-  card status shows the sync pause end and the next publish-probe time.
-  Admin asset version bumped (v65). No migration.
-
-## [Unreleased] — 2026-12-28 (Buffer sync settings and API quota guard)
-
-- Ported from NX: Buffer sync no longer polls every 15 minutes (that alone
-  burned 5,760 of the free plan's 3,000 API calls per 30 days). Automatic
-  sync runs at editable Asia/Riyadh times (default 08:00, 14:00, 19:30,
-  23:40) with one combined posts query per sync, a rolling 30-day call
-  counter with a 2,400 budget guard pausing automatic sync only, and a
-  12-hour circuit breaker after a Buffer limit response (manual sync/test
-  may probe once). Settings and live estimate/status are in the Buffer
-  card. Usage state is scoped per Buffer account; tenant social posts are
-  never delivered through the owner's Buffer connection. No migration.
+- Audited Orbit against the anti-slop repos Waleed shared (impeccable,
+  taste-skill, hallmark, emilkowalski/skills, anthropics frontend-design,
+  no-slop-ui); findings and fixes in `docs/DESIGN-AUDIT.md`.
+- Identity evolved from generic violet/lavender to ownable warm paper,
+  deep ink-navy, brass gold and petrol teal; solid buttons, no gradient
+  fills/glow/glass, icon tiles removed in favour of hairline-rule icons,
+  editorial eyebrow labels, flattened product mockups, purposeful
+  ease-out motion (160-450ms, no infinite loops), dashboard density pass.
+  `frontend/anti-slop.css` loads last on landing/tenant/app/admin/auth
+  and is appended to blog identity; asset versions bumped.
 
 ## [Unreleased] — 2026-12-28 (Tajawal everywhere)
 

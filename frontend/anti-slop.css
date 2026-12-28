@@ -1,0 +1,148 @@
+/* Anti-slop pass 2026-12-28 — principles distilled from impeccable,
+   taste-skill, hallmark, emilkowalski/skills, anthropics frontend-design,
+   no-slop-ui (see docs/DESIGN-AUDIT.md). Loaded LAST on every surface.
+   Identity: warm paper, deep ink-navy, brass gold, petrol teal.
+   Rules applied: no purple/blue gradients, no gradient buttons, no
+   rounded icon tile above every heading, no cards-in-cards chrome,
+   flat surfaces + hairline borders, purposeful motion only
+   (ease-out entrances 160–450ms, no infinite float/glow/pulse). */
+:root{
+  --as-paper:#faf6ee; --as-paper2:#f3eddf; --as-ink:#17233b; --as-navy:#1b2a4a;
+  --as-navy2:#131f38; --as-gold:#a8740a; --as-gold-bright:#c98f16;
+  --as-teal:#0e6b5c; --as-teal2:#0a5546; --as-line:#e0d5bd; --as-muted:#44506b;
+  --as-ease:cubic-bezier(.23,1,.32,1);
+}
+:root[data-theme="teal"],html[data-app-theme="dark"],html[data-admin-theme="dark"]{
+  --as-paper:#101623; --as-paper2:#182136; --as-ink:#f2eee3; --as-navy:#24365e;
+  --as-gold:#e3b34c; --as-gold-bright:#eec26a; --as-teal:#4cc2a6; --as-line:#2c3a5c; --as-muted:#b9c2d8;
+}
+body{background:var(--as-paper)}
+::selection{background:var(--as-gold-bright);color:#17233b}
+
+/* flat, solid actions — gradients were the loudest AI tell */
+.btn--gold,.btn--register,.btn--dashboard,.btn.primary,.btn--teal{
+  background:var(--as-navy)!important;border:1.5px solid var(--as-navy)!important;
+  color:#fff!important;box-shadow:none!important;border-radius:10px}
+.btn--gold:hover,.btn--register:hover,.btn--dashboard:hover,.btn.primary:hover{
+  background:var(--as-navy2)!important;transform:translateY(-1px)}
+.btn--teal{background:var(--as-teal)!important;border-color:var(--as-teal)!important}
+.btn--teal:hover{background:var(--as-teal2)!important}
+.btn{border-radius:10px;transition:transform .16s var(--as-ease),background .16s,border-color .16s}
+.btn:active{transform:scale(.98)}
+.btn--login{color:var(--as-ink);border-color:var(--as-line)}
+.btn--login:hover{background:var(--as-paper2);border-color:var(--as-gold)}
+.primary-nav a::after{background:var(--as-gold-bright);height:2px}
+.primary-nav a[aria-current="page"]{background:transparent;color:var(--as-ink);font-weight:800}
+.primary-nav a[aria-current="page"]::after{transform:scaleX(1)}
+:focus-visible{outline:3px solid var(--as-gold-bright);outline-offset:3px}
+
+/* eyebrow: editorial label with rule, not a pill badge */
+.hero .eyebrow,.section-head .eyebrow{background:transparent;border:0;border-radius:0;
+  box-shadow:none;padding:0;color:var(--as-gold);letter-spacing:.02em;min-height:0}
+.hero .eyebrow::before,.section-head .eyebrow::before{content:"";width:28px;height:2px;
+  background:var(--as-gold-bright);margin-inline-end:10px;flex:none}
+.hero h1 .accent{color:var(--as-gold)}
+.hero h1 .accent-teal{color:var(--as-teal)}
+.hero-points li{background:transparent;border:0;border-radius:0;padding:2px 0;color:var(--as-muted)}
+.hero-points .dot{background:var(--as-teal);animation:none;box-shadow:none}
+
+/* benefits/steps: no icon tile — icon sits on a hairline rule */
+.z-benefit,.z-step,.service-card,.step-card,.faq-item,.panel,.state-card{
+  border:1px solid var(--as-line);border-radius:14px;box-shadow:none;background:#fff}
+:root[data-theme="teal"] .z-benefit,:root[data-theme="teal"] .z-step,
+:root[data-theme="teal"] .service-card,:root[data-theme="teal"] .faq-item{background:var(--as-paper2)}
+.z-benefit::before,.z-step::before{display:none}
+.z-benefit:hover,.z-step:hover,.service-card:hover{transform:translateY(-3px);
+  box-shadow:0 14px 30px rgba(23,35,59,.10);border-color:var(--as-gold-bright)}
+.z-ico{width:auto;height:auto;border-radius:0;background:transparent!important;border:0;
+  justify-content:start;place-items:start;color:var(--as-gold);margin-bottom:14px;
+  padding-bottom:14px;border-bottom:2px solid var(--as-line)}
+.z-ico .ico{width:34px;height:34px}
+.z-benefit:nth-child(2) .z-ico,.z-step:nth-child(2) .z-ico{color:var(--as-teal)}
+.z-benefit:nth-child(3) .z-ico,.z-step:nth-child(3) .z-ico{color:var(--as-navy)}
+.z-benefit:nth-child(4) .z-ico,.z-step:nth-child(4) .z-ico{color:var(--as-gold)}
+.z-benefit:hover .z-ico,.z-step:hover .z-ico{transform:none}
+.z-step{text-align:start}.z-step .z-ico{margin-inline:0}
+.z-feat-ico{width:auto;height:auto;border-radius:0;background:transparent!important;border:0;color:var(--as-gold)}
+.z-feature:nth-child(even) .z-feat-ico{color:var(--as-teal)}
+.z-feature:hover .z-feat-ico{transform:none}
+.z-num{background:none;-webkit-background-clip:initial;color:transparent;
+  -webkit-text-stroke:2px var(--as-gold-bright);font-size:48px}
+.z-feature ul li::before{color:var(--as-teal)}
+
+/* product mock: flat, honest chrome, no nested card soup */
+.mock{border:1px solid var(--as-line);border-radius:14px;box-shadow:0 24px 48px rgba(23,35,59,.14)}
+.mock-bar{background:var(--as-paper2)}
+.mock-bar i{background:#d8c9a8!important}.mock-bar i:nth-child(2){background:#c3cede!important}
+.mock-bar i:nth-child(3){background:var(--as-teal)!important}
+.mock-kpi,.mock-chart,.mock-row{background:transparent;border:1px solid var(--as-line);border-radius:10px}
+.mock-chart i{background:var(--as-navy);animation:c-bar .7s var(--as-ease) both}
+.mock-chart i:nth-child(3n){background:var(--as-gold-bright)}
+.mock-ava{background:var(--as-paper2);color:var(--as-navy);border-radius:8px}
+.mock-pill{background:#e2efe9;color:#0a5546}
+.mock-pill.violet{background:var(--as-paper2);color:var(--as-navy)}
+.mock-pill.amber{background:#f6ecd4;color:#7a5606}
+.mock-side span.on{background:var(--as-navy)}
+.hero-glow{display:none}
+.float-chip{animation:none;border:1px solid var(--as-line);border-radius:12px;
+  box-shadow:0 16px 34px rgba(23,35,59,.16)}
+.float-chip .fc-ico{background:#e2efe9;color:var(--as-teal);border-radius:8px}
+.float-chip--book .fc-ico{background:#f6ecd4;color:var(--as-gold)}
+.hero-visual .mock{transition:transform .35s var(--as-ease)}
+
+/* audience: solid ink/teal/brass panels with orbit ring motif, no gradients */
+.z-aud{border:1px solid var(--as-line);border-radius:14px;box-shadow:none}
+.z-aud-visual{position:relative;overflow:hidden}
+.z-aud-visual::after{content:"";position:absolute;width:230px;height:230px;border-radius:50%;
+  border:1.5px solid rgba(255,255,255,.28);inset-inline-end:-90px;top:-110px}
+.z-aud:nth-child(1) .z-aud-visual{background:var(--as-navy)}
+.z-aud:nth-child(2) .z-aud-visual{background:var(--as-teal2)}
+.z-aud:nth-child(3) .z-aud-visual{background:#8a5f08}
+.z-aud:nth-child(4) .z-aud-visual{background:#24365e}
+.z-aud-visual .ico{width:72px;height:72px;filter:none;transition:transform .3s var(--as-ease)}
+.z-aud:hover .z-aud-visual .ico{transform:translateY(-5px)}
+.z-pay{border:1px solid var(--as-line);border-radius:14px;box-shadow:none}
+.z-pay span{background:transparent;border-color:var(--as-line);border-radius:8px}
+.z-pay span:hover{transform:none;border-color:var(--as-gold-bright);color:var(--as-ink)}
+.cta-band{background:var(--as-navy);border-radius:16px}
+.cta-band::after{border-color:rgba(255,255,255,.08)}
+.cta-band p{color:#d5dbe9}
+
+/* footer: solid ink, brass rules, no glow/glass */
+.site-footer{background:#101623}
+.site-footer::before{display:none}
+.footer-cta{background:transparent;border:1px solid #2c3a5c;border-radius:16px;backdrop-filter:none}
+.footer-cta .eyebrow{background:transparent;border:0;color:var(--as-gold-bright)}
+.footer-col h3::after{background:var(--as-gold-bright)}
+.footer-col a{color:#c3cede}.footer-col a:hover{color:#fff;transform:none}
+.footer-brand p,.footer-contact li,.footer-contact a{color:#aeb9cf}
+.footer-social{background:transparent;border-color:#2c3a5c;border-radius:10px}
+.footer-social:hover{background:var(--as-gold-bright);color:#17233b;transform:translateY(-2px)}
+.footer-contact .ico,.footer-trust .ico{color:#4cc2a6}
+.pay-mark{color:var(--as-navy);border-radius:6px}
+.pay-mark:hover{transform:none}
+.footer-top-btn{background:var(--as-gold-bright);color:#17233b;border-radius:10px;box-shadow:none}
+.footer-top-btn:hover{transform:translateY(-2px)}
+
+/* motion with purpose (Emil): ease-out, short, interruptible, no loops */
+.rv{transform:translateY(16px);transition:opacity .45s var(--as-ease),transform .45s var(--as-ease)}
+.rv-l{transform:translateX(20px)}.rv-r{transform:translateX(-20px)}
+[dir="ltr"] .rv-l{transform:translateX(-20px)}[dir="ltr"] .rv-r{transform:translateX(20px)}
+.rv.in{transform:none}
+.faq-body{animation:c-faq .22s var(--as-ease)}
+.site-header.is-scrolled{box-shadow:0 6px 24px rgba(23,35,59,.10);backdrop-filter:blur(10px)}
+
+/* dashboards: density + usability over decoration */
+.side,.sidebar{background:#101623!important}
+.snav-a.on::before,.side a.active::before{background:var(--as-gold-bright)}
+.card,.kpi,.module-card,.chart-card,.auth-card{border-radius:12px;box-shadow:none;
+  border:1px solid var(--as-line)}
+input,select,textarea{border-radius:8px}
+table{font-variant-numeric:tabular-nums}
+.empty-state,.state-card{border-style:dashed;background:transparent}
+.auth-card{box-shadow:0 24px 48px rgba(23,35,59,.14)}
+@media (prefers-reduced-motion:reduce){
+  .rv{opacity:1;transform:none;transition:none}
+  .float-chip,.mock-chart i,.faq-body{animation:none}
+  .btn:hover,.z-benefit:hover,.z-step:hover,.service-card:hover{transform:none}
+}
