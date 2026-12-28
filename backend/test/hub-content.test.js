@@ -8,7 +8,7 @@ const zlib = require('node:zlib');
 
 const R2 = 'https://pub-c9deab024d154a8e802f9651f954ec00.r2.dev';
 let pool, server, base, out, aiToken, admin, S, E, C;
-const W = { fires: [], fireStatus: 200, blog: new Map(), buffer: new Map(), uploads: 0, lose: false, calls: [], bufferCalls: 0, bufferLimit: false };
+const W = { fires: [], fireStatus: 200, blog: new Map(), buffer: new Map(), uploads: 0, lose: false, calls: [], bufferCalls: 0, bufferLimit: false, uploadRefuse: false };
 let n = 0; const oid = () => (++n).toString(16).padStart(24, '0');
 
 function png(w, h) { const b = Buffer.alloc(33); b.writeUInt32BE(0x89504E47, 0); b.writeUInt32BE(0x0D0A1A0A, 4); b.writeUInt32BE(13, 8); b.write('IHDR', 12, 'latin1'); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; }
@@ -24,7 +24,7 @@ function outside(req, res) {
     if (req.url.startsWith('/instant/')) { W.fires.push({ instant: req.url, text: JSON.parse(b).text, auth: req.headers.authorization }); return J(200, { session_url: 'https://provider.example/s1' }); }
     if (req.url.startsWith('/claude/')) { W.fires.push({ text: JSON.parse(b).text, auth: req.headers.authorization }); return W.fireStatus === 200 ? J(200, { claude_code_session_url: 'https://claude.ai/code/session_1' }) : J(W.fireStatus, { error: { message: 'no' } }); }
     if (req.url.startsWith('/media/')) { const m = /(\d+)x(\d+)\.(png|mp4)/.exec(req.url); if (!m) { res.writeHead(404); return res.end(); } res.writeHead(206); return res.end((m[3] === 'png' ? png : mp4)(+m[1], +m[2])); }
-    if (req.url === '/buffer-upload') { W.bufferCalls++; if (W.bufferLimit) return J(429, {}); W.uploads++; return J(200, { id: `asset${W.uploads}`, status: 'ready' }); }
+    if (req.url === '/buffer-upload') { W.bufferCalls++; if (W.bufferLimit) return J(429, {}); if (W.uploadRefuse) return J(400, {}); W.uploads++; return J(200, { id: `asset${W.uploads}`, status: 'ready' }); }
     if (req.url.startsWith('/blog/')) {
       if (req.url !== '/blog/blog-secret-key-1') return J(403, {});
       const { name, arguments: a } = JSON.parse(b).params; W.calls.push(name); const ok = (o) => J(200, { result: { content: [{ type: 'text', text: JSON.stringify(o) }] } });
@@ -540,15 +540,17 @@ test('buffer sync settings: defaults, validation, and the daily schedule (owner 
   const c = ok(await ui('GET', '/connections'));
   assert.deepEqual(c.buffer.sync.times, ['08:00', '14:00', '19:30', '23:40'], 'four syncs a day by default, not 96');
   assert.equal(c.buffer.sync.enabled, true); assert.equal(c.buffer.sync.monthly_budget, 2400);
-  assert.equal(c.buffer.sync.pause_hours, 12); assert.equal(c.buffer.sync.estimated_monthly_calls, 120);
+  assert.equal(c.buffer.sync.pause_hours, 12); assert.equal(c.buffer.sync.publish_probe_hours, 1, 'publish probe every hour by default'); assert.equal(c.buffer.sync.estimated_monthly_calls, 120);
   assert.ok(c.buffer.sync.calls_30d > 0, 'calls the Hub already made are counted');
   for (const sync of [{ times: ['25:00'] }, { times: [] }, { times: Array.from({ length: 13 }, (_, i) => `${String(i).padStart(2, '0')}:00`) },
-    { monthly_budget: 50 }, { monthly_budget: 100001 }, { pause_hours: 0 }, { pause_hours: 73 }, { enabled: 'yes' }])
+    { monthly_budget: 50 }, { monthly_budget: 100001 }, { pause_hours: 0 }, { pause_hours: 73 }, { publish_probe_hours: -1 }, { publish_probe_hours: 13 }, { publish_probe_hours: 1.5 }, { enabled: 'yes' }])
     assert.equal((await ui('PUT', '/connections', { buffer: { sync } })).status, 400, JSON.stringify(sync));
   const saved = ok(await ui('PUT', '/connections', { buffer: { sync: { times: ['19:30', '08:00', '08:00'] } } }));
   assert.deepEqual(saved.buffer.sync.times, ['08:00', '19:30'], 'deduplicated and sorted');
   assert.equal(saved.buffer.sync.estimated_monthly_calls, 60);
-  ok(await ui('PUT', '/connections', { buffer: { sync: { enabled: true, times: ['08:00', '14:00', '19:30', '23:40'], monthly_budget: 2400, pause_hours: 12 } } }));
+  assert.equal(ok(await ui('PUT', '/connections', { buffer: { sync: { publish_probe_hours: 0 } } })).buffer.sync.publish_probe_hours, 0, '0 = full pause is a valid setting');
+  assert.equal(ok(await ui('PUT', '/connections', { buffer: { sync: { publish_probe_hours: 12 } } })).buffer.sync.publish_probe_hours, 12);
+  ok(await ui('PUT', '/connections', { buffer: { sync: { enabled: true, times: ['08:00', '14:00', '19:30', '23:40'], monthly_budget: 2400, pause_hours: 12, publish_probe_hours: 1 } } }));
   const times = C.BUFFER_SYNC_DEFAULTS.times;
   assert.equal(E.syncSlotDue(times, null, S.at('2026-12-28', '09:00')), '2026-12-28T08:00');
   assert.equal(E.syncSlotDue(times, '2026-12-28T08:00', S.at('2026-12-28', '09:00')), null, 'a done slot never repeats');
@@ -645,5 +647,133 @@ test('buffer usage is scoped per account; tenant posts never use the owner Buffe
   assert.equal((await q1('SELECT status FROM content_items WHERE id=$1', [id])).status, 'approved');
   await pool.query('DELETE FROM content_items WHERE id=$1', [id]);
   await pool.query('DELETE FROM saas_tenants WHERE id=$1', [tenant]);
+  await pool.query(`DELETE FROM settings WHERE key='buffer_api_usage'`);
+});
+
+// Publish-probe helpers (owner 6.178 refinement): write the per-account usage state
+// directly to simulate pause/probe times; Buffer itself stays the local stub.
+const iso = (ms) => new Date(Date.now() + ms).toISOString();
+async function setUsage(accounts) {
+  await pool.query(`INSERT INTO settings(key, value) VALUES ('buffer_api_usage', $1::jsonb)
+    ON CONFLICT (key) DO UPDATE SET value = $1::jsonb`, [JSON.stringify({ accounts })]);
+}
+const pausedUsage = (fromMs, untilMs, extra = {}) => ({ 'org:org1': { days: { [C.riyadhDay()]: 5 },
+  paused_from: iso(fromMs), paused_until: iso(untilMs), pause_reason: 'limit',
+  last_pause: { from: iso(fromMs), until: iso(untilMs), reason: 'limit' }, ...extra } });
+const approvedPost = async (text, when = `now() + interval '2 days'`, extra = '') => (await q1(
+  `INSERT INTO content_items(stream, kind, status, title, publish_at, channel, text, created_by ${extra ? ', media' : ''})
+   VALUES ('social','post','approved','x',${when},'twitter',$1,'t' ${extra ? `, $2::jsonb` : ''}) RETURNING id`,
+  extra ? [text, extra] : [text])).id;
+const statusOf = async (id) => (await q1('SELECT status FROM content_items WHERE id=$1', [id])).status;
+async function probeSetup(probeHours = 1) {
+  ok(await ui('PUT', '/connections', { buffer: { sync: { publish_probe_hours: probeHours, pause_hours: 12 } } }));
+  await pool.query(`UPDATE content_items SET status='cancelled' WHERE status='approved'`);
+  W.bufferLimit = false; W.uploadRefuse = false; E.state.essentialSyncAt = 0;
+}
+
+test('buffer publish probe: no waiting post, no call; one waiting post probes once and success clears the pause (owner 6.178)', async () => {
+  await probeSetup(1);
+  await setUsage(pausedUsage(-2 * 3600e3, 10 * 3600e3)); // pause started 2h ago: a probe is due
+  W.bufferCalls = 0; await E.deliver();
+  assert.equal(W.bufferCalls, 0, 'no waiting approved post: zero probe calls');
+  assert.equal((await C.bufferUsage()).last_publish_probe_at, null, 'probe not spent with nothing waiting');
+  W.bufferCalls = 0; await E.sync(false);
+  assert.equal(W.bufferCalls, 0, 'automatic sync stays paused while a publish probe is due');
+  const c = ok(await ui('GET', '/connections'));
+  assert.equal(c.buffer.sync.paused, true); assert.ok(c.buffer.sync.next_publish_probe_at, 'card status carries the next probe time');
+  assert.ok(Math.abs(new Date(c.buffer.sync.next_publish_probe_at) - (Date.now() - 3600e3)) < 60e3, 'first probe one interval after the pause started');
+  const id1 = await approvedPost('منشور تجربة النشر الأول');
+  const id2 = await approvedPost('منشور ينتظر بعد التجربة', `now() + interval '2 days 1 hour'`);
+  W.bufferCalls = 0; await E.deliver();
+  assert.equal(W.bufferCalls, 1, 'exactly one post attempted per probe');
+  assert.equal(await statusOf(id1), 'scheduled'); assert.equal(await statusOf(id2), 'approved', 'second post waits for the next tick');
+  const usage = await C.bufferUsage();
+  assert.equal(usage.paused, false, 'a successful probe clears the pause');
+  assert.equal(usage.calls_30d, 6, 'the probe call is counted (5 seeded + 1)');
+  assert.ok(usage.last_publish_probe_at);
+  await E.deliver();
+  assert.equal(await statusOf(id2), 'scheduled', 'normal delivery resumes once the pause is cleared');
+  await pool.query(`UPDATE content_items SET status='cancelled' WHERE id = ANY($1)`, [[id1, id2]]);
+  await pool.query(`DELETE FROM settings WHERE key='buffer_api_usage'`);
+});
+
+test('buffer publish probe: repeated 429 spaces probes, 0 is a full pause, non-429 failure is not re-probed (owner 6.178)', async () => {
+  await probeSetup(1);
+  const id = await approvedPost('منشور يصطدم بالحد كل مرة');
+  await setUsage(pausedUsage(-2 * 3600e3, 10 * 3600e3));
+  W.bufferLimit = true; W.bufferCalls = 0; await E.deliver();
+  assert.equal(W.bufferCalls, 1, 'due probe attempted once');
+  let usage = await C.bufferUsage();
+  assert.equal(usage.paused, true); assert.equal(await statusOf(id), 'approved');
+  assert.ok((new Date(usage.paused_until) - Date.now()) / 3600e3 > 11, 'another 429 renews the sync pause');
+  assert.equal(usage.calls_30d, 6, 'the failed probe is counted too');
+  W.bufferCalls = 0; await E.deliver();
+  assert.equal(W.bufferCalls, 0, 'no second probe inside the interval');
+  await setUsage(pausedUsage(-2 * 3600e3, 10 * 3600e3, { last_publish_probe_at: iso(-61 * 60e3) }));
+  W.bufferCalls = 0; await E.deliver();
+  assert.equal(W.bufferCalls, 1, 'next probe only after another interval');
+  W.bufferCalls = 0; await E.deliver(); assert.equal(W.bufferCalls, 0);
+  // 0 = off: full pause even with a waiting post and the limit lifted.
+  await probeSetup(0);
+  await pool.query(`UPDATE content_items SET status='approved' WHERE id=$1`, [id]);
+  await setUsage(pausedUsage(-2 * 3600e3, 10 * 3600e3, { last_publish_probe_at: iso(-2 * 3600e3) }));
+  W.bufferLimit = false; W.bufferCalls = 0; await E.deliver();
+  assert.equal(W.bufferCalls, 0, 'probe off: no publish call during the pause');
+  assert.equal(await statusOf(id), 'approved');
+  assert.equal(ok(await ui('GET', '/connections')).buffer.sync.next_publish_probe_at, null, 'no next probe shown when off');
+  // Non-429 failure: the broken post fails by the existing handling, the probe is spent,
+  // the next post is not attempted in the same pass, and nothing re-probes inside the interval.
+  await probeSetup(1);
+  await pool.query(`UPDATE content_items SET status='approved' WHERE id=$1`, [id]);
+  const broken = await approvedPost('منشور مكسور الصورة', `now() + interval '1 day'`,
+    JSON.stringify([{ type: 'image', url: 'https://example.com/broken.png' }]));
+  await setUsage(pausedUsage(-2 * 3600e3, 10 * 3600e3, { last_publish_probe_at: iso(-2 * 3600e3) }));
+  W.uploadRefuse = true; W.bufferCalls = 0; await E.deliver();
+  assert.equal(W.bufferCalls, 1, 'one attempt only');
+  assert.equal(await statusOf(broken), 'failed', 'existing fail handling for a broken post');
+  assert.equal(await statusOf(id), 'approved', 'next post not attempted in the same probe');
+  assert.equal((await C.bufferUsage()).paused, true, 'pause stands after a non-429 failure');
+  W.uploadRefuse = false; W.bufferCalls = 0; await E.deliver();
+  assert.equal(W.bufferCalls, 0, 'no repeated probing inside the interval');
+  await setUsage(pausedUsage(-2 * 3600e3, 10 * 3600e3, { last_publish_probe_at: iso(-61 * 60e3) }));
+  await E.deliver();
+  assert.equal(await statusOf(id), 'scheduled', 'the waiting post probes successfully after the interval');
+  assert.equal((await C.bufferUsage()).paused, false);
+  await pool.query(`UPDATE content_items SET status='cancelled' WHERE id=$1`, [id]);
+  await pool.query(`DELETE FROM settings WHERE key='buffer_api_usage'`);
+});
+
+test('buffer publish probe: tenant, expired and stream-off posts never spend the probe; other accounts stay isolated (owner 6.178)', async () => {
+  await probeSetup(1);
+  await setUsage(pausedUsage(-2 * 3600e3, 10 * 3600e3));
+  const tenant = (await q1(`INSERT INTO saas_tenants(name, slug) VALUES ('متجر تجربة','buffer-probe-test') RETURNING id`)).id;
+  const tenantPost = (await q1(`INSERT INTO content_items(tenant_id, stream, kind, status, title, publish_at, channel, text, created_by)
+    VALUES ($1,'social','post','approved','x',now() + interval '2 days','twitter','منشور مشترك أثناء الإيقاف','t') RETURNING id`, [tenant])).id;
+  const expired = await approvedPost('منشور فات موعده قبل الإيقاف', `now() - interval '5 hours'`);
+  W.bufferCalls = 0; await E.deliver();
+  assert.equal(W.bufferCalls, 0, 'tenant and expired posts make no probe call on the owner account');
+  assert.equal(await statusOf(tenantPost), 'approved'); assert.equal(await statusOf(expired), 'approved', 'nothing is failed during the pause');
+  assert.equal((await C.bufferUsage()).last_publish_probe_at, null, 'probe not spent on ineligible posts');
+  const id = await approvedPost('منشور ينتظر تشغيل البث');
+  await pool.query(`UPDATE content_streams SET enabled=false WHERE key='social'`);
+  W.bufferCalls = 0; await E.deliver();
+  assert.equal(W.bufferCalls, 0, 'stream off: no probe call');
+  assert.equal((await C.bufferUsage()).last_publish_probe_at, null);
+  await pool.query(`UPDATE content_streams SET enabled=true WHERE key='social'`);
+  await E.deliver();
+  assert.equal(await statusOf(id), 'scheduled', 'deliverable post probes once the stream is on');
+  assert.equal((await C.bufferUsage()).paused, false);
+  // Another account's pause and probe state never block or count against this one.
+  await setUsage({ 'org:other': { days: { [C.riyadhDay()]: 2999 }, paused_from: iso(-2 * 3600e3),
+      paused_until: iso(10 * 3600e3), pause_reason: 'limit', last_publish_probe_at: iso(-2 * 3600e3) },
+    'org:org1': { days: { [C.riyadhDay()]: 3 }, paused_until: null } });
+  const id2 = await approvedPost('منشور لا يمسه إيقاف حساب آخر', `now() + interval '3 days'`);
+  W.bufferCalls = 0; await E.deliver();
+  assert.equal(await statusOf(id2), 'scheduled', "another account's pause never blocks this one");
+  assert.equal((await C.bufferUsage()).calls_30d, 4, "only this account's calls count here");
+  assert.equal((await C.bufferUsage('org:other')).calls_30d, 2999);
+  await pool.query('DELETE FROM content_items WHERE id=$1', [tenantPost]);
+  await pool.query('DELETE FROM saas_tenants WHERE id=$1', [tenant]);
+  await pool.query(`UPDATE content_items SET status='cancelled' WHERE status='approved'`);
   await pool.query(`DELETE FROM settings WHERE key='buffer_api_usage'`);
 });

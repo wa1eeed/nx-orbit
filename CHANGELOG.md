@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased] — 2026-12-28 (Buffer publish probe during a limit pause)
+
+- Refinement of owner 6.178: a Buffer 429 still pauses automatic sync for
+  the full `pause_hours`, but publishing no longer waits it out blindly.
+  New Buffer-card setting «تجربة النشر أثناء الإيقاف كل» (`publish_probe_hours`,
+  default 1, allowed 0–12, 0 = full pause): while the pause is active,
+  deliver probes with at most one otherwise-deliverable approved post per
+  interval (first probe one interval after the pause started), only when a
+  post is actually waiting — no waiting post means no call, and a probe
+  never triggers a sync. Success clears the pause; another 429 renews the
+  sync pause and spaces the next probe; a non-429 failure keeps the
+  existing fail handling and still spends the probe, so a broken post is
+  not probed repeatedly. Probe calls are counted, and counter/pause/probe
+  state stays scoped per Buffer account with tenant posts excluded. The
+  card status shows the sync pause end and the next publish-probe time.
+  Admin asset version bumped (v65). No migration.
+
 ## [Unreleased] — 2026-12-28 (Buffer sync settings and API quota guard)
 
 - Ported from NX: Buffer sync no longer polls every 15 minutes (that alone

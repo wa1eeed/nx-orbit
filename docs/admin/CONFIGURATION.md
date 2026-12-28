@@ -74,10 +74,20 @@ polled: automatic sync runs at editable Asia/Riyadh times (default 08:00,
 14:00, 19:30, 23:40; 1–12 per day, one combined posts query per sync,
 ≈120 calls/month by default). Settings live in
 `content_connections.buffer.sync` (`enabled`, `times`, `monthly_budget`
-default 2400, `pause_hours` default 12). Runtime state (rolling 30-day
-call counter, pause, last sync) lives in `buffer_api_usage`, scoped per
-Buffer account (organization id, else key fingerprint): reaching the
-budget pauses automatic sync only, while a Buffer 429 opens a circuit
-breaker pausing all Buffer calls for `pause_hours` except one explicit
-manual sync/test probe. Tenant social posts (`content_items.tenant_id`
-set) are never delivered through the owner's Buffer connection.
+default 2400, `pause_hours` default 12, `publish_probe_hours` default 1,
+allowed 0–12). Runtime state (rolling 30-day call counter, pause, last
+sync, last publish probe) lives in `buffer_api_usage`, scoped per Buffer
+account (organization id, else key fingerprint): reaching the budget
+pauses automatic sync only, while a Buffer 429 opens a circuit breaker
+pausing automatic sync for the full `pause_hours`. Publishing may probe
+through that pause with at most one otherwise-deliverable approved post
+per `publish_probe_hours` interval (first probe one interval after the
+pause started; 0 = full pause), only when a post is waiting — no waiting
+post means no call, and a probe never triggers a sync. A successful probe
+clears the pause, another 429 renews it and spaces the next probe, and a
+non-429 failure keeps the existing fail handling while still spending the
+probe; probe calls are counted like any other. One explicit manual
+sync/test probe by the owner is also allowed through the pause. The
+Buffer card status shows the pause end and the next publish-probe time.
+Tenant social posts (`content_items.tenant_id` set) are never delivered
+through the owner's Buffer connection.

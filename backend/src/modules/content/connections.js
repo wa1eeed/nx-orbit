@@ -451,17 +451,20 @@ async function verifyBlogKey(callerToken, presented) {
 // 15 minutes (two calls each) alone needed 5,760 calls a month and exhausted the quota, so
 // automatic sync now runs at owner-chosen Riyadh times (four a day by default, one combined
 // query each), every call the Hub makes is counted in per-day buckets, automatic sync pauses
-// at an owner-set monthly budget, and a 429 opens a circuit breaker: no Buffer network call
-// at all until the pause ends, except one explicit manual sync/test probe by the owner.
-const BUFFER_SYNC_DEFAULTS = { enabled: true, times: ['08:00', '14:00', '19:30', '23:40'], monthly_budget: 2400, pause_hours: 12 };
+// at an owner-set monthly budget, and a 429 opens a circuit breaker: automatic sync pauses
+// for the full pause, and publishing may only probe with one waiting approved post per
+// publish-probe interval (owner 6.178 refinement), besides one explicit manual sync/test
+// probe by the owner. A successful probe clears the pause; another 429 renews it.
+const BUFFER_SYNC_DEFAULTS = { enabled: true, times: ['08:00', '14:00', '19:30', '23:40'], monthly_budget: 2400, pause_hours: 12, publish_probe_hours: 1 };
 /** Saved sync settings with defaults filled in; tolerant, for reading. */
 function bufferSyncSettings(buffer = {}) {
   const s = (buffer && buffer.sync) || {};
   const times = [...new Set((Array.isArray(s.times) ? s.times : []).map(x => String(x).trim()).filter(x => HM.test(x)))].sort().slice(0, 12);
-  const budget = Number(s.monthly_budget); const pause = Number(s.pause_hours);
+  const budget = Number(s.monthly_budget); const pause = Number(s.pause_hours); const probe = s.publish_probe_hours == null || s.publish_probe_hours === '' ? NaN : Number(s.publish_probe_hours); // missing means default 1, never 0/off
   return { enabled: s.enabled !== false, times: times.length ? times : [...BUFFER_SYNC_DEFAULTS.times],
     monthly_budget: Number.isInteger(budget) && budget >= 100 && budget <= 100000 ? budget : BUFFER_SYNC_DEFAULTS.monthly_budget,
-    pause_hours: Number.isInteger(pause) && pause >= 1 && pause <= 72 ? pause : BUFFER_SYNC_DEFAULTS.pause_hours };
+    pause_hours: Number.isInteger(pause) && pause >= 1 && pause <= 72 ? pause : BUFFER_SYNC_DEFAULTS.pause_hours,
+    publish_probe_hours: Number.isInteger(probe) && probe >= 0 && probe <= 12 ? probe : BUFFER_SYNC_DEFAULTS.publish_probe_hours };
 }
 /** Strict partial update of the sync settings, for saving. */
 function validBufferSync(v, cur) {
@@ -476,6 +479,7 @@ function validBufferSync(v, cur) {
   }
   if (v.monthly_budget !== undefined) { const n = Number(v.monthly_budget); if (!Number.isInteger(n) || n < 100 || n > 100000) throw bad('buffer.sync.monthly_budget must be 100 to 100000'); out.monthly_budget = n; }
   if (v.pause_hours !== undefined) { const n = Number(v.pause_hours); if (!Number.isInteger(n) || n < 1 || n > 72) throw bad('buffer.sync.pause_hours must be 1 to 72'); out.pause_hours = n; }
+  if (v.publish_probe_hours !== undefined) { const n = Number(v.publish_probe_hours); if (!Number.isInteger(n) || n < 0 || n > 12) throw bad('buffer.sync.publish_probe_hours must be 0 to 12'); out.publish_probe_hours = n; }
   return out;
 }
 // Runtime state (call counter, pause, last sync/slot) lives in its own settings key so counting
@@ -499,7 +503,9 @@ async function bufferUsage(accountId) {
   const calls = Object.entries(days).filter(([d]) => d >= from && d <= today).reduce((n, [, v]) => n + (Number(v) || 0), 0);
   const until = u.paused_until ? new Date(u.paused_until) : null;
   return { days, calls_30d: calls, paused: !!(until && until > new Date()), paused_until: until && until > new Date() ? u.paused_until : null,
+    paused_from: u.paused_from || (u.last_pause && u.last_pause.from) || null,
     pause_reason: until && until > new Date() ? (u.pause_reason || 'limit') : null, last_pause: u.last_pause || null,
+    last_publish_probe_at: u.last_publish_probe_at || null,
     last_sync_at: u.last_sync_at || null, last_slot: u.last_slot || null };
 }
 async function patchUsage(patch, accountId) {
@@ -533,6 +539,20 @@ async function setBufferPause(reason = 'limit', accountId) {
   return until;
 }
 const clearBufferPause = (accountId) => patchUsage({ paused_until: null, pause_reason: null }, accountId);
+const markPublishProbe = (accountId) => patchUsage({ last_publish_probe_at: new Date().toISOString() }, accountId);
+/** When deliver may next probe publishing through a limit pause, or null when probing is
+ *  off, no pause is active, or the pause ends first (publishing then resumes normally).
+ *  The first probe is one interval after the pause started; later probes are spaced one
+ *  interval from the previous attempt (a renewed 429 moves the pause start, so it spaces
+ *  the next probe too). A due time in the past means: probe as soon as a post waits. */
+function nextPublishProbeAt(usage, settings) {
+  if (!usage || !usage.paused || !settings || !(settings.publish_probe_hours > 0)) return null;
+  const from = Math.max(usage.paused_from ? +new Date(usage.paused_from) : 0,
+    usage.last_publish_probe_at ? +new Date(usage.last_publish_probe_at) : 0);
+  if (!from) return null;
+  const due = new Date(from + settings.publish_probe_hours * 3600e3);
+  return usage.paused_until && due > new Date(usage.paused_until) ? null : due.toISOString();
+}
 const markBufferSync = (slot) => patchUsage({ last_sync_at: new Date().toISOString(), ...(slot ? { last_slot: slot } : {}) });
 const markBufferSlot = (slot) => patchUsage({ last_slot: slot });
 function pausedError(until) {
@@ -646,7 +666,8 @@ function present(c, usage) {
       sync: { ...sync, estimated_monthly_calls: sync.times.length * 30,
         calls_30d: usage ? usage.calls_30d : null, budget_reached: usage ? usage.calls_30d >= sync.monthly_budget : false,
         last_sync_at: usage ? usage.last_sync_at : null, paused: usage ? usage.paused : false,
-        paused_until: usage ? usage.paused_until : null, pause_reason: usage ? usage.pause_reason : null } } };
+        paused_until: usage ? usage.paused_until : null, pause_reason: usage ? usage.pause_reason : null,
+        next_publish_probe_at: usage ? nextPublishProbeAt(usage, sync) : null } } };
 }
 async function get(actor) { requirePerm(actor, 'content.manage'); const c = await raw();
   return { ...present(c, await bufferUsage()), instant_starts: (await instantStarts(actor)).items, pass_registry: await passRegistry(c) }; }
@@ -783,4 +804,4 @@ async function test(actor, what) {
 }
 
 module.exports = { POLL_TIMES, STANDBY_TIMES, PASS_METHODS, linked, pollTimes, standbyTimes, validTimes, workerTokenId, workerInfo, eligibleExecutors, resolveExecutor, passRegistry, registerPass, touchCheckin, touchClaim, takeOrder, ORDER_AR, raw, get, save, test, fireClaude, fireExecutor, validateInstantUrl, instantStarts, saveInstantStart, removeInstantStart, testInstantStart, blog, blogReady, BLOG_CLIENT_TYPES, blogKeys, createBlogKey, testBlogKey, updateBlogKey, revealBlogKey, revokeBlogKey, verifyBlogKey, enabledChannels, listPosts, uploadByUrl, assetStatus, createPost, editPost, deletePost, CHANNELS,
-  BUFFER_SYNC_DEFAULTS, bufferSyncSettings, validBufferSync, bufferUsage, bufferGate, markBufferSync, markBufferSlot, riyadhDay };
+  BUFFER_SYNC_DEFAULTS, bufferSyncSettings, validBufferSync, bufferUsage, bufferGate, markBufferSync, markBufferSlot, markPublishProbe, nextPublishProbeAt, riyadhDay };

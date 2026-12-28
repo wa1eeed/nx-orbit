@@ -76,3 +76,16 @@ times with one combined query, a self-counted rolling budget guard, and a
 global: Orbit subscribers have no Buffer keys today, so the connection is
 the platform owner's, tenant posts are excluded from delivery through it,
 and a future per-tenant Buffer connection inherits isolation by account id.
+
+Refinement (approved 2026-12-28, extending 6.178): the circuit breaker
+pauses automatic sync for the full pause, but publishing probes through
+it — at most one otherwise-deliverable approved post per
+`publish_probe_hours` interval (default 1, 0 = full pause), first probe
+one interval after the pause started, and only when a post is waiting, so
+an idle pause costs zero calls and a waiting post is not held for the
+whole pause after the limit frees up. A probe is the normal deliver path
+for that one post and is counted; success clears the pause, another 429
+renews it and spaces the next probe, and a non-429 failure keeps the
+existing fail handling while still spending the probe. Probing never
+triggers a sync, and ineligible posts (tenant, expired before the pause,
+channel or stream off, no queue room) never spend it.
