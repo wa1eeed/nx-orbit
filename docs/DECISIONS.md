@@ -64,3 +64,15 @@ README, CHANGELOG, `docs/` and the OpenAPI spec update in the same batch
 as code. Generated references (`docs/admin/reference/`) are regenerated,
 never hand-edited; the docs-sync test enforces routes, env vars,
 migrations and version coverage.
+
+## Buffer sync is scheduled, quota-guarded, and owner-scoped
+
+Ported from NX (owner decision 6.178 there, approved 2026-12-28: NX first,
+then Orbit). Buffer's free-plan API quota (3,000 calls/30 days) is separate
+from its 10-queued-posts-per-channel limit; the inherited 15-minute sync
+polling alone needed 5,760 calls/month. Sync now runs at configured daily
+times with one combined query, a self-counted rolling budget guard, and a
+429 circuit breaker. Usage state is scoped per Buffer account, never
+global: Orbit subscribers have no Buffer keys today, so the connection is
+the platform owner's, tenant posts are excluded from delivery through it,
+and a future per-tenant Buffer connection inherits isolation by account id.

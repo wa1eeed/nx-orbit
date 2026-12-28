@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased] — 2026-12-28 (Buffer sync settings and API quota guard)
+
+- Ported from NX: Buffer sync no longer polls every 15 minutes (that alone
+  burned 5,760 of the free plan's 3,000 API calls per 30 days). Automatic
+  sync runs at editable Asia/Riyadh times (default 08:00, 14:00, 19:30,
+  23:40) with one combined posts query per sync, a rolling 30-day call
+  counter with a 2,400 budget guard pausing automatic sync only, and a
+  12-hour circuit breaker after a Buffer limit response (manual sync/test
+  may probe once). Settings and live estimate/status are in the Buffer
+  card. Usage state is scoped per Buffer account; tenant social posts are
+  never delivered through the owner's Buffer connection. No migration.
+
 ## [Unreleased] — 2026-12-28 (Tajawal everywhere)
 
 - All Orbit typography converted to Tajawal at Waleed's direction

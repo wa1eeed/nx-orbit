@@ -62,3 +62,22 @@ at rest. The docs-sync test fails if code reads a variable missing here.
 - `TAP_API_BASE` — Tap API base override (tests point it at a local fake).
 - `TRUST_PROXY` — Trust proxy headers (Coolify/Traefik).
 - `WEBHOOK_SECRET` — Generic webhook signing secret.
+
+## Buffer sync and API quota guard
+
+Buffer is the platform owner's social publishing connection (super admin →
+AI & connections → Blog & social → Buffer card); subscribers have no Buffer
+keys today, and the scheduled content engine stays off in Orbit until the
+owner enables it. The free Buffer plan allows 10 queued posts per channel
+but only 3,000 API calls per rolling 30 days, so sync is scheduled, not
+polled: automatic sync runs at editable Asia/Riyadh times (default 08:00,
+14:00, 19:30, 23:40; 1–12 per day, one combined posts query per sync,
+≈120 calls/month by default). Settings live in
+`content_connections.buffer.sync` (`enabled`, `times`, `monthly_budget`
+default 2400, `pause_hours` default 12). Runtime state (rolling 30-day
+call counter, pause, last sync) lives in `buffer_api_usage`, scoped per
+Buffer account (organization id, else key fingerprint): reaching the
+budget pauses automatic sync only, while a Buffer 429 opens a circuit
+breaker pausing all Buffer calls for `pause_hours` except one explicit
+manual sync/test probe. Tenant social posts (`content_items.tenant_id`
+set) are never delivered through the owner's Buffer connection.
