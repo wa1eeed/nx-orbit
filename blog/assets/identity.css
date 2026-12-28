@@ -1,12 +1,12 @@
 /* NX Orbit identity 2026-12-28 — clean light professional SaaS style
-   (Zid-like rhythm per Waleed: white/lavender surfaces, deep violet ink,
-   violet primary, fresh green accent; subtle transitions only).
+   (warm paper surfaces, ink-navy primary, copper brass, petrol accent;
+   subtle transitions only).
    Loaded LAST on every surface: storefront, tenant pages, /app, /admin,
    auth, blog. Tokens only + component polish; layout lives in each sheet.
    Contrast: body ink on bg >14:1, muted >8:1, white on primary >7:1. */
 :root{
   --id-primary:#1b2a4a; --id-primary-2:#a8740a; --id-deep:#101623;
-  --id-accent:#00875a; --id-accent-bright:#00c853; --id-coral:#b3541e;
+  --id-accent:#0e6b5c; --id-accent-bright:#128a73; --id-coral:#b3541e;
   --id-bg:#faf6ee; --id-bg2:#f5efe1; --id-surface:#ffffff; --id-surface2:#faf6ee;
   --id-ink:#17233b; --id-muted:#44506b; --id-faint:#55617c; --id-line:#e0d5bd;
   --radius:20px; --radius-sm:14px;
@@ -19,17 +19,17 @@
   --line:#d8c9a8; --line-soft:#e0d5bd;
   --text:#17233b; --muted:#44506b; --faint:#55617c;
   --gold:#1b2a4a; --gold-strong:#131f38; --gold-ink:#ffffff;
-  --teal:#00694a; --teal-ink:#ffffff;
+  --teal:#0e6b5c; --teal-ink:#ffffff;
   --danger:#9c2410; --danger-bg:#fdeeea; --danger-line:#e8a08e; --danger-text:#7c1a0a;
   --success:#14532d; --success-bg:#e6f6ec; --success-line:#5da87c; --success-text:#14532d;
   --warn:#6b4e00; --warn-bg:#fdf3d7; --warn-line:#c9a227; --warn-text:#5c4300;
   --info-bg:#f3eddf; --info-line:#c9a44e; --info-text:#1b2a4a;
   --header-bg:rgba(255,255,255,.94); --footer-bg:#101623;
   --glass:rgba(255,255,255,.96); --chip-bg:#ffffff;
-  --glow-gold:rgba(168,116,10,.12); --glow-teal:rgba(0,200,83,.10);
-  --placeholder:#6b7690; --link-hover:#0f1a30; --teal-hover:#00573d;
+  --glow-gold:rgba(168,116,10,.12); --glow-teal:rgba(14,107,92,.08);
+  --placeholder:#6b7690; --link-hover:#0f1a30; --teal-hover:#0a5546;
   --accent-a:#a8740a; --accent-b:#1b2a4a; --accent-c:#131f38;
-  --ring:rgba(0,135,90,.30); --ring-line:rgba(27,42,74,.35); --ring-gold:rgba(27,42,74,.40);
+  --ring:rgba(14,107,92,.30); --ring-line:rgba(27,42,74,.35); --ring-gold:rgba(27,42,74,.40);
   --gold-soft:rgba(27,42,74,.08); --shadow:0 18px 44px rgba(23,35,59,.12);
 }
 :root[data-theme="teal"]{ /* deep plum dark */
@@ -37,32 +37,32 @@
   --line:#3a4c74; --line-soft:#2c3a5c;
   --text:#f2eee3; --muted:#d5dbe9; --faint:#aeb9cf;
   --gold:#e3b34c; --gold-strong:#eec26a; --gold-ink:#0c1322;
-  --teal:#4ade9e; --teal-ink:#06231a;
+  --teal:#4cc2a6; --teal-ink:#06231a;
   --danger:#ffb4a8; --danger-bg:#3a1712; --danger-line:#8a4638; --danger-text:#ffd9d2;
   --success:#9fe8c0; --success-bg:#0e2e20; --success-line:#2c6b4a; --success-text:#d8f7e5;
   --warn:#f6d58b; --warn-bg:#33270c; --warn-line:#7d6425; --warn-text:#fbeecb;
-  --info-bg:#2a1858; --info-line:#5b3fa8; --info-text:#e8e2d2;
+  --info-bg:#1f2c47; --info-line:#c9a44e; --info-text:#e8e2d2;
   --header-bg:rgba(23,11,51,.92); --footer-bg:#0b101c;
-  --glass:rgba(38,20,83,.95); --chip-bg:rgba(47,26,99,.85);
-  --glow-gold:rgba(168,116,10,.20); --glow-teal:rgba(0,200,83,.14);
-  --placeholder:#93a2bd; --link-hover:#e2d4ff; --teal-hover:#8ff0c4;
+  --glass:rgba(24,33,54,.96); --chip-bg:rgba(31,44,71,.9);
+  --glow-gold:rgba(168,116,10,.20); --glow-teal:rgba(76,194,166,.10);
+  --placeholder:#93a2bd; --link-hover:#eec26a; --teal-hover:#4cc2a6;
   --accent-a:#eec26a; --accent-b:#e3b34c; --accent-c:#c98f16;
-  --ring:rgba(74,222,158,.35); --ring-line:rgba(169,131,255,.45); --ring-gold:rgba(169,131,255,.5);
-  --gold-soft:rgba(169,131,255,.12); --shadow:0 24px 56px rgba(0,0,0,.45);
+  --ring:rgba(76,194,166,.35); --ring-line:rgba(227,179,76,.45); --ring-gold:rgba(227,179,76,.5);
+  --gold-soft:rgba(227,179,76,.12); --shadow:0 24px 56px rgba(0,0,0,.45);
 }
-:root[data-theme="sand"]{ /* warm cream + violet */
+:root[data-theme="sand"]{ /* warm cream + navy */
   --bg:#fdf9f2; --bg-2:#f8efe0; --surface:#ffffff; --surface-2:#fbf4e8; --surface-3:#f3e6cf;
   --line:#d8c39a; --line-soft:#eadfc6;
-  --text:#2b1a3d; --muted:#4c3a5e; --faint:#5d4a70;
+  --text:#17233b; --muted:#44506b; --faint:#55617c;
   --gold:#1b2a4a; --gold-strong:#131f38; --gold-ink:#ffffff;
-  --teal:#00694a; --teal-ink:#ffffff;
-  --header-bg:rgba(253,249,242,.94); --footer-bg:#2b1a3d;
+  --teal:#0e6b5c; --teal-ink:#ffffff;
+  --header-bg:rgba(253,249,242,.94); --footer-bg:#101623;
   --glass:rgba(255,255,255,.96); --chip-bg:#ffffff;
-  --glow-gold:rgba(168,116,10,.10); --glow-teal:rgba(0,200,83,.10);
-  --placeholder:#7a6a55; --link-hover:#0f1a30; --teal-hover:#00573d;
+  --glow-gold:rgba(168,116,10,.10); --glow-teal:rgba(14,107,92,.08);
+  --placeholder:#7a6a55; --link-hover:#0f1a30; --teal-hover:#0a5546;
   --accent-a:#a8740a; --accent-b:#1b2a4a; --accent-c:#131f38;
-  --ring:rgba(0,135,90,.30); --ring-line:rgba(27,42,74,.35); --ring-gold:rgba(27,42,74,.40);
-  --gold-soft:rgba(27,42,74,.08); --shadow:0 18px 44px rgba(43,26,61,.12);
+  --ring:rgba(14,107,92,.30); --ring-line:rgba(27,42,74,.35); --ring-gold:rgba(27,42,74,.40);
+  --gold-soft:rgba(27,42,74,.08); --shadow:0 18px 44px rgba(23,35,59,.12);
 }
 body{background:linear-gradient(180deg,var(--bg-2),var(--bg) 520px);color:var(--text)}
 .bg-orbits{display:none}
@@ -88,14 +88,14 @@ a{color:var(--gold-strong)}
 /* ---- dashboards /app + /admin + auth tokens ---- */
 :root{
   --nx-navy:#101623; --nx-navy-2:#1b2a4a; --nx-brand:#1b2a4a; --nx-brand-2:#131f38; --nx-hi:#a8740a;
-  --nx-ink:#17233b; --nx-ink-2:#3d2f5c; --nx-muted:#4c3f6e; --nx-line:#e0d5bd; --nx-canvas:#f7f4ff;
+  --nx-ink:#17233b; --nx-ink-2:#2c3a55; --nx-muted:#44506b; --nx-line:#e0d5bd; --nx-canvas:#faf6ee;
   --nx-surface:#ffffff; --nx-surface-2:#f5efe1;
-  --orb-accent:#00875a; --orb-gold:#1b2a4a; --focus:#00875a;
+  --orb-accent:#0e6b5c; --orb-gold:#a8740a; --focus:#a8740a;
   --side-fg:#f3eddf; --side-muted:#aeb9cf;
   --shadow:0 1px 2px rgba(23,35,59,.06),0 10px 28px rgba(23,35,59,.08);
-  --tblr-primary:#1b2a4a; --tblr-primary-rgb:91,44,180; --tblr-primary-fg:#fff;
-  --tblr-primary-darken:#131f38; --tblr-primary-lt:#f3eddf; --tblr-primary-lt-rgb:239,233,255;
-  --tblr-link-color:#131f38; --tblr-link-color-rgb:74,31,150; --tblr-link-hover-color:#1b2a4a;
+  --tblr-primary:#1b2a4a; --tblr-primary-rgb:27,42,74; --tblr-primary-fg:#fff;
+  --tblr-primary-darken:#131f38; --tblr-primary-lt:#f3eddf; --tblr-primary-lt-rgb:243,237,223;
+  --tblr-link-color:#131f38; --tblr-link-color-rgb:19,31,56; --tblr-link-hover-color:#1b2a4a;
   --tblr-body-bg:var(--nx-canvas); --tblr-bg-surface:#fff; --tblr-border-color:var(--nx-line);
   --tblr-border-radius:14px; --tblr-card-border-radius:18px;
   --tblr-font-sans-serif:'Tajawal',system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;
@@ -104,14 +104,14 @@ html[data-app-theme="dark"],html[data-admin-theme="dark"]{
   --nx-navy:#0b101c; --nx-navy-2:#141e33; --nx-brand:#e3b34c; --nx-brand-2:#eec26a; --nx-hi:#c9a44e;
   --nx-ink:#f2eee3; --nx-ink-2:#e8dcc2; --nx-muted:#aeb9cf; --nx-line:#2c3a5c; --nx-canvas:#101623;
   --nx-surface:#182136; --nx-surface-2:#1f2c47;
-  --orb-accent:#4ade9e; --orb-gold:#eec26a; --focus:#4ade9e;
+  --orb-accent:#4cc2a6; --orb-gold:#e3b34c; --focus:#e3b34c;
   --tblr-body-bg:#101623; --tblr-bg-surface:#182136; --tblr-border-color:#2c3a5c;
   --tblr-body-color:#f2eee3; --tblr-secondary-color:#aeb9cf; --tblr-tertiary-bg:#1f2c47;
-  --tblr-primary:#a8740a; --tblr-primary-rgb:124,77,255; --tblr-primary-lt:#1f2c47;
-  --tblr-link-color:#eec26a; --tblr-link-hover-color:#e2d4ff;
+  --tblr-primary:#a8740a; --tblr-primary-rgb:168,116,10; --tblr-primary-lt:#1f2c47;
+  --tblr-link-color:#eec26a; --tblr-link-hover-color:#f3d488;
 }
 .side,.sidebar{background:linear-gradient(180deg,#16233d 0%,#0c1322 100%)!important;color:#f3eddf}
-.snav-a.on::before,.side a.active::before{background:var(--id-accent-bright)}
+.snav-a.on::before,.side a.active::before{background:#e3b34c}
 .btn.primary{background:var(--id-primary);border-color:var(--id-primary);color:#fff;border-radius:14px}
 .btn.primary:hover{background:#131f38}
 html[data-app-theme="dark"] .btn.primary,html[data-admin-theme="dark"] .btn.primary{background:#a8740a;border-color:#a8740a}

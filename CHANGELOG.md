@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased] — 2026-12-28 (modern polish + Tajawal CSP fix)
+
+- Root-caused the landing still rendering the old font: the storefront CSP
+  in `backend/src/modules/orbit/public.js` had no `font-src`, so the
+  data-URI Tajawal faces in `/admin/_a/vendor/fonts.css` were blocked by
+  `default-src 'self'` and browsers fell back. Added
+  `font-src 'self' data:` (also affiliates public pages). Verified in
+  Chromium: Tajawal 400/900 load, computed h1 56px/900 desktop.
+- Replaced flat hero/feature mockups with a modern interactive product
+  simulation (orders status flow, booking slots, payment add-ons with
+  live VAT total, content publishing switches; ar+en, keyboard tabs,
+  reduced-motion safe) and nine distinct per-module feature visuals,
+  labelled illustrative. New `frontend/modern.css`/`modern.js` loaded last.
+- Elegant navbar: 72px translucent paper blur, 16px/500 links with brass
+  underline, 44px auth pills, preserved auth states, refined mobile menu.
+- Type scale per NX design system across landing/sectors/tenant, /app,
+  /admin, auth and blog; purged remaining violet/lavender tokens and
+  gradients from identity/subscriber/admin/blog sheets; dashboards and
+  blog polished (hairlines, tabular numerals, dashed empty states,
+  article measure, dark navy). Copy unchanged.
+- Screenshots: `screenshots/modern-polish-2026-12-28/` (desktop/mobile,
+  light/dark, ar/en).
+
 ## [Unreleased] — 2026-12-28 (blog proxy internal route)
 
 - Fixed live blog 502: the main app proxied `/ar/blog` and `/en/blog` to

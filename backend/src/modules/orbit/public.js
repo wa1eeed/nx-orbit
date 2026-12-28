@@ -296,7 +296,7 @@ router.get('/llms.txt', wrap(async (_req, res) => {
 }));
 const serveStorefront = wrap(async (req, res) => {
   res.set({ 'Cache-Control': 'no-cache',
-    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" });
+    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" });
   let html = fs.readFileSync(path.join(FRONT, 'index.html'), 'utf8');
   try {
     const lang = /^\/en(\/|$)/.test(req.path) ? 'en' : 'ar';

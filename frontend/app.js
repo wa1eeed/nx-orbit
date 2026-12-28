@@ -536,9 +536,9 @@ function renderChrome(route) {
   /* Global-platforms auth pattern: signed in -> single dashboard button;
      guest -> login + new account. No login item inside the main menu. */
   var authBox = $('[data-auth-actions]');
+  var dash = null, loginHref = '/app#/login', registerHref = '/app#/register';
   if (authBox) {
     var ar = route.lang === 'ar';
-    var dash = null, loginHref, registerHref;
     if (TENANT_SLUG) {
       if (client || (sessionState && sessionState.client)) dash = { href: prefix(route.lang) + '/account', label: ar ? 'الدخول للوحة' : 'Open dashboard' };
       loginHref = prefix(route.lang) + '/login'; registerHref = prefix(route.lang) + '/register';
@@ -590,7 +590,15 @@ function renderChrome(route) {
       return '<a href="' + esc(i.href) + '"' + (i.nav ? ' data-nav' : '') +
         (i.external ? ' target="_blank" rel="noopener"' : '') +
         (i.current ? ' aria-current="page"' : '') + '>' + esc(i.label) + '</a>';
-    }).join('');
+    }).join('') +
+    /* Auth actions repeated inside the mobile menu panel only (modern.css
+       hides .nav-auth on desktop; header keeps the single dashboard /
+       login+register pattern). */
+    '<span class="nav-auth">' + (dash
+      ? '<a class="btn btn--dashboard" href="' + dash.href + '">' + esc(dash.label) + '</a>'
+      : '<a class="btn btn--login" href="' + loginHref + '">' + esc(t.navLogin) + '</a>' +
+        '<a class="btn btn--register" href="' + registerHref + '">' +
+        esc(route.lang === 'ar' ? 'حساب جديد' : 'Create account') + '</a>') + '</span>';
     nav.classList.remove('open');
     var toggle = $('[data-menu-toggle]');
     if (toggle) toggle.setAttribute('aria-expanded', 'false');
@@ -883,25 +891,82 @@ var ICONS={
 };
 function ico(name,cls){return '<svg class="ico '+(cls||'')+'" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+(ICONS[name]||ICONS.spark)+'</svg>';}
 
-function mockRows(rows){return rows.map(function(r){return '<div class="mock-row"><span class="mock-ava">'+esc(r[0])+'</span><span><b>'+esc(r[1])+'</b><small>'+esc(r[2])+'</small></span><span class="mock-pill '+(r[4]||'')+'">'+esc(r[3])+'</span></div>';}).join('');}
-function mockDash(t,lang){
+function mockRows(rows){return rows.map(function(r){return '<div class="mock-row"><span class="mock-ava" aria-hidden="true">'+esc(r[0])+'</span><span class="mock-row-tx"><b>'+esc(r[1])+'</b><small>'+esc(r[2])+'</small></span><span class="mock-pill '+(r[4]||'')+'">'+esc(r[3])+'</span></div>';}).join('');}
+/* Interactive hero product simulation (modern polish 2026-12-28): a real
+   clickable mini-app — tabs, order status progression, booking slots,
+   add-on toggles recalculating VAT, content publish switches. Behaviour
+   lives in modern.js (event delegation); markup is correct without JS.
+   Labelled as an illustrative simulation, per anti-slop rule 7. */
+function simSwitch(on,label){return '<button type="button" class="sim-switch" role="switch" aria-checked="'+(on?'true':'false')+'" aria-label="'+esc(label)+'"><span aria-hidden="true"></span></button>';}
+function heroVisual(t,lang){
   var ar=lang==='ar';
-  return '<div class="mock" role="img" aria-label="'+(ar?'محاكاة توضيحية للوحة المشترك':'Illustrative subscriber panel mockup')+'">'+
-  '<div class="mock-bar"><i></i><i></i><i></i><span class="mock-url">orbit.nx.sa/app</span></div>'+
-  '<div class="mock-body mock-body--app"><div class="mock-side" aria-hidden="true">'+
-  ['نظرة عامة','الطلبات','الحجوزات','المدونة','الإحصائيات'].map(function(x,i){return '<span class="'+(i===0?'on':'')+'">'+(ar?x:['Overview','Orders','Bookings','Blog','Analytics'][i])+'</span>';}).join('')+'</div>'+
-  '<div style="display:grid;gap:16px"><div class="mock-kpis">'+
-  '<div class="mock-kpi"><small>'+(ar?'مبيعات الشهر':'Monthly sales')+'</small><strong>48,250</strong> <em>+18%</em></div>'+
-  '<div class="mock-kpi"><small>'+(ar?'طلبات جديدة':'New orders')+'</small><strong>126</strong> <em>+9%</em></div>'+
-  '<div class="mock-kpi"><small>'+(ar?'حجوزات اليوم':'Bookings today')+'</small><strong>14</strong></div></div>'+
-  '<div class="mock-chart" aria-hidden="true">'+[42,58,48,70,62,84,76,96].map(function(h){return '<i style="height:'+h+'%"></i>';}).join('')+'</div>'+
-  mockRows(ar?[['ط','طلب #1042 — موقع ذكي','قبل ٥ دقائق','مدفوع'],['ح','حجز استشارة — اليوم ٤م','مؤكد تلقائيًا','مؤكد','violet']]:
-              [['O','Order #1042 — Smart site','5 min ago','Paid'],['B','Consultation — today 4pm','Auto-confirmed','Confirmed','violet']])+
-  '</div></div></div>';
+  var L=ar?{sim:'محاكاة تفاعلية توضيحية',tryIt:'جرّب بنفسك',tabs:['الطلبات','الحجوزات','المدفوعات','المحتوى'],
+    kpi:[['مبيعات الشهر','48250','ر.س','+18%'],['طلبات جديدة','126','','+9%'],['حجوزات اليوم','14','','']],
+    days:['سبت','أحد','اثنين','ثلاثاء','أربعاء','خميس'],chart:'مبيعات آخر ستة أيام',
+    order:'طلب #1042 — صفحة نشاط',orderSub:'مدفوع · مدى',steps:['جديد','قيد التنفيذ','مكتمل'],advance:'تقديم الحالة',restart:'إعادة المحاكاة',
+    rows:[['ط','طلب #1041 — باقة اشتراك','قبل ساعة','مكتمل',''],['ح','حجز استشارة — اليوم 3:00 م','تأكيد تلقائي','مؤكد','amber']],
+    bookTitle:'اختر موعد الاستشارة',bookSub:'الخميس · 45 دقيقة',slots:['9:00 ص','10:30 ص','12:00 م','1:30 م','3:00 م','4:30 م'],booked:'محجوز',
+    chosen:'الموعد المختار',confirm:'تأكيد الحجز',confirmed:'تم تأكيد حجزك',
+    payBase:'صفحة نشاطك — باقة التشغيل',addons:[['دومين خاص','100',true],['محتوى شهري مجدول','200',false],['تقارير متقدمة','100',false]],
+    subtotal:'المجموع قبل الضريبة',vat:'ضريبة القيمة المضافة 15%',total:'الإجمالي',sar:'ر.س',pay:'ادفع الآن',paid:'تم استلام الدفعة',
+    content:[['الاثنين','مقال: كيف تزيد طلباتك','منشور','مجدول',true],['الأربعاء','منشور: عرض الأسبوع','منشور','مجدول',false],['الجمعة','مقال: دليل الحجوزات','منشور','مجدول',true]],
+    pubCount:function(n){return n+' من 3 منشورة';},togglePub:'تبديل حالة النشر'}
+  :{sim:'Interactive illustrative simulation',tryIt:'Try it yourself',tabs:['Orders','Bookings','Payments','Content'],
+    kpi:[['Monthly sales','48250','SAR','+18%'],['New orders','126','','+9%'],['Bookings today','14','','']],
+    days:['Sat','Sun','Mon','Tue','Wed','Thu'],chart:'Sales, last six days',
+    order:'Order #1042 — Business page',orderSub:'Paid · mada',steps:['New','In progress','Done'],advance:'Advance status',restart:'Restart simulation',
+    rows:[['O','Order #1041 — Subscription','1h ago','Done',''],['B','Consultation — today 3:00 PM','Auto-confirmed','Confirmed','amber']],
+    bookTitle:'Pick a consultation time',bookSub:'Thursday · 45 min',slots:['9:00 AM','10:30 AM','12:00 PM','1:30 PM','3:00 PM','4:30 PM'],booked:'Booked',
+    chosen:'Selected time',confirm:'Confirm booking',confirmed:'Booking confirmed',
+    payBase:'Your business page — Launch plan',addons:[['Custom domain','100',true],['Scheduled monthly content','200',false],['Advanced reports','100',false]],
+    subtotal:'Subtotal before VAT',vat:'VAT 15%',total:'Total',sar:'SAR',pay:'Pay now',paid:'Payment received',
+    content:[['Monday','Article: Grow your orders','Published','Scheduled',true],['Wednesday','Post: Offer of the week','Published','Scheduled',false],['Friday','Article: Booking guide','Published','Scheduled',true]],
+    pubCount:function(n){return n+' of 3 published';},togglePub:'Toggle publish state'};
+  var keys=['orders','bookings','payments','content'];
+  var tabBtns=keys.map(function(k,i){return '<button type="button" role="tab" id="sim-tab-'+k+'" aria-controls="sim-panel-'+k+'" aria-selected="'+(i===0)+'" tabindex="'+(i===0?0:-1)+'" data-sim-tab="'+k+'">'+esc(L.tabs[i])+'</button>';}).join('');
+  var bars=[42,58,48,70,62,88].map(function(h,i){return '<span class="sim-bar'+(i===5?' is-peak':'')+'"><i style="--h:'+h+'%"></i><small>'+esc(L.days[i])+'</small></span>';}).join('');
+  var kpis=L.kpi.map(function(k){return '<div class="sim-kpi"><small>'+esc(k[0])+'</small><strong><span data-sim-count="'+k[1]+'">0</span>'+(k[2]?' <em>'+esc(k[2])+'</em>':'')+'</strong>'+(k[3]?'<span class="sim-delta">'+esc(k[3])+'</span>':'')+'</div>';}).join('');
+  var steps=L.steps.map(function(st,i){return '<li class="'+(i===0?'is-current':'')+'"><span class="sim-step-dot" aria-hidden="true"></span>'+esc(st)+'</li>';}).join('');
+  var orders='<div class="sim-kpis">'+kpis+'</div>'+
+    '<div class="sim-chart" role="img" aria-label="'+esc(L.chart)+'">'+bars+'</div>'+
+    '<div class="sim-order" data-sim-order data-step="0"><div class="sim-order-head"><span class="mock-ava" aria-hidden="true">'+(ar?'ط':'O')+'</span>'+
+    '<span class="mock-row-tx"><b>'+esc(L.order)+'</b><small>'+esc(L.orderSub)+'</small></span>'+
+    '<span class="mock-pill amber" data-sim-order-status>'+esc(L.steps[0])+'</span></div>'+
+    '<ol class="sim-steps" data-sim-steps>'+steps+'</ol>'+
+    '<div class="sim-progress" aria-hidden="true"><i data-sim-progress style="width:8%"></i></div>'+
+    '<button type="button" class="sim-btn" data-sim-advance data-advance-label="'+esc(L.advance)+'" data-restart-label="'+esc(L.restart)+'">'+esc(L.advance)+'</button></div>'+
+    '<div class="sim-rows">'+mockRows(L.rows)+'</div>';
+  var slots=L.slots.map(function(sl,i){
+    if(i===2)return '<button type="button" class="sim-slot" disabled aria-disabled="true">'+esc(sl)+'<small>'+esc(L.booked)+'</small></button>';
+    return '<button type="button" class="sim-slot" data-sim-slot aria-pressed="'+(i===4)+'">'+esc(sl)+'</button>';}).join('');
+  var bookings='<div class="sim-panel-head"><b>'+esc(L.bookTitle)+'</b><small>'+esc(L.bookSub)+'</small></div>'+
+    '<div class="sim-slots" role="group" aria-label="'+esc(L.bookTitle)+'">'+slots+'</div>'+
+    '<div class="sim-summary"><span>'+esc(L.chosen)+': <b data-sim-slot-summary>'+esc(L.slots[4])+'</b></span>'+
+    '<button type="button" class="sim-btn sim-btn--solid" data-sim-book data-confirm-label="'+esc(L.confirm)+'" data-confirmed-label="'+esc(L.confirmed)+'">'+esc(L.confirm)+'</button></div>';
+  var addonRows=L.addons.map(function(a){return '<div class="sim-addon"><span class="mock-row-tx"><b>'+esc(a[0])+'</b><small>+'+a[1]+' '+esc(L.sar)+'</small></span>'+
+    '<span data-sim-addon data-price="'+a[1]+'">'+simSwitch(a[2],a[0])+'</span></div>';}).join('');
+  var payments='<div class="sim-addon sim-addon--base"><span class="mock-row-tx"><b>'+esc(L.payBase)+'</b><small>500 '+esc(L.sar)+'</small></span><span class="mock-pill">'+(ar?'الأساس':'Base')+'</span></div>'+
+    addonRows+
+    '<dl class="sim-totals"><div><dt>'+esc(L.subtotal)+'</dt><dd><span data-sim-subtotal>600</span> '+esc(L.sar)+'</dd></div>'+
+    '<div><dt>'+esc(L.vat)+'</dt><dd><span data-sim-vat>90</span> '+esc(L.sar)+'</dd></div>'+
+    '<div class="sim-grand"><dt>'+esc(L.total)+'</dt><dd><span data-sim-total>690</span> '+esc(L.sar)+'</dd></div></dl>'+
+    '<button type="button" class="sim-btn sim-btn--solid sim-btn--block" data-sim-pay data-pay-label="'+esc(L.pay)+'" data-paid-label="'+esc(L.paid)+'">'+esc(L.pay)+'</button>';
+  var contentRows=L.content.map(function(c){return '<div class="sim-content-row"><span class="sim-day">'+esc(c[0])+'</span>'+
+    '<span class="mock-row-tx"><b>'+esc(c[1])+'</b><small data-sim-pub-status>'+esc(c[4]?c[2]:c[3])+'</small></span>'+
+    '<span data-sim-publish data-on-label="'+esc(c[2])+'" data-off-label="'+esc(c[3])+'">'+simSwitch(c[4],L.togglePub+': '+c[1])+'</span></div>';}).join('');
+  var content='<div class="sim-rows">'+contentRows+'</div>'+
+    '<p class="sim-pub-count" data-sim-pub-count data-template="'+esc(L.pubCount('{n}'))+'">'+esc(L.pubCount(2))+'</p>';
+  var panels={orders:orders,bookings:bookings,payments:payments,content:content};
+  var panelHtml=keys.map(function(k,i){return '<div role="tabpanel" id="sim-panel-'+k+'" aria-labelledby="sim-tab-'+k+'" tabindex="0" data-sim-panel="'+k+'"'+(i===0?'':' hidden')+'>'+panels[k]+'</div>';}).join('');
+  return '<div class="hero-visual"><div class="sim" data-sim data-lang="'+lang+'">'+
+    '<span class="sim-ring" aria-hidden="true"></span><span class="sim-ring sim-ring--2" aria-hidden="true"></span>'+
+    '<div class="sim-head"><span class="sim-brand">'+orbitMarkSvg('sim-mark')+'<b>NX Orbit</b></span>'+
+    '<span class="sim-url" dir="ltr">orbit.nx.sa/app</span></div>'+
+    '<div class="sim-tabs" role="tablist" aria-label="'+esc(L.sim)+'">'+tabBtns+'</div>'+
+    '<div class="sim-body">'+panelHtml+'</div>'+
+    '<p class="sim-note"><span class="sim-live-dot" aria-hidden="true"></span>'+esc(L.sim)+' · '+esc(L.tryIt)+'</p>'+
+  '</div></div>';
 }
-function heroVisual(t,lang){var ar=lang==='ar';return '<div class="hero-visual"><span class="hero-glow" aria-hidden="true"></span>'+mockDash(t,lang)+
- '<div class="float-chip float-chip--pay" aria-hidden="true"><span class="fc-ico">'+ico('wallet')+'</span><span>'+(ar?'دفعة مستلمة':'Payment received')+'<small>'+(ar?'طلب #1042 · مدى':'Order #1042 · mada')+'</small></span></div>'+
- '<div class="float-chip float-chip--book" aria-hidden="true"><span class="fc-ico">'+ico('calendar')+'</span><span>'+(ar?'حجز مؤكد':'Booking confirmed')+'<small>'+(ar?'اليوم ٤:٠٠ م':'Today 4:00 PM')+'</small></span></div></div>';}
 function serviceCard(item, route) {
   var t = STR[route.lang], lang = route.lang;
   var name = localField(item, 'name', lang);
@@ -1067,22 +1132,71 @@ function zidSections(lang,sectorKey){
   var aud=ar?[['briefcase','الخدمات','موقعك وطلباتك وحجوزات استشاراتك في مكان واحد.','services'],['bag','المتاجر','منتجاتك وطلباتك وشحنك ومدفوعاتك منظمة.','stores'],['heart','العيادات والحجوزات','مواعيد وحجوزات وتأكيدات بدون تعارض.','clinics'],['refresh','الاشتراكات','باقات تتجدد وعميل يدير اشتراكه بنفسه.','subscriptions']]:
     [['briefcase','Services','Your site, orders and consultation bookings in one place.','services'],['bag','Stores','Products, orders, shipping and payments organised.','stores'],['heart','Clinics & bookings','Appointments and confirmations with no clashes.','clinics'],['refresh','Subscriptions','Renewing plans clients manage themselves.','subscriptions']];
   function featMock(i){
-    var rows=ar?[['١','عنصر تجريبي أول','اليوم','مكتمل'],['٢','عنصر تجريبي ثانٍ','أمس','قيد التنفيذ','amber'],['٣','عنصر تجريبي ثالث','قبل يومين','جديد','violet']]:
-                 [['1','Sample item one','Today','Done'],['2','Sample item two','Yesterday','In progress','amber'],['3','Sample item three','2 days ago','New','violet']];
-    return '<div class="mock" aria-hidden="true"><div class="mock-bar"><i></i><i></i><i></i><span class="mock-url">orbit.nx.sa/app</span></div>'+
-      '<div class="mock-body"><div class="mock-kpis">'+
-      '<div class="mock-kpi"><small>'+(ar?'هذا الشهر':'This month')+'</small><strong>'+(120+i*17)+'</strong></div>'+
-      '<div class="mock-kpi"><small>'+(ar?'النمو':'Growth')+'</small><strong>+'+(8+i)+'%</strong></div>'+
-      '<div class="mock-kpi"><small>'+(ar?'الحالة':'Status')+'</small><strong>'+(ar?'نشط':'Active')+'</strong></div></div>'+
-      mockRows(rows)+'<p class="mock-note">'+(ar?'محاكاة توضيحية للواجهة':'Illustrative interface mockup')+'</p></div></div>';
+    /* Distinct illustrative visual per module (not one repeated box):
+       order progress, selectable slots, plan switch, article queue,
+       content week, customer stack, animated bars, tracked link, domain
+       check. Interactive bits are wired in modern.js. */
+    var note=ar?'محاكاة توضيحية للواجهة':'Illustrative interface mockup';
+    var head='<div class="fm-head"><span class="fm-ico" aria-hidden="true">'+ico(icons[i])+'</span><b>'+esc(feats[i][0])+'</b><span class="fm-live" aria-hidden="true"></span></div>';
+    var body='';
+    if(i===0){
+      body=mockRows(ar?[['ط','طلب #1042 — صفحة نشاط','مدفوع · مدى','قيد التنفيذ','amber'],['ط','طلب #1041 — باقة اشتراك','قبل ساعة','مكتمل',''],['؟','استفسار جديد — متجر','بانتظار الرد','جديد','violet']]
+                      :[['O','Order #1042 — Business page','Paid · mada','In progress','amber'],['O','Order #1041 — Subscription','1h ago','Done',''],['?','New inquiry — Store','Awaiting reply','New','violet']])+
+        '<div class="fm-progress" aria-hidden="true"><i style="--w:66%"></i></div><p class="fm-caption">'+(ar?'تنفيذ الطلب: خطوتان من ثلاث':'Fulfilment: step 2 of 3')+'</p>';
+    }else if(i===1){
+      var slots=ar?['9:00 ص','10:30 ص','12:00 م','1:30 م','3:00 م','4:30 م']:['9:00 AM','10:30 AM','12:00 PM','1:30 PM','3:00 PM','4:30 PM'];
+      body='<p class="fm-caption fm-caption--top">'+(ar?'الخميس — اختر موعدًا':'Thursday — pick a time')+'</p><div class="fm-slots" role="group" aria-label="'+(ar?'مواعيد توضيحية':'Illustrative times')+'">'+
+        slots.map(function(sl,j){return j===2
+          ? '<button type="button" class="fm-slot" disabled>'+esc(sl)+'</button>'
+          : '<button type="button" class="fm-slot" data-fm-slot aria-pressed="'+(j===4)+'">'+esc(sl)+'</button>';}).join('')+'</div>'+
+        mockRows(ar?[['ح','حجز اليوم 3:00 م','تأكيد تلقائي','مؤكد','']]:[['B','Today 3:00 PM','Auto-confirmed','Confirmed','']]);
+    }else if(i===2){
+      body='<div class="fm-plan"><span class="mock-row-tx"><b>'+(ar?'باقة النمو':'Growth plan')+'</b><small>'+(ar?'تجدد 1 من كل شهر':'Renews on the 1st')+'</small></span><strong class="fm-price">99 '+(ar?'ر.س':'SAR')+'<small>/'+(ar?'شهر':'mo')+'</small></strong></div>'+
+        '<div class="fm-plan fm-plan--row"><span class="mock-row-tx"><b>'+(ar?'التجديد التلقائي':'Auto-renew')+'</b><small>'+(ar?'مهلة دفع 3 أيام':'3-day grace period')+'</small></span>'+
+        '<span data-fm-switch>'+simSwitch(true,ar?'التجديد التلقائي':'Auto-renew')+'</span></div>'+
+        '<div class="fm-progress" aria-hidden="true"><i style="--w:80%"></i></div><p class="fm-caption">'+(ar?'24 يومًا متبقيًا في الدورة':'24 days left in this cycle')+'</p>';
+    }else if(i===3){
+      body=mockRows(ar?[['م','كيف تزيد طلباتك؟','نُشر الاثنين','منشور',''],['م','دليل الحجوزات الكامل','يُنشر الجمعة','مجدول','violet'],['م','أخطاء صفحات الأعمال','مسودة','مسودة','amber']]
+                      :[['A','Grow your orders','Published Monday','Live',''],['A','The complete booking guide','Publishes Friday','Scheduled','violet'],['A','Business page mistakes','Draft','Draft','amber']])+
+        '<p class="fm-caption">'+(ar?'عربي وإنجليزي · مهيأ لمحركات البحث':'Arabic + English · SEO ready')+'</p>';
+    }else if(i===4){
+      var days=ar?['سبت','أحد','اثنين','ثلاثاء','أربعاء','خميس','جمعة']:['Sat','Sun','Mon','Tue','Wed','Thu','Fri'];
+      var filled=[1,0,1,1,0,1,0];
+      body='<div class="fm-week" role="group" aria-label="'+(ar?'تقويم محتوى توضيحي':'Illustrative content calendar')+'">'+
+        days.map(function(d,j){return '<button type="button" class="fm-day'+(filled[j]?' is-on':'')+'" data-fm-day aria-pressed="'+!!filled[j]+'" aria-label="'+esc(d)+'"><small>'+esc(d)+'</small><i aria-hidden="true"></i></button>';}).join('')+'</div>'+
+        '<p class="fm-caption" data-fm-week-count>'+(ar?'4 منشورات مجدولة هذا الأسبوع':'4 posts scheduled this week')+'</p>';
+    }else if(i===5){
+      body='<div class="fm-avatars" aria-hidden="true">'+['س','ن','ع','م','+'].map(function(x){return '<span>'+x+'</span>';}).join('')+
+        '<b>'+(ar?'248 عميلًا محفوظًا':'248 saved customers')+'</b></div>'+
+        mockRows(ar?[['س','سارة العتيبي','3 طلبات · آخرها اليوم','عميلة',''],['ن','نورة القحطاني','حجز قادم الخميس','محتملة','violet']]
+                    :[['S','Sara Alotaibi','3 orders · latest today','Customer',''],['N','Noura Alqahtani','Booking on Thursday','Lead','violet']]);
+    }else if(i===6){
+      body='<div class="fm-kpis"><div><small>'+(ar?'زيارات':'Visits')+'</small><strong data-sim-count="12480">0</strong></div>'+
+        '<div><small>'+(ar?'طلبات':'Orders')+'</small><strong data-sim-count="326">0</strong></div>'+
+        '<div><small>'+(ar?'التحويل':'Conversion')+'</small><strong>2.6%</strong></div></div>'+
+        '<div class="sim-chart fm-chart" aria-hidden="true">'+[38,52,44,66,58,80,72,94].map(function(h,j){return '<span class="sim-bar'+(j===7?' is-peak':'')+'"><i style="--h:'+h+'%"></i></span>';}).join('')+'</div>';
+    }else if(i===7){
+      body='<div class="fm-link" dir="ltr"><span>orbit.nx.sa/r/sara</span><span class="mock-pill">'+(ar?'رابط تتبع':'Tracked')+'</span></div>'+
+        mockRows(ar?[['ر','عمولات هذا الشهر','عند الدفع المؤكد فقط','1,240 ر.س','']]:[['C','Commission this month','On collected payment only','SAR 1,240','']])+
+        '<div class="fm-progress" aria-hidden="true"><i style="--w:72%"></i></div><p class="fm-caption">'+(ar?'15% عمولة · إسناد 90 يومًا':'15% commission · 90-day attribution')+'</p>';
+    }else{
+      body='<div class="fm-link" dir="ltr"><span>yourbusiness.sa</span><span class="mock-pill">'+(ar?'متصل':'Connected')+'</span></div>'+
+        mockRows(ar?[['✓','تحقق DNS','سجل TXT مؤكد','سليم',''],['✓','شهادة الأمان','تجديد تلقائي','سارية','']]
+                    :[['✓','DNS verification','TXT record confirmed','OK',''],['✓','Security certificate','Auto-renews','Valid','']]);
+    }
+    return '<div class="mock fm" role="group" aria-label="'+esc(feats[i][0])+' — '+esc(note)+'">'+head+
+      '<div class="fm-body">'+body+'</div><p class="mock-note">'+esc(note)+'</p></div>';
   }
   var h='';
   h+='<section class="section" aria-label="'+(ar?'المزايا':'Benefits')+'"><div class="section-head"><span class="eyebrow">'+(ar?'ليش Orbit؟':'Why Orbit?')+'</span><h2>'+(ar?'كل شغلك في مكان واحد':'Your whole business in one place')+'</h2><p class="lead">'+(ar?'بدون خمس منصات وخمس فواتير.':'No scattered tools, no five subscriptions.')+'</p></div>';
   h+='<div class="z-benefits">'+benefits.map(function(b){return '<article class="z-benefit"><div class="z-ico" aria-hidden="true">'+ico(b[0])+'</div><h3>'+esc(b[1])+'</h3><p>'+esc(b[2])+'</p></article>';}).join('')+'</div>';
-  h+='<div class="z-wide"><div class="mock" aria-hidden="true"><div class="mock-bar"><i></i><i></i><i></i><span class="mock-url">orbit.nx.sa/yourname</span></div><div class="mock-body">'+
-     '<div style="display:grid;gap:12px">'+mockRows(ar?[['ص','صفحتك منشورة','orbit.nx.sa/اسمك','حية'],['م','مقال مجدول غدًا','المدونة','مجدول','violet'],['ر','رابط دفع مرسل','طلب #1042','بانتظار الدفع','amber']]:
-       [['P','Your page is live','orbit.nx.sa/you','Live'],['B','Post scheduled tomorrow','Blog','Scheduled','violet'],['L','Payment link sent','Order #1042','Awaiting payment','amber']])+'</div>'+
-     '<div class="mock-chart">'+[35,52,44,66,58,80,72,92,84,100].map(function(x){return '<i style="height:'+x+'%"></i>';}).join('')+'</div>'+
+  h+='<div class="z-wide"><div class="mock fm fm--wide" role="group" aria-label="'+(ar?'محاكاة توضيحية للواجهة':'Illustrative interface mockup')+'">'+
+     '<div class="fm-head"><span class="fm-ico" aria-hidden="true">'+ico('globe')+'</span><b dir="ltr">orbit.nx.sa/yourname</b><span class="fm-live" aria-hidden="true"></span></div>'+
+     '<div class="mock-body fm-wide-body"><div class="sim-rows">'+mockRows(ar?[['ص','صفحتك منشورة','orbit.nx.sa/اسمك','حية',''],['م','مقال مجدول غدًا','المدونة','مجدول','violet'],['ر','رابط دفع مرسل','طلب #1042','بانتظار الدفع','amber']]
+       :[['P','Your page is live','orbit.nx.sa/you','Live',''],['B','Post scheduled tomorrow','Blog','Scheduled','violet'],['L','Payment link sent','Order #1042','Awaiting payment','amber']])+'</div>'+
+     '<div><div class="fm-kpis"><div><small>'+(ar?'مبيعات الشهر':'Monthly sales')+'</small><strong data-sim-count="48250">0</strong></div>'+
+     '<div><small>'+(ar?'النمو':'Growth')+'</small><strong>+18%</strong></div></div>'+
+     '<div class="sim-chart fm-chart" aria-hidden="true">'+[35,52,44,66,58,80,72,92,84,100].map(function(x,j){return '<span class="sim-bar'+(j===9?' is-peak':'')+'"><i style="--h:'+x+'%"></i></span>';}).join('')+'</div></div>'+
      '</div></div><p class="mock-note">'+(ar?'محاكاة توضيحية للواجهة':'Illustrative interface mockup')+'</p></div></section>';
   h+='<div class="z-pay" aria-label="'+(ar?'وسائل الدفع':'Payment methods')+'"><p>'+(ar?'استقبل مدفوعاتك عبر':'Accept payments via')+'</p>'+
      ['Tap','مدى','Visa','Mastercard','Apple Pay','STC Pay'].map(function(x){return '<span>'+esc(x)+'</span>';}).join('')+'</div>';
@@ -1116,7 +1230,7 @@ function viewSector(route,main,token){
   var c=sec[lang];
   document.title='NX Orbit — '+c.name;
   main.innerHTML='<div class="container">'+
-   '<section class="hero"><div><span class="eyebrow">'+sec.icon+' '+(ar?'حلول ':'Solutions: ')+esc(c.name)+'</span>'+
+   '<section class="hero"><div><span class="eyebrow">'+ico(sec.icon)+' '+(ar?'حلول ':'Solutions: ')+esc(c.name)+'</span>'+
    '<h1>'+esc(c.title)+'</h1><p class="lead">'+esc(c.lead)+'</p>'+
    '<div class="hero-actions"><a class="btn btn--gold" href="/app#/register">'+(ar?'ابدأ مجانًا':'Start free')+'</a>'+
    '<a class="btn btn--ghost" href="'+homePath(lang)+'#saas-plans" data-nav>'+(ar?'شوف الباقات':'See plans')+'</a></div></div>'+
