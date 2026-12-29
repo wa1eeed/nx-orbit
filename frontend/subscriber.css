@@ -15,7 +15,13 @@ html[data-app-theme="dark"]{--nx-surface:#111C2E;--nx-surface-2:#16233A;--nx-ok-
   --nx-warn-bg:#33240A;--nx-bad-bg:#33161C;--orb-accent:#2DD4BF;--orb-gold:#E8C476}
 /* tenant cards carry content directly (admin uses .card.raw + .card-body);
    same padding as admin .kpi/.card-body so surfaces line up. */
+/* The analytics filter toolbar is .card.raw.an-toolbar: admin.css gives
+ * .an-toolbar its own padding, but .card.raw above outranks it, so the
+ * tenant toolbar was wider inside and its filters wrapped one row
+ * earlier than admin on mobile. Restore the admin padding exactly. */
 .card.raw{padding:0}
+.card.raw.an-toolbar{padding:.75rem 1rem}
+@media (max-width:860px){.card.raw.an-toolbar{padding:.7rem}}
 .card>h3:first-child,.card>h2:first-child{margin-top:0}
 .badge.ok{background:var(--nx-ok-bg);color:#14532D}
 .badge.warn,.badge.lock{background:var(--nx-warn-bg);color:#7A4A00}
@@ -338,6 +344,8 @@ input,select,textarea{border-radius:10px}
 .detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:1rem}
 .kv{display:flex;justify-content:space-between;gap:1rem;padding:.45rem 0;border-bottom:1px solid var(--nx-line)}
 .kv:last-child{border-bottom:0}
+dl.kv{display:grid;gap:8px;margin:0 0 16px;padding:0;border-bottom:0}
+dl.kv>div{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
 .kv span{color:var(--nx-muted);font-weight:600}
 .attention-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:1rem;margin-bottom:1rem}
 @media (max-width:839px){

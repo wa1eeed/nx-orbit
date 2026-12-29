@@ -608,6 +608,16 @@ async function recordReferral(tenantId, submissionId, code, orderTotal) {
        ON CONFLICT (tenant_id, submission_id) DO NOTHING RETURNING *`,
       [tenantId, partner.id, submissionId, partner.code, total, rate,
        money(total * rate / 100)])).rows[0];
+    if (row) {
+      /* Stamp the lead with its marketer (first referral wins) so the
+       * leads/customers marketer column reads the real attribution. */
+      await query(
+        `UPDATE hub_leads l SET affiliate_profile_id = $2, updated_at = now()
+           FROM form_submissions s
+          WHERE s.id = $1 AND l.id = s.lead_id AND l.tenant_id = $3
+            AND l.affiliate_profile_id IS NULL`,
+        [submissionId, partner.id, tenantId]).catch(() => null);
+    }
     if (row) await emit({ query }, 'referral.registered', { aggregateType: 'referral', aggregateId: row.id,
       payload: { referral_id: Number(row.id), tenant_id: Number(tenantId), profile_id: Number(partner.id),
         submission_id: Number(submissionId) },

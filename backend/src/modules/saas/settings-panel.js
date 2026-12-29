@@ -27,7 +27,7 @@
  *   GET/PUT /settings/leads-intake {max_submissions_per_10min,min_fill_ms,
  *     duplicate_window_days,whatsapp_ref_days} -> {ok,...fields}
  *   GET/PUT /settings/security {idle_minutes,lock_after,lock_minutes}
- *     -> {ok,policy,defaults,limits,two_factor:{available:false,note_ar}}
+ *     -> {ok,policy,defaults,limits,two_factor:{available:true,note_ar}}
  *   GET     /health -> {ok,checks[{key,label,state,detail}],summary
  *     {problems,attention},checked_at,last_runs,recent_errors}
  *   GET/PUT /settings/grouped (legacy frame, merge-only, never wipes)
@@ -577,8 +577,8 @@ function mount(app, A) {
   /* ---------- security policy ---------- */
   const securityOut = (req) => ({ ok: true, policy: securityOf(settingsOf(req)),
     defaults: SECURITY_DEFAULTS, limits: SECURITY_LIMITS,
-    two_factor: { available: false,
-      note_ar: 'التحقق بخطوتين لحسابات المنشآت غير متاح بعد؛ الحماية الحالية: مهلة خمول الجلسة وقفل الحساب بعد محاولات فاشلة، وتعمل فعليًا من هذه الصفحة.' } });
+    two_factor: { available: true,
+      note_ar: 'التحقق بخطوتين متاح لكل عضو من صفحة حسابي والأمان؛ التفعيل طوعي لكل عضو، ولا توجد سياسة إلزام على مستوى المنشأة بعد.' } });
   app.get('/settings/security', A(async (req) => { await freshTenant(req); return securityOut(req); }));
   app.put('/settings/security', A(async (req) => {
     manager(req); await freshTenant(req);

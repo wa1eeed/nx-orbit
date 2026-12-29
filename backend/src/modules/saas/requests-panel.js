@@ -241,7 +241,8 @@ async function row(db, req, ref, { allowDeleted = false, forUpdate = false } = {
     `${SELECT} WHERE s.tenant_id=$1 AND (s.id::text=$2 OR s.ref_code=upper($2))${forUpdate ? ' FOR UPDATE OF s' : ''}`,
     [req.tenant.id, String(ref)])).rows[0];
   if (!r || (r.deleted_at && !allowDeleted)) notFound('request');
-  if (!r.lead_id && r.status !== 'spam') notFound('request');
+  // A lead-less (non-spam) request opens by deep link — its reminder notice
+  // points here — even though the list keeps the admin lead-only filter.
   return r;
 }
 
@@ -260,11 +261,12 @@ function channelOf(v, link) {
   if (SOCIAL.test(h + '.')) return { kind: 'social', label: `تواصل اجتماعي: ${h}` };
   return { kind: 'referral', label: `من موقع آخر: ${h}` };
 }
-/* Visit journey, tenant-scoped: the browser trail stored on the submission
- * itself, the exact visit row the submission points at, and visitor
- * aggregates counted only over this tenant's own submissions (visits carry
- * no tenant of their own, so a platform-wide count would leak other
- * businesses' traffic). */
+/* Visit journey, tenant-scoped, admin-shaped: the browser trail stored on
+ * the submission itself, the exact visit row it points at, visitor totals
+ * (first seen, visit count, first source) counted over this tenant's own
+ * visits (visits.tenant_id, migration 070 — the same totals admin reads
+ * over platform visits), and the visitor's tracked events on this
+ * tenant's visits only. Another business's traffic never counts here. */
 async function visitOf(req, r) {
   const ctx = r.context || {};
   const out = { device: ctx.device || {}, lang: ctx.lang || null, tz: ctx.tz || null,
@@ -274,7 +276,7 @@ async function visitOf(req, r) {
     const v = (await query(
       `SELECT v.*, t.name AS link_name, t.code AS link_code FROM visits v
         LEFT JOIN tracking_links t ON t.id=v.link_id AND t.tenant_id=$2
-        WHERE v.id=$1`, [r.visit_id, req.tenant.id])).rows[0];
+        WHERE v.id=$1 AND v.tenant_id=$2`, [r.visit_id, req.tenant.id])).rows[0];
     if (v) out.visit = { started_at: v.started_at, landing_path: v.landing_path,
       referrer_host: v.referrer_host,
       utm: Object.fromEntries(['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']
@@ -286,17 +288,34 @@ async function visitOf(req, r) {
   }
   if (r.visitor_id) {
     const vr = (await query(
-      `SELECT min(created_at) AS first_seen_at, count(DISTINCT visit_id)::int AS visits
-         FROM form_submissions
-        WHERE tenant_id=$1 AND visitor_id=$2 AND created_at <= $3 AND deleted_at IS NULL`,
+      `SELECT min(started_at) AS first_seen_at, count(*)::int AS visits,
+              (SELECT COALESCE(NULLIF(utm_source, ''), referrer_host)
+                 FROM visits WHERE tenant_id=$1 AND visitor_id=$2
+                   AND started_at <= $3
+                 ORDER BY started_at, id LIMIT 1) AS first_source
+         FROM visits
+        WHERE tenant_id=$1 AND visitor_id=$2 AND started_at <= $3`,
       [req.tenant.id, r.visitor_id, r.created_at])).rows[0];
     if (vr && vr.first_seen_at) out.visitor = { first_seen_at: vr.first_seen_at,
-      visits: Math.max(1, vr.visits || 1), first_source: null,
+      visits: Math.max(1, vr.visits || 1), first_source: vr.first_source || null,
       days_since_first: Math.max(0, Math.floor((new Date(r.created_at) - new Date(vr.first_seen_at)) / 864e5)) };
+    out.events = (await query(
+      `SELECT e.at, e.type, e.path, e.data FROM tracking_events e
+         JOIN visits v ON v.id=e.visit_id AND v.tenant_id=$1
+        WHERE e.visitor_id=$2
+          AND e.at <= $3::timestamptz + interval '5 seconds'
+          AND e.type IN ('page_view','cta_click','whatsapp_click','scroll_depth','form_start','form_submit')
+        ORDER BY e.at DESC LIMIT 60`,
+      [req.tenant.id, r.visitor_id, r.created_at])).rows.reverse()
+      .map((e) => ({ at: e.at, type: e.type, path: e.path || null,
+        depth: e.data && e.data.depth ? Number(e.data.depth) : null,
+        label: e.data && (e.data.label || e.data.cta || e.data.form)
+          ? String(e.data.label || e.data.cta || e.data.form).slice(0, 80) : null }));
   }
   if (!out.device.type) {
     const ua = r.visit_id && (await query(
-      'SELECT ua FROM visits WHERE id=$1 AND ua IS NOT NULL AND ua<>\'\'', [r.visit_id])).rows[0];
+      'SELECT ua FROM visits WHERE id=$1 AND tenant_id=$2 AND ua IS NOT NULL AND ua<>\'\'',
+      [r.visit_id, req.tenant.id])).rows[0];
     const keep = {};
     for (const k of ['screen', 'viewport', 'touch']) if (out.device[k]) keep[k] = out.device[k];
     out.device = { ...keep, ...VC.refine(VC.device(ua ? ua.ua : ''), out.device) };
@@ -365,7 +384,8 @@ async function get(req, ref) {
       entered_code_result: t.entered_code_result || null },
     events: events.rows.map((e) => ({ id: Number(e.id), at: e.at, actor: e.actor_label,
       kind: e.kind, body: e.body, data: e.data })),
-    messages: messages.rows.map((m) => ({ id: Number(m.id), direction: m.direction,
+    messages: messages.rows.map((m) => ({ id: Number(m.id), key: `r${m.id}`,
+      direction: m.direction,
       from: m.from_addr, to: m.to_addr, subject: m.subject, body: m.body_text,
       status: m.status, error: m.error, by: m.sent_by, at: m.created_at,
       delivery: m.delivery || {}, last_event: m.last_event || null })),

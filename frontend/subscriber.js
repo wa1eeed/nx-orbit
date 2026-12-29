@@ -736,6 +736,138 @@
       td('الحالة', ordBadge(o.fulfillment_status || o.status)),
       compact ? null : td('طريقة الدفع', o.paid_at ? 'مدفوع' : 'غير مدفوع بعد'),
       td('الوقت', fmtDate(o.created_at)))));
+  // Change summary + Decision Inbox: admin copies (changeSummary /
+  // decisionInbox) on tenant endpoints. Groups are module-gated (locked
+  // modules stay out, their pages show the upgrade lock), quick actions
+  // are manager-only like the backend, a failed source is named.
+  function changeSummary(o) {
+    if (S.changeDismissed) return null;
+    if (!S.changeSummary) {
+      const email = (S.me && S.me.user && S.me.user.email) || '';
+      const key = `nx-tenant-last-visit:${email}`;
+      let prev = null;
+      try { prev = Number(localStorage.getItem(key)) || null; } catch (_) { prev = null; }
+      try { localStorage.setItem(key, String(Date.now())); } catch (_) { /* private mode */ }
+      if (!prev || prev > Date.now()) { S.changeSummary = { none: true }; return null; }
+      const activity = (o.recent_activity || []).filter(a => new Date(a.at).getTime() > prev);
+      const pending = (o.leads ? o.leads.new || 0 : 0) + (o.affiliates ? o.affiliates.pending || 0 : 0)
+        + (o.knowledge_pending || 0) + (o.finance && o.finance.payments ? o.finance.payments.pending || 0 : 0);
+      S.changeSummary = { prev, activity: activity.length,
+        assistant: activity.filter(a => a.channel === 'mcp' || a.channel === 'tenant-mcp').length, pending };
+    }
+    const s = S.changeSummary;
+    if (s.none || (!s.activity && !s.pending)) return null;
+    const parts = [];
+    if (s.activity) parts.push(`${num(s.activity)}${s.activity >= 10 ? '+' : ''} نشاطًا مسجلاً${s.assistant ? `، منها ${num(s.assistant)} إجراء مساعد` : ''}`);
+    if (s.pending) parts.push(`${num(s.pending)} عنصرًا ينتظر قرارك الآن`);
+    const mgr = ['owner', 'admin'].includes((S.me && S.me.user && S.me.user.role) || '');
+    const box = h('section', { class: 'nx-change', role: 'status' }, icon('history'),
+      h('div', { class: 'nx-change-t' }, h('b', null, 'منذ آخر زيارة'), h('span', null,
+        ` (${fmtDate(new Date(s.prev).toISOString())}): ${parts.join(' · ')}.`)),
+      h('span', { class: 'spacer' }),
+      mgr ? h('a', { class: 'btn sm', href: '#/audit' }, 'سجل التدقيق') : null,
+      h('button', { class: 'nx-change-x', type: 'button', 'aria-label': 'إخفاء ملخص التغييرات', onclick: () => {
+        S.changeDismissed = true;
+        try { localStorage.setItem(`nx-tenant-last-visit:${(S.me && S.me.user && S.me.user.email) || ''}`, String(Date.now())); } catch (_) { /* ignore */ }
+        box.remove();
+      } }, icon('x')));
+    return box;
+  }
+  async function decisionInbox() {
+    const mgr = ['owner', 'admin'].includes((S.me && S.me.user && S.me.user.role) || '');
+    const groups = [];
+    const load = async (key, label, ic, href, on, fn) => {
+      if (!on) return;
+      try { groups.push({ key, label, ic, href, items: await fn() }); }
+      catch (e) { groups.push({ key, label, ic, href, items: [], err: e }); }
+    };
+    const contentOn = ['blog', 'social', 'content-calendar'].some(k => moduleEnabled(k) !== false);
+    const affiliateOn = moduleEnabled('affiliate') !== false;
+    await Promise.all([
+      load('guides', 'مقترحات التعليمات', 'clipboard-list', '#/blog?tab=guides', contentOn, async () =>
+        ((await api('GET', '/api/app/content/guides')).items || []).filter(g => g.draft).map(g => ({
+          title: g.title, sub: `مقترح من ${g.draft.by || 'المساعد'} · ${fmtDate(g.draft.at)}${g.draft.note ? ' · ' + g.draft.note : ''}`,
+          href: String(g.key).startsWith('social') ? '#/social?tab=guides' : '#/blog?tab=guides',
+          actions: mgr ? [
+            { label: 'اعتماد ونشر', primary: true, run: () => confirm('اعتماد هذا النص؟ يُطبق من التشغيل القادم.')
+              && act(() => api('POST', `/api/app/content/guides/${g.key}/decide`, { accept: true, expected_sha256: g.draft.sha256 }), 'اعتُمد الإصدار الجديد') },
+            { label: 'رفض', danger: true, run: () => confirm('رفض المقترح؟')
+              && act(() => api('POST', `/api/app/content/guides/${g.key}/decide`, { accept: false }), 'رُفض المقترح') },
+          ] : [],
+        }))),
+      load('marketers', 'مسوقون بانتظار القرار', 'users-group', '#/affiliates?status=pending_approval', affiliateOn, async () => {
+        const [a, b] = await Promise.all([api('GET', '/api/app/affiliates?status=pending_approval'),
+          api('GET', '/api/app/affiliates?status=pending_verification')]);
+        return [...(a.items || []), ...(b.items || [])].map(m => ({
+          title: m.display_name, sub: `${STATUS_AR[m.status] || m.status} · ${m.email || ''} · سجّل ${fmtDate(m.created_at)}`,
+          href: `#/affiliates/${m.id}`,
+          actions: mgr ? [
+            m.status === 'pending_verification'
+              ? { label: 'اعتبار البريد مؤكدًا', primary: true, run: () => confirm(`اعتبار بريد «${m.display_name}» مؤكدًا؟ ينتقل لانتظار الموافقة.`)
+                  && act(() => api('POST', `/api/app/affiliates/${m.id}/status`, { status: 'pending_approval' }), 'صار بانتظار الموافقة') }
+              : { label: 'موافقة وتفعيل', primary: true, run: () => confirm(`موافقة وتفعيل «${m.display_name}»؟ يُنشأ كوده ويصله بريد التفعيل.`)
+                  && act(() => api('POST', `/api/app/affiliates/${m.id}/status`, { status: 'active' }), 'فُعّل المسوق') },
+            { label: 'رفض', danger: true, run: () => { const reason = prompt('سبب الرفض (يُسجّل ويُرسل للمسوق):');
+                return reason && act(() => api('POST', `/api/app/affiliates/${m.id}/status`, { status: 'rejected', reason }), 'رُفض الطلب'); } },
+          ] : [],
+        }));
+      }),
+      load('withdrawals', 'طلبات سحب بانتظار المراجعة', 'cash', '#/payouts?status=pending', affiliateOn, async () =>
+        ((await api('GET', '/api/app/finance/withdrawals?status=pending')).items || []).map(w => ({
+          title: `${w.affiliate_name || 'مسوق'} · ${w.ref || '#' + w.id}`,
+          sub: `${fmtDate(w.created_at || w.requested_at)} · ${num(w.commissions_count || 0)} عمولة`,
+          amount: moneyEl(w.amount, w.currency), href: '#/payouts?status=pending',
+          actions: mgr ? [
+            { label: 'اعتماد', primary: true, run: () => confirm('اعتماد طلب السحب؟ التحويل البنكي خطوة منفصلة بعد الاعتماد.')
+              && act(() => api('POST', `/api/app/finance/withdrawals/${w.id}/approve`, {}), 'اعتُمد طلب السحب') },
+            { label: 'رفض', danger: true, run: () => { const reason = prompt('سبب الرفض (يصل إلى المسوق):');
+                return reason && act(() => api('POST', `/api/app/finance/withdrawals/${w.id}/reject`, { reason }), 'رُفض طلب السحب'); } },
+          ] : [],
+        }))),
+      load('referrals', 'إحالات قيد المراجعة', 'arrows-split-2', '#/referrals?status=under_review', affiliateOn, async () =>
+        ((await api('GET', '/api/app/referrals?status=under_review')).items || []).map(r => ({
+          title: `R-${String(r.id).padStart(5, '0')} · ${r.affiliate_name}`,
+          sub: `${r.lead_ref || ''}${r.interest ? ' · ' + r.interest : ''} · ${fmtDate(r.created_at)}`,
+          href: '#/referrals?status=under_review',
+          actions: mgr ? [{ label: 'مراجعة', primary: true, run: () => { reviewDialog(r); return null; } }] : [],
+        }))),
+    ]);
+    if (!groups.length) return null;
+    const order = ['guides', 'marketers', 'withdrawals', 'referrals'];
+    groups.sort((x, y) => order.indexOf(x.key) - order.indexOf(y.key));
+    const total = groups.reduce((n, g) => n + g.items.length, 0);
+    const sectionEl = h('section', { class: 'card raw nx-inbox', id: 'nx-decision-inbox' });
+    let filter = '';
+    const paint = () => {
+      const shown = groups.filter(g => !filter || g.key === filter);
+      sectionEl.replaceChildren(
+        h('div', { class: 'card-header' }, icon('inbox'), h('h3', { class: 'card-title' }, 'صندوق القرارات'),
+          total ? h('span', { class: 'nx-inbox-n' }, num(total)) : null,
+          h('span', { class: 'spacer' }), h('span', { class: 'small text-secondary' }, 'كل ما ينتظر قرارك في مكان واحد')),
+        h('div', { class: 'card-body' },
+          filterChips([{ label: 'الكل', active: !filter, count: total, onClick: () => { filter = ''; paint(); } },
+            ...groups.map(g => ({ label: g.label, icon: g.ic, active: filter === g.key, count: g.items.length,
+              onClick: () => { filter = filter === g.key ? '' : g.key; paint(); } }))], 'تصفية صندوق القرارات'),
+          !total && !groups.some(g => g.err)
+            ? emptyState('circle-check', 'لا قرارات تنتظر', 'مقترحات التعليمات والمسوقون وطلبات السحب والإحالات قيد المراجعة ستظهر هنا متى وُجدت.')
+            : shown.map(g => h('div', { class: 'nx-inbox-g' },
+                h('div', { class: 'nx-inbox-gh' }, icon(g.ic), h('b', null, g.label),
+                  h('span', { class: 'small muted' }, num(g.items.length)), h('span', { class: 'spacer' }),
+                  h('a', { class: 'btn sm', href: g.href }, 'فتح الصفحة', icon('chevron-left'))),
+                g.err ? h('p', { class: 'small muted' }, `تعذر تحميل هذه المجموعة الآن (${g.err.message}). افتح صفحتها للمراجعة.`)
+                  : !g.items.length ? h('p', { class: 'small muted nx-inbox-none' }, 'لا شيء هنا الآن.')
+                  : g.items.slice(0, 5).map(it => h('div', { class: 'nx-inbox-r' },
+                      h('div', { class: 'nx-inbox-m' }, h('a', { href: it.href }, h('b', null, it.title)),
+                        h('div', { class: 'small muted' }, it.sub)),
+                      it.amount ? h('b', { class: 'nx-inbox-amt' }, it.amount) : null,
+                      h('div', { class: 'row nx-inbox-a' }, it.actions.map(a =>
+                        h('button', { class: 'btn sm' + (a.primary ? ' primary' : a.danger ? ' danger' : ''), type: 'button',
+                          onclick: async () => { const r = await a.run(); if (r) { const fresh = await decisionInbox(); if (fresh) sectionEl.replaceWith(fresh); } } }, a.label))))),
+                g.items.length > 5 ? h('a', { class: 'small', href: g.href }, `و${num(g.items.length - 5)} أخرى في صفحتها…`) : null))));
+    };
+    paint();
+    return sectionEl;
+  }
   async function viewOverview() {
     const d = await api('GET', '/api/app/dashboard');
     S.me = await api('GET', '/api/saas/me').catch(() => S.me);
@@ -781,23 +913,21 @@
       cards.push(kpi({ title: 'المحتوى', ic: 'file-text', href: '#/calendar', value: num(by.published || 0), foot: `منشور من أصل ${num(total)}`,
         rows: [['مخطط', num(by.planned || 0)], ['مجدول', num(by.scheduled || 0)], ['بانتظار الاعتماد', num(by.review || 0), by.review ? 'warn' : ''], ['ملغي', num(by.cancelled || 0)]] }));
     }
-    // attention bar (admin attn-bar pattern): referrals awaiting approval
-    if (o.affiliates && o.affiliates.referrals && o.affiliates.referrals.open) {
-      main.appendChild(h('a', { class: 'attn-bar', href: '#/referrals' }, icon('alert-triangle'),
-        h('span', null, h('b', null, `${num(o.affiliates.referrals.open)} إحالة بانتظار الاعتماد. `),
-          'العمولة لا تُحتسب إلا على طلب مدفوع ومؤكد.'),
-        h('span', { class: 'spacer' }), h('span', { class: 'btn sm' }, 'راجعها')));
-    }
+    if (o.knowledge_pending) main.appendChild(h('a', { class: 'attn-bar', href: '#/settings/knowledge?status=needs_confirmation' }, icon('alert-triangle'), h('span', null, h('b', null, `${num(o.knowledge_pending)} عنصر في قاعدة المعرفة بانتظار الاعتماد. `),
+      'الأرقام والشهادات والأسعار لا تظهر في أي صفحة قبل اعتمادها.'), h('span', { class: 'spacer' }), h('span', { class: 'btn sm' }, 'راجعها')));
     // Next-publishing tiles: the admin overview cdFlows, tenant data only.
     const nx = ['blog', 'social', 'content-calendar'].some(k => moduleEnabled(k) !== false)
       ? await cdNext().catch(() => null) : null;
     if (nx) main.appendChild(cdFlows(nx, ['blog', 'blog_social', 'social']));
+    const change = changeSummary(o); if (change) main.appendChild(change);
     const allZero = (!o.traffic || !o.traffic.visits) && (!o.leads || !o.leads.month) &&
       (!o.orbit || (!o.orbit.orders_30d && !o.orbit.inquiries_30d && !o.orbit.bookings_upcoming));
     if (allZero) main.appendChild(h('div', { class: 'attn-bar' }, icon('info-circle'),
       h('span', null, h('b', null, 'لا بيانات بعد. '),
         'هذه الأرقام حقيقية وتُحسب من زيارات صفحتك وطلباتها واستفساراتها وحجوزاتها. ستظهر الأرقام مع أول زوار وطلبات فعليين — المحتوى التجريبي لا يُحتسب مبيعات.')));
     main.appendChild(h('div', { class: 'kpi-grid' }, cards));
+    const inboxSlot = h('div'); main.appendChild(inboxSlot);
+    decisionInbox().then(x => { if (x && inboxSlot.parentNode) inboxSlot.replaceWith(x); }).catch(() => {});
     if (series.length) main.appendChild(h('div', { class: 'nx-grid2 charts' },
       h('div', { class: 'card raw' }, h('div', { class: 'card-header' }, h('h3', { class: 'card-title' }, 'الزيارات اليومية'), h('span', { class: 'spacer' }), h('span', { class: 'small text-secondary' }, 'آخر 14 يوماً')), h('div', { class: 'card-body' }, barChart(series, 'visits', 'زيارة'))),
       h('div', { class: 'card raw' }, h('div', { class: 'card-header' }, h('h3', { class: 'card-title' }, 'العملاء المحتملون يومياً'), h('span', { class: 'spacer' }), h('span', { class: 'small text-secondary' }, 'آخر 14 يوماً')), h('div', { class: 'card-body' }, barChart(series, 'leads', 'عميل محتمل')))));
@@ -823,7 +953,7 @@
         h('span', { class: 'nx-recent-main' }, h('b', null, l.name || 'غير محدد'),
           h('small', null, [l.company, l.interest].filter(Boolean).join(' · ') || l.ref_code)),
         h('span', { class: 'nx-recent-meta' }, statusBadge(l.status),
-          h('small', null, fmtDate(l.created_at))),
+          h('small', null, STATUS_AR[l.source] || l.source || '', ' · ', fmtDate(l.created_at))),
         icon('chevron-left', 'nx-recent-go'))))));
     lists.push(recentPanel('آخر الطلبات', '#/orders', 'inbox', 'pages', (d.recent_orders || []).length,
       (d.recent_orders || []).length
@@ -836,10 +966,13 @@
             icon('chevron-left', 'nx-recent-go'))))
         : h('div', { class: 'nx-recent-empty' }, emptyState('inbox', 'لا طلبات بعد', 'شارك رابط صفحتك مع عملائك لتصلك أول طلباتهم.'))));
     if (lists.length) main.appendChild(h('div', { class: 'nx-grid2 nx-recent-grid' }, lists));
-    if (o.recent_activity && o.recent_activity.length) main.appendChild(h('div', { class: 'card raw' },
-      h('div', { class: 'card-header' }, h('h3', { class: 'card-title' }, 'آخر النشاطات'),
-        h('span', { class: 'spacer' }), h('a', { class: 'btn sm', href: '#/audit' }, 'عرض الكل', icon('chevron-left'))),
-      auditTable(o.recent_activity)));
+    if (o.recent_activity) {
+      const mgr = ['owner', 'admin'].includes((S.me && S.me.user && S.me.user.role) || '');
+      main.appendChild(h('div', { class: 'hide-m' }, h('div', { class: 'card raw' },
+        h('div', { class: 'card-header' }, h('h3', { class: 'card-title' }, 'آخر النشاطات'),
+          h('span', { class: 'spacer' }), mgr ? h('a', { class: 'btn sm', href: '#/audit' }, 'عرض الكل', icon('chevron-left')) : null),
+        auditTable(o.recent_activity.slice(0, 8)))));
+    }
   }
   const rqWrite = () => true;
   const rqAssignees = async () => (await api('GET', '/api/app/requests/assignees')).items || [];
@@ -1054,7 +1187,7 @@
       o.requirements ? [h('dt', null, 'متطلبات العميل'), h('dd', { class: 'pre' }, o.requirements)] : null,
       o.latest_charge ? [h('dt', null, 'عملية Tap'), h('dd', { class: 'mono ltr' }, `${o.latest_charge.charge_id} · ${o.latest_charge.status}${o.latest_charge.mode === 'test' ? ' · تجريبية' : ''}`)] : null,
       o.paid_at ? [h('dt', null, 'وقت الدفع'), h('dd', null, fmtDate(o.paid_at))] : null,
-      o.invoice_ref ? [h('dt', null, 'الفاتورة'), h('dd', { class: 'mono' }, o.invoice_ref)] : null));
+      o.invoice_ref ? [h('dt', null, 'الفاتورة'), h('dd', null, h('a', { class: 'mono', href: `#/invoices/o${r.id}` }, o.invoice_ref))] : null));
     if (!o.paid) card.appendChild(h('p', { class: 'small muted' }, r.payment_enabled ? 'غير مدفوع بعد: يبقى بهدوء بانتظار الدفع، ولا يبدأ التنفيذ حتى يؤكد Tap الدفع.' : 'غير مدفوع بعد، والدفع الإلكتروني (Tap) غير مهيأ في متجرك: فعّله من الإعدادات ليستطيع العميل الدفع برابط.'));
     if (rqWrite()) {
       const ful = h('select', { 'aria-label': 'حالة التنفيذ' }, Object.entries(fulLabels).map(([k, l]) => h('option', { value: k }, l)));
@@ -1087,7 +1220,9 @@
     dirtyCheck = null;
     const qs = new URLSearchParams((location.hash.split('?')[1]) || '');
     const [list, st] = await Promise.all([api('GET', '/api/app/requests?' + qs), api('GET', '/api/app/requests/stats?days=30')]);
-    const main = shell('الطلبات', null, [h('a', { class: 'btn', href: '/api/app/requests/export.csv?' + qs, download: '' }, 'تصدير CSV')]);
+    // Admin orders CSV exports every lead, unfiltered (its button points at
+    // leads/export.csv with no query); the tenant button matches exactly.
+    const main = shell('الطلبات', null, [h('a', { class: 'btn', href: '/api/app/leads/export.csv', download: '' }, 'تصدير CSV')]);
     main.append(lcHow([
       ['الطلب والعميل المحتمل والعميل', LC_DEFS],
       ['من أين تأتي الطلبات؟', [
@@ -1180,140 +1315,325 @@
     const off = Number(qs.get('offset') || 0);
     if (list.total > off + list.items.length) { const n = new URLSearchParams(qs); n.set('offset', off + 50); main.appendChild(h('a', { class: 'btn', href: '#/orders?' + n }, 'التالي')); }
   }
-  function catalogueView(kind, title, lead, moduleKey) {
-    const isPlans = kind === 'plans';
-    const isBookings = kind === 'bookings';
-    const base = isPlans ? '/api/app/plans' : isBookings ? '/api/app/booking-services' : '/api/app/products';
-    const listKeys = [];
-    const newLabel = isPlans ? 'باقة جديدة' : isBookings ? 'خدمة حجز جديدة' : kind === 'physical' ? 'منتج جديد' : 'خدمة جديدة';
-    return section(moduleKey, title, lead, null, async (main) => {
-      const loadItems = async () => {
-        let items = itemsOf(await api('GET', base), ...listKeys);
-        if (kind === 'physical') items = items.filter(i => i.kind === 'physical');
-        if (kind === 'services') items = items.filter(i => i.kind !== 'physical');
-        return items;
-      };
-      let items = await loadItems();
-      const wrap = h('div');
-      const renderList = () => {
-        clear(wrap);
-        if (!items.length) {
-          wrap.appendChild(emptyCard('building-store', 'لا عناصر بعد',
-            'أنشئ أول عنصر وفعّله منشورًا ليظهر في صفحتك مباشرة.'));
-          return;
-        }
-        wrap.appendChild(dataTable(['الاسم', 'السعر', 'الحالة', 'إجراءات'],
-          items.map((item) => h('tr', null,
-            td('الاسم', h('b', null, nameOf(item)),
-              item.slug ? h('div', { class: 'mono small muted', dir: 'ltr' }, item.slug) : null),
-            td('السعر', moneyEl(priceOf(item), item.currency)),
-            td('الحالة', statusBadge(item.status)),
-            td('إجراءات', h('div', { class: 'row' },
-              h('button', { class: 'btn sm', type: 'button', onclick: () => showForm(item) }, icon('pencil'), 'تحرير'),
-              h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
-                if (!confirm(`أرشفة «${nameOf(item)}»؟ لن يظهر في صفحتك بعد الآن.`)) return;
-                try { await api('PUT', base, { ...item, status: 'archived',
-                  price_amount: priceOf(item), price_monthly: priceOf(item) });
-                  toast('أُرشف العنصر.'); route(); }
-                catch (e) { toast(errText(e), true); }
-              } }, icon('trash'), 'أرشفة')))))));
-      };
-      const formWrap = h('div');
-      const showForm = (item) => {
-        const editing = item && item.id;
-        const common = [
-          { key: 'name_ar', label: 'الاسم بالعربية', value: item && (item.name_ar || item.title_ar || item.name), wide: true },
-          { key: 'name_en', label: 'الاسم بالإنجليزية', value: item && (item.name_en || item.title_en), ltr: true, wide: true },
-          { key: 'slug', label: 'الرابط المختصر (إنجليزي)', value: item && item.slug, ltr: true,
-            hint: 'حروف إنجليزية صغيرة وأرقام وشرطات. اتركه فارغًا ليُنشأ من الاسم الإنجليزي.' },
-          { key: 'price', label: isPlans ? 'السعر الشهري (ريال)' : 'السعر (ريال)', type: 'number', value: item && priceOf(item) },
-          { key: 'status', label: 'الحالة', type: 'select', value: item && item.status,
-            options: [['draft', 'مسودة — لا تظهر للعملاء'], ['published', 'منشورة — تظهر للعملاء'], ['archived', 'مؤرشفة']] },
-          { key: 'description_ar', label: 'الوصف بالعربية', type: 'textarea', wide: true,
-            value: item && (item.description_ar || item.description) },
-          { key: 'description_en', label: 'الوصف بالإنجليزية', type: 'textarea', ltr: true, wide: true,
-            value: item && item.description_en },
-        ];
-        if (!isPlans && !isBookings) {
-          common.splice(4, 0,
-            { key: 'kind', label: 'النوع', type: 'select', value: (item && item.kind) || (kind === 'physical' ? 'physical' : 'service'),
-              options: [['service', 'خدمة'], ['digital', 'منتج رقمي'], ['physical', 'منتج ملموس']] },
-            { key: 'stock_qty', label: 'المخزون (للملموس)', type: 'number', value: item && item.stock_qty },
-            { key: 'image_url', label: 'رابط صورة', value: item && item.image_url, ltr: true, wide: true });
-        }
-        if (isPlans) common.push(
-          { key: 'features_ar', label: 'المزايا (سطر لكل ميزة)', type: 'textarea', wide: true,
-            value: item && item.features_ar });
-        if (isBookings) common.push(
-          { key: 'duration_min', label: 'المدة (دقيقة)', type: 'number', value: item && item.duration_min },
-          { key: 'capacity', label: 'السعة لكل موعد', type: 'number', value: item && item.capacity },
-          { key: 'slot_interval_min', label: 'الفاصل بين المواعيد (دقيقة)', type: 'number', value: item && item.slot_interval_min },
-          { key: 'start_time', label: 'بداية الدوام', value: (item && item.start_time) || '09:00', ltr: true },
-          { key: 'end_time', label: 'نهاية الدوام', value: (item && item.end_time) || '17:00', ltr: true });
-        const { card } = formCard(editing ? `تحرير: ${nameOf(item)}` : newLabel, common,
-          editing ? 'حفظ التغييرات' : 'إنشاء', async (v) => {
-            if (!v.name_ar) throw new Error('أدخل الاسم بالعربية.');
-            v.slug = slugify(v.slug) || slugify(v.name_en) || `item-${Date.now().toString(36)}`;
-            if (!SLUG_RE.test(v.slug)) throw new Error('الرابط المختصر غير صالح.');
-            if (isPlans) v.price_monthly = v.price;
-            else v.price_amount = v.price;
-            if (editing) v.id = item.id;
-            await api('PUT', base, v);
-            toast(editing ? 'حُفظت التغييرات.' : 'أُنشئ العنصر.');
-            clear(formWrap); items = await loadItems(); renderList();
-          });
-        clear(formWrap).appendChild(card);
-        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      };
-      renderList();
-      main.appendChild(h('div', { class: 'row', style: 'margin-bottom:16px' },
-        h('button', { class: 'btn primary', type: 'button', onclick: () => showForm(null) }, icon('plus'), newLabel),
-        h('a', { class: 'btn', href: pageUrl(), target: '_blank', rel: 'noopener' }, icon('external-link'), 'معاينة الصفحة')));
-      main.appendChild(formWrap);
-      main.appendChild(wrap);
-      return null;
-    });
+  // Catalogue + bookings: near-verbatim copies of the admin pages
+  // (viewOrbitProducts / viewOrbitPhysical / viewOrbitPlans /
+  // viewOrbitBooking — same inline form, field order, table columns,
+  // chips and workflow). Only the API base (/api/app/...), the shell
+  // arity, the plan gate (locked module + upgrade) and storefront links
+  // (the tenant's own page instead of the platform store) differ.
+  // Deferred by owner decision, named not built: card hold / deposit /
+  // automatic refund / WhatsApp reminders / multi-branch bookings.
+  const storeHref = (path) => pageUrl().replace(/\/$/, '') + (path || '');
+  async function viewOrbitProducts() {
+    if (ctGate('services')) return;
+    const d = await api('GET', '/api/app/products');
+    const main = shell('الخدمات الرقمية', null, [h('a', { class: 'btn', href: storeHref('/'), target: '_blank', rel: 'noopener' }, icon('external-link'), 'عرض المتجر')]);
+    const out = h('div'); main.appendChild(out);
+    main.appendChild(h('p', { class: 'small muted' }, 'كتالوج متجرك. الخدمة المنشورة بسعر تظهر في واجهة صفحتك للطلب والدفع، والمسودة لا تظهر للزوار. تعديل السعر لا يغير طلبات سابقة: كل طلب يحفظ لقطة اسمه وسعره وقت الشراء.'));
+    const f = {
+      slug: h('input', { type: 'text', class: 'ltr', placeholder: 'service-slug' }),
+      name_ar: h('input', { type: 'text', placeholder: 'اسم الخدمة بالعربية' }),
+      name_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Service name (English)' }),
+      summary_ar: h('input', { type: 'text', placeholder: 'وصف مختصر يظهر في بطاقة الخدمة' }),
+      summary_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Short summary (English)' }),
+      description_ar: h('textarea', { rows: 4, placeholder: 'وصف كامل: ماذا يشمل، ماذا يستلم العميل' }),
+      description_en: h('textarea', { rows: 3, class: 'ltr', placeholder: 'Full description (English)' }),
+      requirements_ar: h('input', { type: 'text', placeholder: 'ما تطلبه من العميل عند الطلب (اختياري)' }),
+      price: h('input', { type: 'number', min: 0, step: '0.01', placeholder: 'السعر بالريال' }),
+      vat: h('select', null, h('option', { value: '1' }, 'السعر شامل الضريبة'), h('option', { value: '0' }, 'السعر قبل الضريبة')),
+      delivery: h('input', { type: 'number', min: 1, placeholder: 'مدة التسليم بالأيام (اختياري)' }),
+      status: h('select', null, [['draft', 'مسودة — لا تظهر للزوار'], ['published', 'منشورة — تظهر للطلب والدفع'], ['archived', 'مؤرشفة']].map(([k, l]) => h('option', { value: k }, l))),
+      kind: h('select', null, [['service', 'خدمة'], ['digital', 'منتج رقمي']].map(([k, l]) => h('option', { value: k }, l))),
+      addons: h('textarea', { rows: 3, placeholder: 'إضافات اختيارية، كل سطر: الاسم | السعر' }),
+    };
+    const fld2 = (label, el) => h('label', { class: 'f' }, h('span', null, label), el);
+    const form = h('div', { class: 'card' }, h('h3', null, icon('shopping-cart'), ' إضافة خدمة أو تعديلها'),
+      h('div', { class: 'grid2' }, fld2('الرابط (slug)', f.slug), fld2('الحالة', f.status), fld2('النوع', f.kind),
+        fld2('الاسم بالعربية', f.name_ar), fld2('الاسم بالإنجليزية', f.name_en),
+        fld2('السعر بالريال', f.price), fld2('الضريبة', f.vat),
+        fld2('وصف مختصر عربي', f.summary_ar), fld2('وصف مختصر إنجليزي', f.summary_en),
+        fld2('مدة التسليم بالأيام', f.delivery), fld2('متطلبات من العميل', f.requirements_ar)),
+      fld2('الوصف الكامل عربي', f.description_ar), fld2('الوصف الكامل إنجليزي', f.description_en),
+      fld2('الإضافات الاختيارية', f.addons),
+      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        const addons = f.addons.value.split('\n').map(x => x.trim()).filter(Boolean).map(line => {
+          const [name, price] = line.split('|').map(x => (x || '').trim());
+          return { name_ar: name, price_amount: Number(price) || 0 };
+        });
+        const body = { slug: f.slug.value.trim(), name_ar: f.name_ar.value.trim(), name_en: f.name_en.value.trim(),
+          summary_ar: f.summary_ar.value.trim(), summary_en: f.summary_en.value.trim(),
+          description_ar: f.description_ar.value.trim(), description_en: f.description_en.value.trim(),
+          requirements_ar: f.requirements_ar.value.trim(), price_amount: Number(f.price.value) || 0,
+          vat_included: f.vat.value === '1', delivery_days: f.delivery.value ? Number(f.delivery.value) : null,
+          status: f.status.value, kind: f.kind.value, addons };
+        if (await act(() => api('PUT', '/api/app/products', body), 'حُفظت الخدمة', out)) route();
+      } }, 'حفظ الخدمة'));
+    main.appendChild(form);
+    const fill = (p) => { f.slug.value = p.slug; f.name_ar.value = p.name_ar || ''; f.name_en.value = p.name_en || '';
+      f.summary_ar.value = p.summary_ar || ''; f.summary_en.value = p.summary_en || '';
+      f.description_ar.value = p.description_ar || ''; f.description_en.value = p.description_en || '';
+      f.requirements_ar.value = p.requirements_ar || ''; f.price.value = p.price_amount;
+      f.vat.value = p.vat_included ? '1' : '0'; f.delivery.value = p.delivery_days || ''; f.status.value = p.status;
+      f.kind.value = p.kind === 'digital' ? 'digital' : 'service';
+      f.addons.value = (p.addons || []).map(a => `${a.name_ar} | ${a.price_amount}`).join('\n');
+      form.scrollIntoView({ behavior: 'smooth' }); };
+    const digitalItems = (d.items || []).filter(p => p.kind !== 'physical');
+    if (!digitalItems.length) main.appendChild(h('div', { class: 'card' },
+      emptyState('shopping-cart', 'الكتالوج فارغ', 'أضف أول خدمة رقمية من النموذج أعلاه. حتى تنشر خدمة بسعر، تعرض صفحتك حالة فراغ أنيقة ونموذج استفسار فقط.')));
+    else main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+      h('thead', null, h('tr', null, ['الخدمة', 'السعر', 'الحالة', 'الإضافات', ''].map(t => h('th', null, t)))),
+      h('tbody', null, digitalItems.map(p => h('tr', null,
+        h('td', { 'data-label': 'الخدمة' }, h('b', null, p.name_ar),
+          h('span', { class: 'badge' }, p.kind === 'digital' ? 'منتج رقمي' : 'خدمة'),
+          h('div', { class: 'small muted mono ltr' }, p.slug)),
+        h('td', { 'data-label': 'السعر' }, orbSar(p.price_amount), h('div', { class: 'small muted' }, p.vat_included ? 'شامل الضريبة' : 'قبل الضريبة')),
+        h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge' }, { draft: 'مسودة', published: 'منشورة', archived: 'مؤرشفة' }[p.status] || p.status)),
+        h('td', { 'data-label': 'الإضافات' }, num((p.addons || []).length)),
+        h('td', null, h('button', { class: 'btn sm', type: 'button', onclick: () => fill(p) }, 'تعديل'),
+          p.status === 'published' ? h('a', { class: 'btn sm', href: storeHref(`/services/${p.slug}`), target: '_blank', rel: 'noopener' }, 'عرض') : null)))))));
+  }
+  async function viewOrbitPhysical() {
+    if (ctGate('physical')) return;
+    const [d, store] = await Promise.all([api('GET', '/api/app/products'),
+      api('GET', '/api/app/settings/storefront').then(r => (r && (r.store || r.settings)) || {}).catch(() => ({ shipping_flat: 0 }))]);
+    const main = shell('المنتجات', null, [h('a', { class: 'btn', href: storeHref('/products'), target: '_blank', rel: 'noopener' }, icon('external-link'), 'عرض المنتجات')]);
+    const out = h('div'); main.appendChild(out);
+    main.appendChild(h('p', { class: 'small muted' },
+      `منتجات ملموسة تُشحن لعنوان العميل. رسوم الشحن: لكل منتج رسمه الخاص، وإن تركته فارغًا تُستخدم رسوم متجرك الموحدة (${orbSar(store.shipping_flat || 0)} — من إعدادات الواجهة). المخزون يُخصم عند تأكيد الدفع أو بدء التجهيز، لا عند طلب غير مدفوع.`));
+    const f = {
+      slug: h('input', { type: 'text', class: 'ltr', placeholder: 'product-slug' }),
+      name_ar: h('input', { type: 'text', placeholder: 'اسم المنتج بالعربية' }),
+      name_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Product name (English)' }),
+      summary_ar: h('input', { type: 'text', placeholder: 'وصف مختصر لبطاقة المنتج' }),
+      summary_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Short summary (English)' }),
+      description_ar: h('textarea', { rows: 4, placeholder: 'وصف كامل للمنتج' }),
+      description_en: h('textarea', { rows: 3, class: 'ltr', placeholder: 'Full description (English)' }),
+      price: h('input', { type: 'number', min: 0, step: '0.01', placeholder: 'السعر بالريال' }),
+      vat: h('select', null, h('option', { value: '1' }, 'السعر شامل الضريبة'), h('option', { value: '0' }, 'السعر قبل الضريبة')),
+      stock: h('input', { type: 'number', min: 0, step: 1, placeholder: 'الكمية المتوفرة' }),
+      weight: h('input', { type: 'number', min: 0, step: 1, placeholder: 'الوزن بالجرام (اختياري)' }),
+      shipping: h('input', { type: 'number', min: 0, step: '0.01', placeholder: 'رسوم شحن هذا المنتج (فارغ = الموحدة)' }),
+      status: h('select', null, [['draft', 'مسودة — لا تظهر للزوار'], ['published', 'منشور — يظهر للطلب والدفع'], ['archived', 'مؤرشف']].map(([k, l]) => h('option', { value: k }, l))),
+      addons: h('textarea', { rows: 2, placeholder: 'إضافات اختيارية، كل سطر: الاسم | السعر' }),
+    };
+    const fld2 = (label, el) => h('label', { class: 'f' }, h('span', null, label), el);
+    const form = h('div', { class: 'card' }, h('h3', null, icon('package'), ' إضافة منتج أو تعديله'),
+      h('div', { class: 'grid2' }, fld2('الرابط (slug)', f.slug), fld2('الحالة', f.status),
+        fld2('الاسم بالعربية', f.name_ar), fld2('الاسم بالإنجليزية', f.name_en),
+        fld2('السعر بالريال', f.price), fld2('الضريبة', f.vat),
+        fld2('المخزون', f.stock), fld2('الوزن بالجرام', f.weight),
+        fld2('رسوم الشحن', f.shipping), fld2('وصف مختصر عربي', f.summary_ar),
+        fld2('وصف مختصر إنجليزي', f.summary_en)),
+      fld2('الوصف الكامل عربي', f.description_ar), fld2('الوصف الكامل إنجليزي', f.description_en),
+      fld2('الإضافات الاختيارية', f.addons),
+      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        const addons = f.addons.value.split('\n').map(x => x.trim()).filter(Boolean).map(line => {
+          const [name, price] = line.split('|').map(x => (x || '').trim());
+          return { name_ar: name, price_amount: Number(price) || 0 };
+        });
+        const body = { slug: f.slug.value.trim(), name_ar: f.name_ar.value.trim(), name_en: f.name_en.value.trim(),
+          summary_ar: f.summary_ar.value.trim(), summary_en: f.summary_en.value.trim(),
+          description_ar: f.description_ar.value.trim(), description_en: f.description_en.value.trim(),
+          price_amount: Number(f.price.value) || 0, vat_included: f.vat.value === '1',
+          kind: 'physical', stock_qty: Number(f.stock.value) || 0,
+          weight_grams: f.weight.value ? Number(f.weight.value) : null,
+          shipping_fee: f.shipping.value === '' ? null : Number(f.shipping.value),
+          status: f.status.value, addons };
+        if (await act(() => api('PUT', '/api/app/products', body), 'حُفظ المنتج', out)) route();
+      } }, 'حفظ المنتج'));
+    main.appendChild(form);
+    const fill = (pr) => { f.slug.value = pr.slug; f.name_ar.value = pr.name_ar || ''; f.name_en.value = pr.name_en || '';
+      f.summary_ar.value = pr.summary_ar || ''; f.summary_en.value = pr.summary_en || '';
+      f.description_ar.value = pr.description_ar || ''; f.description_en.value = pr.description_en || '';
+      f.price.value = pr.price_amount; f.vat.value = pr.vat_included ? '1' : '0';
+      f.stock.value = pr.stock_qty ?? ''; f.weight.value = pr.weight_grams ?? '';
+      f.shipping.value = pr.shipping_fee ?? ''; f.status.value = pr.status;
+      f.addons.value = (pr.addons || []).map(a => `${a.name_ar} | ${a.price_amount}`).join('\n');
+      form.scrollIntoView({ behavior: 'smooth' }); };
+    const items = (d.items || []).filter(x => x.kind === 'physical');
+    if (!items.length) main.appendChild(h('div', { class: 'card' },
+      emptyState('package', 'لا منتجات ملموسة بعد', 'أضف أول منتج من النموذج أعلاه؛ يظهر في صفحة المنتجات مع مخزونه ورسوم شحنه.')));
+    else main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+      h('thead', null, h('tr', null, ['المنتج', 'السعر', 'المخزون', 'الشحن', 'الحالة', ''].map(t => h('th', null, t)))),
+      h('tbody', null, items.map(pr => h('tr', null,
+        h('td', { 'data-label': 'المنتج' }, h('b', null, pr.name_ar), h('div', { class: 'small muted mono ltr' }, pr.slug)),
+        h('td', { 'data-label': 'السعر' }, orbSar(pr.price_amount)),
+        h('td', { 'data-label': 'المخزون' }, num(pr.stock_qty || 0)),
+        h('td', { 'data-label': 'الشحن' }, pr.shipping_fee == null ? 'الموحدة' : orbSar(pr.shipping_fee)),
+        h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge' }, { draft: 'مسودة', published: 'منشور', archived: 'مؤرشف' }[pr.status] || pr.status)),
+        h('td', null, h('button', { class: 'btn sm', type: 'button', onclick: () => fill(pr) }, 'تعديل'),
+          pr.status === 'published' ? h('a', { class: 'btn sm', href: storeHref(`/services/${pr.slug}`), target: '_blank', rel: 'noopener' }, 'عرض') : null)))))));
+  }
+  async function viewOrbitPlans() {
+    if (ctGate('subscriptions')) return;
+    const d = await api('GET', '/api/app/plans');
+    const main = shell('الاشتراكات', null, [h('a', { class: 'btn', href: storeHref('/subscriptions'), target: '_blank', rel: 'noopener' }, icon('external-link'), 'عرض الباقات')]);
+    const out = h('div'); main.appendChild(out);
+    main.appendChild(h('p', { class: 'small muted' },
+      'باقات اشتراك شهرية. الاشتراك يدخل صندوق الطلبات كنوع «اشتراك» بلقطة سعره، ولا يصبح فعّالًا إلا بعد تأكيد الدفع. التجديد الشهري باتفاقك مع العميل حاليًا — لا خصم تلقائي.'));
+    const f = {
+      slug: h('input', { type: 'text', class: 'ltr', placeholder: 'plan-slug' }),
+      name_ar: h('input', { type: 'text', placeholder: 'اسم الباقة بالعربية' }),
+      name_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Plan name (English)' }),
+      description_ar: h('textarea', { rows: 2, placeholder: 'وصف الباقة' }),
+      description_en: h('textarea', { rows: 2, class: 'ltr', placeholder: 'Plan description (English)' }),
+      features_ar: h('textarea', { rows: 4, placeholder: 'المزايا، كل ميزة في سطر' }),
+      features_en: h('textarea', { rows: 4, class: 'ltr', placeholder: 'Features, one per line' }),
+      price: h('input', { type: 'number', min: 0, step: '0.01', placeholder: 'السعر الشهري بالريال' }),
+      vat: h('select', null, h('option', { value: '1' }, 'السعر شامل الضريبة'), h('option', { value: '0' }, 'السعر قبل الضريبة')),
+      status: h('select', null, [['draft', 'مسودة — لا تظهر للزوار'], ['published', 'منشورة — تظهر للاشتراك'], ['archived', 'مؤرشفة']].map(([k, l]) => h('option', { value: k }, l))),
+    };
+    const fld2 = (label, el) => h('label', { class: 'f' }, h('span', null, label), el);
+    const form = h('div', { class: 'card' }, h('h3', null, icon('repeat'), ' إضافة باقة أو تعديلها'),
+      h('div', { class: 'grid2' }, fld2('الرابط (slug)', f.slug), fld2('الحالة', f.status),
+        fld2('الاسم بالعربية', f.name_ar), fld2('الاسم بالإنجليزية', f.name_en),
+        fld2('السعر الشهري بالريال', f.price), fld2('الضريبة', f.vat)),
+      fld2('وصف الباقة عربي', f.description_ar), fld2('وصف الباقة إنجليزي', f.description_en),
+      h('div', { class: 'grid2' }, fld2('المزايا عربي (سطر لكل ميزة)', f.features_ar),
+        fld2('المزايا إنجليزي', f.features_en)),
+      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        const body = { slug: f.slug.value.trim(), name_ar: f.name_ar.value.trim(), name_en: f.name_en.value.trim(),
+          description_ar: f.description_ar.value.trim(), description_en: f.description_en.value.trim(),
+          features_ar: f.features_ar.value.trim(), features_en: f.features_en.value.trim(),
+          price_monthly: Number(f.price.value) || 0, vat_included: f.vat.value === '1', status: f.status.value };
+        if (await act(() => api('PUT', '/api/app/plans', body), 'حُفظت الباقة', out)) route();
+      } }, 'حفظ الباقة'));
+    main.appendChild(form);
+    const fill = (pl) => { f.slug.value = pl.slug; f.name_ar.value = pl.name_ar || ''; f.name_en.value = pl.name_en || '';
+      f.description_ar.value = pl.description_ar || ''; f.description_en.value = pl.description_en || '';
+      f.features_ar.value = pl.features_ar || ''; f.features_en.value = pl.features_en || '';
+      f.price.value = pl.price_monthly; f.vat.value = pl.vat_included ? '1' : '0'; f.status.value = pl.status;
+      form.scrollIntoView({ behavior: 'smooth' }); };
+    if (!(d.items || []).length) main.appendChild(h('div', { class: 'card' },
+      emptyState('repeat', 'لا باقات بعد', 'أضف أول باقة اشتراك شهرية من النموذج أعلاه.')));
+    else main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+      h('thead', null, h('tr', null, ['الباقة', 'السعر الشهري', 'الحالة', ''].map(t => h('th', null, t)))),
+      h('tbody', null, d.items.map(pl => h('tr', null,
+        h('td', { 'data-label': 'الباقة' }, h('b', null, pl.name_ar), h('div', { class: 'small muted mono ltr' }, pl.slug)),
+        h('td', { 'data-label': 'السعر الشهري' }, orbSar(pl.price_monthly) + ' / شهريًا'),
+        h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge' }, { draft: 'مسودة', published: 'منشورة', archived: 'مؤرشفة' }[pl.status] || pl.status)),
+        h('td', null, h('button', { class: 'btn sm', type: 'button', onclick: () => fill(pl) }, 'تعديل'))))))));
   }
   async function viewBookings() {
-    await section('bookings', 'الحجوزات', 'خدمات الحجز التي تعرضها وحجوزات عملائك عليها.',
-      h('a', { class: 'btn primary', href: '#/booking-services' }, icon('plus'), 'إدارة خدمات الحجز'),
-      async (main) => {
-      const [svc, bk] = await Promise.all([
-        api('GET', '/api/app/booking-services').catch(() => ({})),
-        api('GET', '/api/app/bookings').catch(() => ({})),
-      ]);
-      const bookings = itemsOf(bk);
-      main.appendChild(h('h2', { class: 'sec-h' }, 'حجوزات العملاء'));
-      main.appendChild(bookings.length
-        ? dataTable(['المرجع', 'العميل', 'الخدمة', 'الموعد', 'الحالة', 'تحديث'],
-          bookings.map(b => {
-            const st = selIn([['confirmed', 'مؤكد'], ['attended', 'حضر'],
-              ['cancelled', 'ملغي'], ['no_show', 'لم يحضر']], b.status);
-            st.addEventListener('change', async () => {
-              try { await api('PUT', `/api/app/bookings/${b.id}/status`, { status: st.value }); toast('حُدثت حالة الحجز.'); }
-              catch (e) { toast(errText(e), true); route(); }
-            });
-            return h('tr', null,
-              td('المرجع', h('span', { class: 'mono' }, b.ref_code || b.id)),
-              td('العميل', b.customer_name || b.name || '—'),
-              td('الخدمة', b.service_ar || '—'),
-              td('الموعد', fmtDate(b.starts_at)),
-              td('الحالة', statusBadge(b.status)), td('تحديث', st));
-          }))
-        : emptyCard('calendar', 'لا حجوزات بعد', 'حجوزات عملائك من صفحتك تظهر هنا.'));
-      main.appendChild(h('h2', { class: 'sec-h' }, 'خدمات الحجز'));
-      const services = itemsOf(svc);
-      main.appendChild(services.length
-        ? dataTable(['الخدمة', 'السعر', 'المدة', 'الحالة'],
-          services.map(s => h('tr', null,
-            td('الخدمة', h('b', null, nameOf(s))),
-            td('السعر', moneyEl(priceOf(s), s.currency)),
-            td('المدة', s.duration_min ? `${num(s.duration_min)} دقيقة` : '—'),
-            td('الحالة', statusBadge(s.status)))))
-        : emptyCard('calendar', 'لا خدمات حجز', 'أنشئ خدمة حجز ليحجز عملاؤك مواعيدهم من صفحتك.',
-            h('a', { class: 'btn sm primary', href: '#/booking-services' }, 'إنشاء خدمة حجز')));
-      return null;
+    if (ctGate('bookings')) return;
+    const qs = new URLSearchParams((location.hash.split('?')[1]) || '');
+    const [svcs, bookings] = await Promise.all([api('GET', '/api/app/booking-services'),
+      api('GET', '/api/app/bookings' + (qs.toString() ? '?' + qs : ''))]);
+    const main = shell('الحجوزات', null, [h('a', { class: 'btn', href: storeHref('/booking'), target: '_blank', rel: 'noopener' }, icon('external-link'), 'عرض صفحة الحجز')]);
+    const out = h('div'); main.appendChild(out);
+    main.appendChild(h('p', { class: 'small muted' },
+      'خدمات وموارد قابلة للحجز بالوقت (عيادات، صالونات، ملاعب…). الأوقات المتاحة تُحسب من أيام وساعات العمل والمدة والفاصل والاستراحة، والسعة محمية من الحجز المزدوج. إلغاء الحجز يحرّر سعة موعده فورًا.'));
+    const DAY_AR = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    const f = {
+      slug: h('input', { type: 'text', class: 'ltr', placeholder: 'booking-slug' }),
+      name_ar: h('input', { type: 'text', placeholder: 'اسم خدمة الحجز بالعربية' }),
+      name_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Booking service (English)' }),
+      description_ar: h('textarea', { rows: 2, placeholder: 'وصف خدمة الحجز' }),
+      description_en: h('textarea', { rows: 2, class: 'ltr', placeholder: 'Description (English)' }),
+      duration: h('input', { type: 'number', min: 5, step: 5, value: 30 }),
+      interval: h('input', { type: 'number', min: 5, step: 5, value: 30 }),
+      buffer: h('input', { type: 'number', min: 0, step: 5, value: 0 }),
+      capacity: h('input', { type: 'number', min: 1, step: 1, value: 1 }),
+      start: h('input', { type: 'time', value: '09:00', class: 'ltr' }),
+      end: h('input', { type: 'time', value: '17:00', class: 'ltr' }),
+      price: h('input', { type: 'number', min: 0, step: '0.01', value: 0 }),
+      cancel: h('input', { type: 'number', min: 0, step: 1, value: 24 }),
+      blackout: h('textarea', { rows: 2, class: 'ltr', placeholder: '2026-12-31\n2027-01-01' }),
+      status: h('select', null, [['draft', 'مسودة — لا تظهر للزوار'], ['published', 'منشورة — تظهر للحجز'], ['archived', 'مؤرشفة']].map(([k, l]) => h('option', { value: k }, l))),
+    };
+    const dayBoxes = DAY_AR.map((label, i) => {
+      const box = h('input', { type: 'checkbox', checked: i <= 4 ? 'checked' : null, 'aria-label': label });
+      return { i, box, el: h('label', { class: 'orb-day' }, box, ' ' + label) };
     });
+    const fld2 = (label, el) => h('label', { class: 'f' }, h('span', null, label), el);
+    const form = h('div', { class: 'card' }, h('h3', null, icon('calendar'), ' إضافة خدمة حجز أو تعديلها'),
+      h('div', { class: 'grid2' }, fld2('الرابط (slug)', f.slug), fld2('الحالة', f.status),
+        fld2('الاسم بالعربية', f.name_ar), fld2('الاسم بالإنجليزية', f.name_en),
+        fld2('المدة بالدقائق', f.duration), fld2('فاصل المواعيد بالدقائق', f.interval),
+        fld2('استراحة بعد الموعد بالدقائق', f.buffer), fld2('السعة لكل موعد', f.capacity),
+        fld2('بداية الدوام', f.start), fld2('نهاية الدوام', f.end),
+        fld2('السعر (٠ = حجز مجاني)', f.price), fld2('الإلغاء المجاني قبل (ساعة)', f.cancel)),
+      h('div', { class: 'f' }, h('span', null, 'أيام العمل'), h('div', { class: 'row' }, dayBoxes.map(d => d.el))),
+      fld2('وصف عربي', f.description_ar), fld2('وصف إنجليزي', f.description_en),
+      fld2('أيام مغلقة (تاريخ في كل سطر)', f.blackout),
+      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+        const body = { slug: f.slug.value.trim(), name_ar: f.name_ar.value.trim(), name_en: f.name_en.value.trim(),
+          description_ar: f.description_ar.value.trim(), description_en: f.description_en.value.trim(),
+          duration_min: Number(f.duration.value) || 30, slot_interval_min: Number(f.interval.value) || 30,
+          buffer_min: Number(f.buffer.value) || 0, capacity: Number(f.capacity.value) || 1,
+          working_days: dayBoxes.filter(d => d.box.checked).map(d => d.i),
+          start_time: f.start.value, end_time: f.end.value,
+          blackout_dates: f.blackout.value.split('\n').map(x => x.trim()).filter(Boolean),
+          price_amount: Number(f.price.value) || 0, cancel_free_hours: Number(f.cancel.value) || 0,
+          status: f.status.value };
+        if (await act(() => api('PUT', '/api/app/booking-services', body), 'حُفظت خدمة الحجز', out)) route();
+      } }, 'حفظ خدمة الحجز'));
+    main.appendChild(form);
+    const fill = (b) => { f.slug.value = b.slug; f.name_ar.value = b.name_ar || ''; f.name_en.value = b.name_en || '';
+      f.description_ar.value = b.description_ar || ''; f.description_en.value = b.description_en || '';
+      f.duration.value = b.duration_min; f.interval.value = b.slot_interval_min; f.buffer.value = b.buffer_min;
+      f.capacity.value = b.capacity; f.start.value = String(b.start_time || '').slice(0, 5); f.end.value = String(b.end_time || '').slice(0, 5);
+      f.price.value = b.price_amount; f.cancel.value = b.cancel_free_hours; f.status.value = b.status;
+      f.blackout.value = (b.blackout_dates || []).join('\n');
+      dayBoxes.forEach(d => { d.box.checked = (b.working_days || []).includes(d.i); });
+      form.scrollIntoView({ behavior: 'smooth' }); };
+    if ((svcs.items || []).length) main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+      h('thead', null, h('tr', null, ['خدمة الحجز', 'الدوام', 'السعة', 'السعر', 'الحالة', ''].map(t => h('th', null, t)))),
+      h('tbody', null, svcs.items.map(b => h('tr', null,
+        h('td', { 'data-label': 'خدمة الحجز' }, h('b', null, b.name_ar), h('div', { class: 'small muted mono ltr' }, b.slug)),
+        h('td', { 'data-label': 'الدوام' }, (b.working_days || []).map(i => DAY_AR[i]).join('، ') + ` · ${String(b.start_time || '').slice(0, 5)}–${String(b.end_time || '').slice(0, 5)}`),
+        h('td', { 'data-label': 'السعة' }, num(b.capacity) + ' / ' + num(b.duration_min) + ' دقيقة'),
+        h('td', { 'data-label': 'السعر' }, Number(b.price_amount) > 0 ? orbSar(b.price_amount) : 'مجاني'),
+        h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge' }, { draft: 'مسودة', published: 'منشورة', archived: 'مؤرشفة' }[b.status] || b.status)),
+        h('td', null, h('button', { class: 'btn sm', type: 'button', onclick: () => fill(b) }, 'تعديل'))))))));
+    // bookings list, grouped by Riyadh date, with status actions (admin)
+    main.appendChild(h('h2', null, 'الحجوزات'));
+    const chip = (v, l) => { const q = new URLSearchParams(qs); if (v) q.set('status', v); else q.delete('status');
+      return h('a', { class: 'btn sm' + ((qs.get('status') || '') === v ? ' primary' : ''), href: '#/bookings?' + q }, l); };
+    main.appendChild(h('div', { class: 'row rq-chips' }, chip('', 'الكل'), chip('confirmed', 'مؤكد'),
+      chip('cancelled', 'ملغي'), chip('attended', 'تم الحضور'), chip('no_show', 'لم يحضر')));
+    if (!(bookings.items || []).length) main.appendChild(h('div', { class: 'card' },
+      emptyState('calendar', 'لا حجوزات بعد', 'حجوزات العملاء تظهر هنا مجمعة بالتاريخ، وتدخل صندوق الطلبات أيضًا.')));
+    else {
+      const byDate = new Map();
+      for (const b of bookings.items) {
+        const key = new Date(b.starts_at).toLocaleDateString('ar-SA-u-nu-latn',
+          { timeZone: 'Asia/Riyadh', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+        if (!byDate.has(key)) byDate.set(key, []);
+        byDate.get(key).push(b);
+      }
+      for (const [dateLabel, list] of byDate) {
+        main.appendChild(h('h3', null, dateLabel));
+        main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+          h('thead', null, h('tr', null, ['الوقت', 'الخدمة', 'العميل', 'الحالة', 'إجراء'].map(t => h('th', null, t)))),
+          h('tbody', null, list.map(b => {
+            const sel = h('select', { 'aria-label': 'حالة الحجز' },
+              [['confirmed', 'مؤكد'], ['cancelled', 'ملغي'], ['attended', 'تم الحضور'], ['no_show', 'لم يحضر']]
+                .map(([k, l]) => h('option', { value: k }, l)));
+            sel.value = b.status;
+            return h('tr', null,
+              h('td', { 'data-label': 'الوقت' }, new Date(b.starts_at).toLocaleTimeString('ar-SA-u-nu-latn',
+                { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit' }),
+                b.ref ? h('div', { class: 'small muted mono' }, b.ref) : null),
+              h('td', { 'data-label': 'الخدمة' }, b.service_ar),
+              h('td', { 'data-label': 'العميل' }, h('b', null, b.customer_name),
+                h('div', { class: 'small muted' }, b.customer_phone), h('div', { class: 'small muted ltr' }, b.customer_email)),
+              h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge' }, b.status_label)),
+              h('td', { 'data-label': 'إجراء' }, h('span', { class: 'row' }, sel,
+                h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+                  if (await act(() => api('PATCH', `/api/app/bookings/${b.id}`, { status: sel.value }), 'حُفظت حالة الحجز', out)) route();
+                } }, 'حفظ'))));
+          })))));
+      }
+    }
+    main.appendChild(h('p', { class: 'small muted' },
+      'حجز البطاقة والعربون والاسترداد التلقائي وتذكير واتساب والفروع المتعددة مؤجلة بقرار المالك، فلا تظهر هنا كأزرار.'));
+  }
+  function catalogueView(kind) {
+    if (kind === 'physical') return viewOrbitPhysical();
+    if (kind === 'plans') return viewOrbitPlans();
+    if (kind === 'bookings') return viewBookings();
+    return viewOrbitProducts();
   }
 
   // ==================== content parity: copied from the admin panel ====================
@@ -2993,6 +3313,12 @@
       writable && !archived ? h('button', { class: 'btn primary', type: 'button', onclick: goLogContact }, icon('messages'), 'تسجيل تواصل') : null,
       canConvert ? h('button', { class: 'btn primary ld-convert', type: 'button', onclick: () => crmConvertDialog(l, reload) }, icon('circle-check'), 'تحويل إلى عميل') : null,
       can('leads.write') && l.email ? h('a', { class: 'btn', href: `#/emails/new?lead=${l.id}` }, icon('send'), 'مراسلة بالبريد') : null,
+      can('leads.write') && l.phone && !archived ? h('button', { class: 'btn', type: 'button', onclick: async () => {
+        const r = await act(() => api('POST', `/api/app/leads/${l.id}/whatsapp-ref`, {}), null, out);
+        if (!r) return;
+        dialog('مرجع واتساب', [h('p', null, 'أُنشئ المرجع ورُبط بملف العميل المحتمل. افتح واتساب وستجد الرسالة جاهزة بالمرجع، أو انسخه:'), copyRow(r.code),
+          h('a', { class: 'btn primary', href: r.url, target: '_blank', rel: 'noopener' }, icon('brand-whatsapp'), 'فتح واتساب بالمرجع')], async () => { reload(); return true; }, 'تم');
+      } }, icon('brand-whatsapp'), 'مرجع واتساب') : null,
       h('a', { class: 'btn', href: archived ? '#/leads?archived=1&view=list' : '#/leads' }, icon('arrow-right'), archived ? 'المؤرشفة' : 'إدارة العملاء المحتملين')]);
     main.appendChild(out);
     if (l.deleted_at) main.appendChild(deletedBanner(l, `/api/app/leads/${id}/restore`, '#/leads?deleted=1'));
@@ -3207,7 +3533,7 @@
     const liveLead = c.leads.find(l => !l.deleted && !l.merged);
     const main = shell(`العميل: ${c.name}`, null, [h('a', { class: 'btn', href: '#/customers' }, icon('arrow-right'), 'كل العملاء'),
       can('payments.record') && !c.deleted_at ? h('a', { class: 'btn',
-        href: `#/invoices?customer_id=${c.id}&customer_name=${encodeURIComponent(c.name || '')}` },
+        href: `#/invoices?customer_id=${c.id}&customer_name=${encodeURIComponent(c.name || '')}${(c.opportunities || []).length === 1 ? `&opportunity_id=${c.opportunities[0].id}` : ''}${liveLead ? `&lead_id=${liveLead.id}` : ''}` },
         icon('receipt'), 'إصدار فاتورة') : null,
       liveLead ? h('a', { class: 'btn primary', href: `#/leads/${liveLead.id}` }, icon('user-search'), 'الملف الكامل: الطلبات والمراسلات والزيارات') : null]);
     const out = h('div');
@@ -4065,7 +4391,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     const qs = new URLSearchParams((location.hash.split('?')[1]) || '');
     const list = await api('GET', '/api/app/affiliates?' + qs);
     const main = shellM('المسوقون بالعمولة', [
-      list.program_url ? h('a', { class: 'btn', href: list.program_url, target: '_blank', rel: 'noopener' }, 'فتح صفحة منشأتك') : null,
+      list.program_url ? h('a', { class: 'btn', href: list.program_url, target: '_blank', rel: 'noopener' }, 'صفحة البرنامج العامة') : null,
       can('affiliates.manage') ? h('button', { class: 'btn primary', type: 'button', onclick: () => {
         const name = h('input', { required: true, maxlength: 160 });
         const phone = h('input', { class: 'ltr', maxlength: 40 });
@@ -4239,7 +4565,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     const st = clone(pr.settings);
     const page = clone(pr.page || {});
     dirtyCheck = null;
-    const main = shellM('إعدادات برنامج التسويق بالعمولة', [pr.program_url ? h('a', { class: 'btn', href: pr.program_url, target: '_blank', rel: 'noopener' }, 'معاينة صفحة منشأتك') : null]);
+    const main = shellM('إعدادات برنامج التسويق بالعمولة', [pr.program_url ? h('a', { class: 'btn', href: pr.program_url, target: '_blank', rel: 'noopener' }, 'صفحة البرنامج العامة') : null]);
     main.appendChild(out);
     main.appendChild(finHero('award', 'برنامج التسويق بالعمولة',
       'سياسة الموافقة ونصوص الصفحة العامة والشروط والعقد الإلكتروني ومجموعات المسوقين، من مكان واحد.',
@@ -4769,7 +5095,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     main.appendChild(items.length ? h('div', { class: 'card timeline' }, items.map(x => {
       const read = x.read || x.read_at;
       return h('div', { class: 'tl' + (read ? '' : ' unread') },
-        h('a', { href: x.link || '#/', onclick: () => { if (!read) api('POST', `/api/app/notifications/${x.id}/read`, {}).catch(() => {}); } }, h('strong', null, x.title)),
+        h('a', { href: /^#\//.test(x.link || '') ? x.link : '#/', onclick: () => { if (!read) api('POST', `/api/app/notifications/${x.id}/read`, {}).catch(() => {}); } }, h('strong', null, x.title)),
         x.body ? h('div', { class: 'small' }, x.body) : null, h('div', { class: 'small muted' }, fmtDate(x.created_at)));
     })) : h('p', { class: 'muted' }, 'لا توجد إشعارات.'));
   }
@@ -4823,6 +5149,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
       clicked: pct(T0.clicked, T0.opened) + ' ممن فتحوا', replies: 'ردود على الطلبات ومركز المراسلات', delayed: 'تأخرت ولو وصلت بعدها', bounced: pct(T0.bounced, T0.sent) + ' من المرسلة',
       complained: 'علّموا الرسالة كمزعجة', suppressed: 'العنوان في قائمة حظر Resend', scheduled: 'جُدولت لدى Resend قبل إرسالها', failed: 'لم يقبلها Resend أو فشل تسليمها', unsubscribed: 'من رابط الإلغاء أو الشكوى' };
     if (o.sender && !o.sender.configured) main.appendChild(h('div', { class: 'alert warn' }, 'إرسال البريد غير مهيأ من إدارة المنصة حاليًا؛ رسائلك تُحفظ هنا بحالة «تخطّي» ولا تصل عملاءك حتى يُفعَّل الإرسال.'));
+    if (o.sender && o.sender.sender_domain_note_ar) main.appendChild(h('div', { class: 'alert warn' }, o.sender.sender_domain_note_ar));
     main.appendChild(h('section', { class: 'em-hero' },
       h('div', { class: 'em-hero-h' }, h('div', null, h('small', null, 'أداء البريد'), h('h2', null, `${num(T0.sent)} رسالة · فتح ${pct(T0.opened, T0.delivered || T0.sent)}`)), h('span', { class: 'spacer' }), per),
       h('div', { class: 'em-kpis' }, EMK.map(([k, l, ic]) => h('div', { class: 'em-kpi' + (['bounced', 'complained', 'suppressed', 'failed'].includes(k) && T0[k] ? ' bad' : k === 'delayed' && T0[k] ? ' warn' : '') },
@@ -5558,7 +5885,9 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     }
     if (qs.get('customer_id') && can('payments.record')) {
       invoiceDialog({ customer_id: Number(qs.get('customer_id')),
-        customer_name: qs.get('customer_name') || '' });
+        customer_name: qs.get('customer_name') || '',
+        opportunity_id: qs.get('opportunity_id') ? Number(qs.get('opportunity_id')) : null,
+        lead_id: qs.get('lead_id') ? Number(qs.get('lead_id')) : null });
     }
     const list = await api('GET', '/api/app/finance/invoices?' + qs);
     (list.totals || []).forEach(t => {
@@ -5774,7 +6103,8 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
         h('div', null, `المسوق: `, h('a', { href: `#/affiliates/${c.affiliate_id}` }, c.affiliate_name), ` · الإحالة ${c.referral_ref}`),
         h('div', null, 'الدفعة: ', c.payment_id ? h('a', { class: 'mono', href: `#/payments/${c.payment_id}` }, c.payment_ref) : h('span', { class: 'mono' }, c.payment_ref || '—'), ` (${c.payment_date})`),
         h('div', null, `نهاية فترة الانتظار: ${c.hold_until || '—'}`), c.approved_by ? h('div', { class: 'small muted' }, `اعتمدها ${c.approved_by} ${fmtDate(c.approved_at)}`) : null,
-        c.payout_ref ? h('div', null, `صُرفت في ${c.paid_date} (${c.payout_ref})`) : null),
+        c.payout_ref ? h('div', null, `صُرفت في ${c.paid_date} (${c.payout_ref})`)
+          : c.legacy_paid_no_reference ? h('div', { class: 'small muted' }, 'مدفوعة قبل نظام الصرف الحالي — لا مرجع صرف مسجل لها.') : null),
       h('div', { class: 'card' }, h('h2', null, 'القاعدة المطبّقة (نسخة مجمّدة)'), c.rule_snapshot ? [h('div', null, c.rule_snapshot.name),
         h('div', null, c.rule_snapshot.kind === 'percentage' ? `${Number(c.rule_snapshot.rate)}% من الصافي` : ['مبلغ ثابت ', money(c.rule_snapshot.fixed_amount, c.rule_snapshot.currency)]),
         h('div', { class: 'small muted' }, `تُطبّق على: ${c.rule_snapshot.applies_to === 'first_payment' ? 'أول دفعة فقط' : 'كل الدفعات'} · حد أدنى ${c.rule_snapshot.min_payment} · انتظار ${c.rule_snapshot.holding_days} يوما`)]
@@ -6064,6 +6394,17 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
         h('td', { 'data-label': 'عمولات' }, p.commissions),
         h('td', { 'data-label': 'بواسطة', class: 'mono small' }, p.recorded_by)))
         : h('tr', null, h('td', { colspan: 7, class: 'muted' }, 'لا توجد عمليات صرف بعد.')))));
+    if ((list.legacy_paid || []).length) {
+      main.append(h('h2', null, 'عمولات مدفوعة قبل نظام الصرف الحالي'),
+        h('p', { class: 'small muted' }, 'دُفعت قبل تسجيل عمليات الصرف بمرجع بنكي، فلا مرجع صرف مسجل لها — تظهر هنا بصدق كما هي.'),
+        h('table', { class: 'cards' },
+          h('thead', null, h('tr', null, ['العمولة', 'المسوق', 'المبلغ', 'المرجع'].map(t => h('th', null, t)))),
+          h('tbody', null, list.legacy_paid.map(c => h('tr', null,
+            h('td', { 'data-label': 'العمولة', class: 'mono' }, h('a', { href: `#/commissions/${c.id}` }, c.ref)),
+            h('td', { 'data-label': 'المسوق' }, h('a', { href: `#/affiliates/${c.affiliate_id}` }, c.affiliate_name)),
+            h('td', { 'data-label': 'المبلغ' }, money(c.amount, c.currency)),
+            h('td', { 'data-label': 'المرجع', class: 'small muted' }, 'لا مرجع صرف مسجل'))))));
+    }
   }
   async function settingsPayments(main) {
     const t = await api('GET', '/api/app/finance/tap');
@@ -6274,8 +6615,10 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     const checks = (s.checks || []).map(c => ({ key: c.key || '', label: c.label || c.label_ar || c.key || 'فحص',
       detail: c.detail || c.detail_ar || '', state: c.state || (c.ok ? 'ok' : 'warn'), channels: c.channels }));
     const sum = (s.summary && typeof s.summary === 'object') ? s.summary : {};
-    const bad = sum.bad != null ? sum.bad : checks.filter(c => c.state === 'bad').length;
-    const warn = sum.warn != null ? sum.warn : checks.filter(c => ['warn', 'todo'].includes(c.state)).length;
+    const bad = sum.bad != null ? sum.bad : sum.problems != null ? sum.problems
+      : checks.filter(c => c.state === 'bad').length;
+    const warn = sum.warn != null ? sum.warn : sum.attention != null ? sum.attention
+      : checks.filter(c => ['warn', 'todo'].includes(c.state)).length;
     const overall = sum.overall || s.overall || (bad ? 'bad' : warn ? 'warn' : 'ok');
     main.appendChild(h('section', { class: 'card ct-switch' + (overall === 'ok' ? ' on' : '') },
       h('div', { class: 'ai-sum' }, h('span', { class: 'ai-sum-i ' + (overall === 'ok' ? 'ok' : 'warn') }, icon(overall === 'ok' ? 'circle-check' : 'alert-triangle')),
@@ -6290,20 +6633,25 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
           c.channels && c.channels.length
             ? h('span', null, c.channels.map(ch => h('span', { class: 'ai-ch' }, ctChan(ch.service), ch.disconnected ? h('span', { class: 'ct-err' }, ' مفصولة') : null))) : null),
         ctTag(tag, c.state))))));
-    const runs = s.last_runs || s.streams || [];
+    const STREAM_AR = { blog: 'المدونة', blog_social: 'مشاركة المقالات', social: 'السوشال ميديا' };
+    const runs = (s.last_runs || s.streams || []).map(x => x.stream && !x.label
+      ? { ...x, label: STREAM_AR[x.stream] || x.stream,
+          last_run: { status: x.status, finished_at: x.at, error: x.error } } : x);
     const runLine = (label, r) => r ? [label, ctTag(CT_RUN, r.status), ' ', ctWhen(r.finished_at || r.created_at), r.error ? h('span', { class: 'small ct-err' }, ` ${r.error}`) : null] : `${label} لا توجد بعد.`;
     main.appendChild(h('section', { class: 'card' }, h('h2', null, 'آخر تشغيلة في كل قسم'),
       runs.length ? h('div', { class: 'ct-list' }, runs.map(x => h('div', { class: 'ct-row' },
         h('div', { class: 'ct-row-m' }, h('b', null, x.label || x.key),
           h('span', { class: 'small muted' }, runLine('آخر تشغيلة: ', x.last_run || x)),
-          x.last_done ? h('span', { class: 'small muted' }, 'آخر تشغيلة مكتملة: ', ctWhen(x.last_done.finished_at || x.last_done.created_at)) : null),
+          h('span', { class: 'small muted' }, x.last_done
+            ? ['آخر تشغيلة مكتملة: ', ctWhen(x.last_done.finished_at || x.last_done.created_at)]
+            : 'لا توجد تشغيلة مكتملة بعد.')),
         x.enabled != null ? h('span', { class: 'ct-tag ' + (x.enabled ? 'ok' : '') }, x.enabled ? 'يعمل' : 'متوقف') : null)))
         : h('p', { class: 'small muted' }, 'لا توجد تشغيلات بعد.')));
     const errors = s.recent_errors || s.errors || [];
     main.appendChild(h('section', { class: 'card' }, h('h2', null, 'آخر الأخطاء'),
       errors.length ? h('div', { class: 'ct-list' }, errors.map(e => h('div', { class: 'ct-row' },
-        h('div', { class: 'ct-row-m' }, h('b', null, e.title || e.label),
-          h('span', { class: 'small muted' }, e.label, e.channel ? [' · ', ctChan(e.channel)] : null, ' · ', ctWhen(e.at || e.created_at)),
+        h('div', { class: 'ct-row-m' }, h('b', null, e.title || e.label || e.label_ar),
+          h('span', { class: 'small muted' }, e.label || e.label_ar, e.channel ? [' · ', ctChan(e.channel)] : null, ' · ', ctWhen(e.at || e.created_at)),
           h('span', { class: 'small ct-err' }, e.error)))))
         : h('p', { class: 'small muted' }, 'لا توجد أخطاء مسجلة في التشغيلات أو المنشورات.')));
     main.appendChild(h('p', { class: 'small muted' },
@@ -6433,7 +6781,8 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
         m.status === 'failed' ? h('span', { class: 'badge failed' }, 'لم تُرسل') : m.status === 'skipped' ? h('span', { class: 'badge failed' }, 'لم تُرسل: البريد غير مهيأ') : null),
       m.subject ? h('div', { class: 'small muted' }, m.subject) : null,
       h('div', { class: 'pre' }, m.body || ''), m.error ? h('div', { class: 'small text-danger' }, m.error) : null,
-      m.direction === 'out' ? deliveryChips(m) : null));
+      m.direction === 'out' ? deliveryChips(m) : null,
+      m.key ? h('a', { class: 'small', href: `#/emails/${m.key}` }, 'تتبع الرسالة') : null));
     if (rqWrite()) {
       if (c.email) {
         const subj = h('input', { type: 'text', placeholder: 'الموضوع (اختياري)', value: '' });
@@ -6534,6 +6883,12 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
         d.has_unpublished ? h('span', { class: 'badge warn' }, 'عندك مسودة غير منشورة') : null,
         h('span', { class: 'badge' }, `المنشور: نسخة ${d.published_version || 1}`));
       main.appendChild(out);
+      const designMgr = ['owner', 'admin'].includes((S.me && S.me.user && S.me.user.role) || '');
+      if (!designMgr) {
+        main.appendChild(h('div', { class: 'alert info' },
+          'أنت عضو بصلاحية فريق العمل: تقدر تشوف التصميم الحالي، لكن الحفظ والنشر والتراجع ومفتاح الذكاء ومحادثة التصميم للمالك والمديرين.'));
+        actionRow.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      }
       /* ---- design v2: chat, AI key, background/hero/header/motion/pages ---- */
       const ensureObj = (k) => (draft[k] && typeof draft[k] === 'object' && !Array.isArray(draft[k]))
         ? draft[k] : (draft[k] = {});
@@ -7290,10 +7645,12 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     if (['mcp', 'claude', 'other'].includes(tab)) return aiMcp(main, st);
     if (tab === 'platforms') {
       main.appendChild(h('p', { class: 'small muted' }, 'هذا تبويب المدونة والسوشال ميديا: اللوحة هي التي تنشر المقالات والمنشورات، لذلك تحتاج إلى مفتاح Buffer، وBuffer هنا أداة النشر في قنوات السوشال لا قسم مستقل. مفتاح Buffer واحد للنشر. الصق المفتاح واحفظ ثم اضغط «اختبار».'));
+      // Admin card order: Buffer first, the blog card after it.
+      await ctConnections(main, ['buffer']);
       main.appendChild(h('section', { class: 'card' },
         h('div', { class: 'nx-row' }, h('h2', null, 'المدونة'), h('span', { class: 'spacer' }), h('span', { class: 'ct-tag ok' }, 'داخل لوحتك')),
         h('p', { class: 'small' }, 'مدونتك داخل لوحتك على صفحة منشأتك، فلا تحتاج مفتاح مدونة خارجياً ولا ربطاً إضافياً: اللوحة تفحص المقالات وتنشرها بنفسها، ومساعدوك يكتبون عبر اتصالات MCP بصلاحياتهم.')));
-      return ctConnections(main, ['buffer']);
+      return;
     }
     // Status: one sentence that says if anything needs the person, then every link with its own fix.
     const key = st.key || { active: 0, state: 'todo' };
@@ -7320,6 +7677,26 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
   }
   const viewMcp = viewAi;
 
+  // Plan card for billing/plan pages (was called but never defined, so
+  // both pages crashed): name, monthly price before VAT, the modules it
+  // opens and its limits, current badge, then the caller's action button.
+  function planCard(plan, current, btn) {
+    const mods = MODULES.filter((m) => planHasModule(plan, m.key));
+    const lims = Object.keys(LIMIT_AR)
+      .filter((k) => plan.limits && k in plan.limits)
+      .map((k) => [LIMIT_AR[k], plan.limits[k] == null ? 'بدون حد' : num(plan.limits[k])]);
+    return h('div', { class: 'card plan-card' + (current ? ' is-current' : '') },
+      h('div', { class: 'row' }, h('h3', null, plan.name_ar || plan.slug),
+        h('span', { class: 'spacer' }),
+        current ? h('span', { class: 'badge ok' }, 'باقتك الحالية') : null),
+      h('div', { class: 'kpi-v' }, moneyEl(plan.price_monthly, plan.currency),
+        h('span', { class: 'kpi-unit' }, ' / شهريًا قبل الضريبة')),
+      mods.length ? h('ul', { class: 'plan-mods' }, mods.map((m) =>
+        h('li', null, icon('check'), ' ', m.label))) : null,
+      lims.length ? h('dl', { class: 'kv' }, lims.map(([k, v]) =>
+        h('div', null, h('dt', null, k), h('dd', null, v)))) : null,
+      btn || null);
+  }
   async function viewBilling() {
     await section(null, 'فوترة الاشتراك والباقة',
       'اشتراكك في المنصة وفواتيره. مدفوعات عملائك لمتجرك منفصلة وتذهب لحسابك أنت.', null, async (main) => {
@@ -7400,7 +7777,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
                 h('div', { class: 'small muted' }, `شامل ضريبة ${groupDigits(inv.vat_amount || 0)}`)),
               td('الحالة', statusBadge(inv.status)),
               td('الاستحقاق', fmtDay(inv.due_at)),
-              td('إجراءات', inv.status === 'issued' ? payBtn : null));
+              td('إجراءات', ['issued', 'past_due'].includes(inv.status) ? payBtn : null));
           }))
         : emptyCard('receipt', 'لا فواتير بعد', 'أول فاتورة اشتراك تصدر عند اختيار باقة أو انتهاء التجريبي.'));
       if ((d.payments || []).length) {
@@ -8007,7 +8384,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     main.appendChild(h('form', { class: 'card', onsubmit: async (e) => { e.preventDefault();
       if (await act(() => api('PUT', '/api/app/settings/security', { idle_minutes: Number(idle.value), lock_after: Number(after.value), lock_minutes: Number(mins.value) }), 'حُفظت سياسة الأمان', out)) route(); } },
       h('h2', null, 'الضوابط'), out,
-      h('p', { class: 'small muted' }, 'التحقق بخطوتين (2FA) غير متاح لحسابات المنشآت بعد، فلا يوجد إلزام به هنا. حماية حسابك الحالية: كلمة مرور قوية، وقفل مؤقت بعد المحاولات الفاشلة، وجلسات تقدر تنهيها من حسابك.'),
+      h('p', { class: 'small muted' }, 'التحقق بخطوتين (2FA) متاح لكل عضو من صفحة حسابي والأمان، لكن لا يوجد إلزام به على مستوى المنشأة بعد. حماية حسابك: كلمة مرور قوية، وقفل مؤقت بعد المحاولات الفاشلة، وجلسات تقدر تنهيها من حسابك.'),
       h('div', { class: 'nx-grid2' }, fld('مهلة الخمول (بالدقائق)', idle, `تنتهي الجلسة بعد هذه المدة بلا نشاط. الافتراضي ${defaults.idle_minutes} (12 ساعة). الحد الأقصى المطلق للجلسة 14 يوماً.`),
         h('div')),
       h('div', { class: 'nx-grid2' }, fld('قفل الحساب بعد محاولات فاشلة', after, `الافتراضي ${defaults.lock_after}`), fld('مدة القفل الأولى (بالدقائق)', mins, `الافتراضي ${defaults.lock_minutes}. تتضاعف مع كل قفل تالٍ حتى 24 ساعة.`)),
@@ -8310,14 +8687,13 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
       const name = h('input', { type: 'text', required: !!u, value: u ? u.name : '', placeholder: u ? '' : 'يكتبه العضو عند قبول الدعوة' });
       const email = h('input', { type: 'email', class: 'ltr', required: !u, value: u ? u.email : '', readonly: u ? true : null });
       const pw = h('input', { type: 'password', autocomplete: 'new-password', minlength: 10, placeholder: u ? 'اتركها فارغة بدون تغيير' : 'يضعها العضو بنفسه عند قبول الدعوة', readonly: u ? null : true });
-      const pwEye = h('button', { type: 'button', class: 'btn sm sec-btn', title: 'إظهار ما تكتب', 'aria-label': 'إظهار كلمة المرور', onclick: () => { pw.type = pw.type === 'password' ? 'text' : 'password'; pwEye.replaceChildren(icon(pw.type === 'password' ? 'eye' : 'eye-off')); } }, icon('eye'));
-      const status = h('select', null, [['active', 'نشط'], ['disabled', 'معطّل'], ['suspended', 'موقوف']].map(([v, l]) => h('option', { value: v }, l)));
-      if (u) status.value = ['active', 'disabled', 'suspended'].includes(u.status) ? u.status : 'active';
+      const status = h('select', null, [['active', 'نشط'], ['disabled', 'معطّل']].map(([v, l]) => h('option', { value: v }, l)));
+      if (u) status.value = ['active', 'disabled'].includes(u.status) ? u.status : 'active';
       const roleSel = h('select', null, TENANT_ROLES.filter(r => myRole === 'owner' || r.key !== 'owner')
         .map(r => h('option', { value: r.key }, `${r.name} (${r.key})`)));
       roleSel.value = u ? u.role : 'staff';
       dialog(u ? 'تعديل مستخدم' : 'مستخدم جديد', [h('label', { class: 'f' }, h('span', null, 'الاسم'), name), h('label', { class: 'f' }, h('span', null, 'البريد'), email),
-        h('label', { class: 'f' }, h('span', null, 'كلمة المرور (10 أحرف على الأقل، ليست شائعة)'), h('span', { class: 'row' }, pw, u ? pwEye : null)),
+        h('label', { class: 'f' }, h('span', null, 'كلمة المرور (10 أحرف على الأقل، ليست شائعة)'), pw),
         u ? h('label', { class: 'f' }, h('span', null, 'الحالة'), status) : null,
         h('fieldset', null, h('legend', null, 'الأدوار'), h('label', { class: 'f' }, h('span', null, 'الدور'), roleSel)),
         u ? null : h('p', { class: 'small muted' }, 'تصل الدعوة بالبريد إن كان مهيأ، ويظهر لك رابطها دائماً للنسخ والمشاركة بنفسك. الرابط يُستخدم مرة واحدة.')],
@@ -8345,10 +8721,12 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
       h('tbody', null, members.map(u => h('tr', null, h('td', null, u.name || '—', h('div', { class: 'mono' }, u.email)),
         h('td', null, h('span', { class: 'badge' }, STATUS_AR[u.role] || u.role)),
         h('td', null, badge(u.status === 'disabled' ? 'suspended' : u.status), ' ',
-          h('span', { class: 'badge bg-yellow-lt', title: 'التحقق بخطوتين غير متاح لحسابات المنشآت بعد' }, 'بدون 2FA'),
+          u.mfa_enabled ? h('span', { class: 'badge bg-green-lt' }, icon('shield-check'), '2FA')
+            : h('span', { class: 'badge bg-yellow-lt' }, 'بدون 2FA'),
           u.locked_until && new Date(u.locked_until) > new Date() ? h('span', { class: 'badge bg-red-lt' }, icon('lock'), 'مقفل مؤقتاً') : null),
         h('td', { class: 'small' }, fmtDate(u.created_at || u.last_login_at)),
-        h('td', null, canManage ? h('div', { class: 'nx-row' }, h('button', { class: 'btn sm', type: 'button', onclick: () => userDialog(u) }, 'تعديل'),
+        h('td', null, canManage && (myRole === 'owner' || u.role !== 'owner') ? h('div', { class: 'nx-row' }, h('button', { class: 'btn sm', type: 'button', onclick: () => userDialog(u) }, 'تعديل'),
+          u.mfa_enabled && S.me.user && u.id !== S.me.user.id ? h('button', { class: 'btn sm', type: 'button', title: 'لمن فقد جواله وتطبيق المصادقة', onclick: async () => { if (confirm(`إعادة ضبط التحقق بخطوتين لـ ${u.email}؟ سيُطلب منه تفعيله من جديد، وستُنهى جلساته الحالية.`) && await act(() => api('POST', `/api/app/team/members/${u.id}/reset-2fa`), 'أُعيد ضبط التحقق بخطوتين', out)) route(); } }, 'إعادة ضبط 2FA') : null,
           u.locked_until && new Date(u.locked_until) > new Date() ? h('button', { class: 'btn sm', type: 'button', onclick: async () => { if (await act(() => api('PUT', `/api/app/team/members/${u.id}`, { locked_until: null, unlock: true }), 'فُتح الحساب', out)) route(); } }, 'فتح القفل')
             : u.status === 'active' ? h('button', { class: 'btn sm', type: 'button', onclick: async () => { if (confirm(`قفل حساب ${u.email}؟ لن يقدر على الدخول حتى تفتحه.`) && await act(() => api('PUT', `/api/app/team/members/${u.id}`, { status: 'disabled' }), 'قُفل الحساب', out)) route(); } }, 'قفل')
             : h('button', { class: 'btn sm', type: 'button', onclick: async () => { if (await act(() => api('PUT', `/api/app/team/members/${u.id}`, { status: 'active' }), 'فُتح الحساب', out)) route(); } }, 'فتح القفل')) : null))))));
@@ -8368,12 +8746,10 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
   }
   const viewTeam = viewUsers;
 
-  // Admin viewAccount adapted: name, password in its place, sessions
-  // with device label / this session / end others. No 2FA card (not
-  // available for tenant accounts — named in security settings).
-  // Contracts: GET/PUT /api/app/account, POST
-  // /api/app/settings/password, DELETE /api/app/account/sessions/:id
-  // and .../sessions/others.
+  // Admin viewAccount copy: 2FA card first (QR enrolment, recovery
+  // codes, disable/regenerate), password, sessions; the tenant-only
+  // بياناتي card stays last. No tenant-wide require-2FA policy exists,
+  // so enrolment is voluntary (named in security settings).
   function uaLabel(ua) {
     const u = String(ua || ''); if (!u) return 'غير معروف';
     const os = /iPhone|iPad/.test(u) ? 'iOS' : /Android/.test(u) ? 'Android' : /Mac OS X/.test(u) ? 'macOS' : /Windows/.test(u) ? 'Windows' : /Linux/.test(u) ? 'Linux' : '';
@@ -8383,26 +8759,45 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
   async function viewAccount() {
     dirtyCheck = null;
     const d = await api('GET', '/api/app/account');
+    const sec = await api('GET', '/api/app/account/security');
     const u = d.user || (S.me && S.me.user) || {};
-    const sessions = d.sessions || [];
+    const sessions = sec.sessions || [];
+    const m = sec.mfa || { enabled: false, recovery_codes_left: 0 };
     const main = shell('حسابي والأمان', null, null);
-    const nameOut = h('div');
-    const nameIn = h('input', { type: 'text', required: true, value: u.name || '' });
-    main.appendChild(h('form', { class: 'card', onsubmit: async (e) => { e.preventDefault();
-      if (await act(() => api('PUT', '/api/app/account', { name: nameIn.value }), 'حُفظ اسمك', nameOut)) {
-        S.me = await api('GET', '/api/saas/me').catch(() => S.me); route();
-      } } },
-      h('h2', null, 'بياناتي'), nameOut,
-      h('p', { class: 'small muted' }, `بريدك: ${u.email || ''} · دورك: ${STATUS_AR[u.role] || u.role || ''} · صفحة منشأتك: ${pageUrl()}`),
-      fld('الاسم', nameIn),
-      h('div', { class: 'nx-row' }, h('button', { class: 'btn primary', type: 'submit' }, 'حفظ الاسم'),
-        h('button', { class: 'btn danger', type: 'button', onclick: logout }, icon('logout'), 'تسجيل الخروج'))));
+    // two-factor
+    const mfaOut = h('div');
+    const mfaCard = h('div', { class: 'card' }, h('div', { class: 'nx-row' }, h('h2', null, 'التحقق بخطوتين (2FA)'), h('span', { class: 'spacer' }), badge(m.enabled ? 'active' : 'suspended')), mfaOut);
+    if (m.enabled) {
+      const pw = h('input', { type: 'password', autocomplete: 'current-password' }); const code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, class: 'ltr', placeholder: '123456' });
+      mfaCard.append(h('p', { class: 'small text-secondary' }, `مفعّل منذ ${fmtDate(m.enabled_at)}. رموز الاسترداد المتبقية: ${m.recovery_codes_left} من 10.`),
+        h('div', { class: 'nx-grid2' }, fld('كلمة المرور', pw), fld('رمز من التطبيق', code)),
+        h('div', { class: 'nx-row' },
+          h('button', { class: 'btn', type: 'button', onclick: async () => { const r = await act(() => api('POST', '/api/app/account/2fa/recovery-codes', { password: pw.value, code: code.value }), null, mfaOut); if (r) showCodes(r.recovery_codes); } }, 'رموز استرداد جديدة'),
+          h('button', { class: 'btn danger', type: 'button', onclick: async () => { if (confirm('إيقاف التحقق بخطوتين يضعف حماية حسابك. متأكد؟') && await act(() => api('POST', '/api/app/account/2fa/disable', { password: pw.value, code: code.value }), 'أُوقف التحقق بخطوتين', mfaOut)) route(); } }, 'إيقاف')));
+    } else {
+      mfaCard.append(h('p', { class: 'small text-secondary' }, 'يحمي حسابك حتى لو تسرّبت كلمة المرور: يُطلب رمز من تطبيق مصادقة (Google Authenticator، Microsoft Authenticator، 1Password…) عند كل دخول.'),
+        h('button', { class: 'btn primary', type: 'button', onclick: startSetup }, icon('shield-lock'), 'تفعيل التحقق بخطوتين'));
+    }
+    main.appendChild(mfaCard);
+    async function startSetup() {
+      const r = await act(() => api('POST', '/api/app/account/2fa/setup'), null, mfaOut); if (!r) return;
+      const code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, required: true, class: 'ltr code-input', placeholder: '123456' });
+      dialog('تفعيل التحقق بخطوتين', [h('ol', { class: 'steps small' }, h('li', null, 'افتح تطبيق المصادقة في جوالك وامسح الرمز.'), h('li', null, 'أدخل الرمز المكوّن من 6 أرقام الذي يظهر في التطبيق.')),
+        h('div', { class: 'qr-box' }, h('img', { src: r.qr, alt: 'رمز QR لإضافة الحساب إلى تطبيق المصادقة', width: 220, height: 220 })),
+        h('details', { class: 'small' }, h('summary', null, 'لا تستطيع المسح؟ أدخل المفتاح يدوياً'), h('code', { class: 'ltr d-block mt-2 user-select-all' }, r.secret.replace(/(.{4})/g, '$1 ').trim())),
+        fld('رمز التحقق', code)],
+        async () => { const x = await api('POST', '/api/app/account/2fa/enable', { code: code.value.trim() }); S.me = await api('GET', '/api/saas/me').catch(() => S.me); setTimeout(() => showCodes(x.recovery_codes, true), 50); return x; }, 'تفعيل');
+    }
+    function showCodes(codes, first) {
+      const txt = codes.join('\n');
+      dialog(first ? 'تم التفعيل: احفظ رموز الاسترداد' : 'رموز الاسترداد الجديدة', [h('div', { class: 'msg notice' }, 'كل رمز يُستخدم مرة واحدة للدخول إذا فقدت جوالك. احفظها في مكان آمن الآن: لن تظهر مرة أخرى. الرموز القديمة لم تعد تعمل.'),
+        h('pre', { class: 'codes ltr user-select-all' }, txt), h('button', { class: 'btn', type: 'button', onclick: () => copy(txt) }, icon('copy'), 'نسخ')], async () => { route(); return {}; }, 'حفظتها');
+    }
+
     const pOut = h('div');
     const pwField = (autocomplete) => {
       const inp = h('input', { type: 'password', autocomplete, required: true, minlength: autocomplete === 'new-password' ? 10 : null });
-      const eye = h('button', { type: 'button', class: 'btn sm sec-btn', title: 'إظهار ما تكتب', 'aria-label': 'إظهار كلمة المرور',
-        onclick: () => { inp.type = inp.type === 'password' ? 'text' : 'password'; eye.replaceChildren(icon(inp.type === 'password' ? 'eye' : 'eye-off')); } }, icon('eye'));
-      return { inp, el: h('span', { class: 'row' }, inp, eye) };
+      return { inp, el: inp };
     };
     const cur = pwField('current-password'), nw = pwField('new-password'), nw2 = pwField('new-password');
     main.appendChild(h('form', { class: 'card', onsubmit: async (e) => { e.preventDefault();
@@ -8422,6 +8817,17 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
           h('td', { class: 'small' }, fmtDate(x.last_seen_at)), h('td', { class: 'small' }, fmtDate(x.created_at)),
           h('td', null, x.current ? null : h('button', { class: 'btn sm', type: 'button', onclick: async () => { if (await act(() => api('DELETE', `/api/app/account/sessions/${x.id}`), 'أُنهيت الجلسة', sOut)) route(); } }, 'إنهاء'))))
           : h('tr', null, h('td', { colspan: 4, class: 'muted' }, 'لا جلسات ظاهرة. جلستك الحالية هي الوحيدة.'))))));
+    const nameOut = h('div');
+    const nameIn = h('input', { type: 'text', required: true, value: u.name || '' });
+    main.appendChild(h('form', { class: 'card', onsubmit: async (e) => { e.preventDefault();
+      if (await act(() => api('PUT', '/api/app/account', { name: nameIn.value }), 'حُفظ اسمك', nameOut)) {
+        S.me = await api('GET', '/api/saas/me').catch(() => S.me); route();
+      } } },
+      h('h2', null, 'بياناتي'), nameOut,
+      h('p', { class: 'small muted' }, `بريدك: ${u.email || ''} · دورك: ${STATUS_AR[u.role] || u.role || ''} · صفحة منشأتك: ${pageUrl()}`),
+      fld('الاسم', nameIn),
+      h('div', { class: 'nx-row' }, h('button', { class: 'btn primary', type: 'submit' }, 'حفظ الاسم'),
+        h('button', { class: 'btn danger', type: 'button', onclick: logout }, icon('logout'), 'تسجيل الخروج'))));
   }
 
   // ---------- audit (admin viewAudit / toolCallCard copy) ----------
@@ -8606,6 +9012,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
         const r = await api('POST', '/api/saas/login', { email: email.value.trim(),
           password: pw.input.value, remember: remember.checked,
           slug: tenantIn.value.trim() || undefined });
+        if (r.mfa_required) { renderMfaStep(remember.checked); return; }
         S.me = r.me || await api('GET', '/api/saas/me');
         location.hash = '#/'; route();
       } catch (err) {
@@ -8634,6 +9041,31 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
         h('a', { href: '#/register' }, 'أنشئ منشأتك وابدأ تجربتك')));
     authShell('تسجيل الدخول', 'ادخل لوحة منشأتك على NX Orbit.', form);
     email.focus();
+  }
+  // Second login step when the member enabled 2FA (admin login parity):
+  // the pending session cookie only completes here, within 10 minutes.
+  function renderMfaStep(remember) {
+    const out = h('div');
+    const code = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', required: true, class: 'ltr code-input', placeholder: '123456' });
+    const btn = h('button', { class: 'btn primary auth-btn', type: 'submit' }, 'تأكيد ودخول');
+    const form = h('form', { novalidate: true, onsubmit: async (e) => {
+      e.preventDefault(); clear(out);
+      if (!code.value.trim()) { out.appendChild(errBox(new Error('أدخل رمز التحقق.'))); return; }
+      btn.disabled = true; btn.textContent = 'جارٍ التحقق…';
+      try {
+        const r = await api('POST', '/api/saas/mfa', { code: code.value.trim(), remember });
+        S.me = r.me || await api('GET', '/api/saas/me');
+        location.hash = '#/'; route();
+      } catch (err) {
+        out.appendChild(errBox(err));
+        btn.disabled = false; btn.textContent = 'تأكيد ودخول';
+      }
+    } }, out,
+      fld('رمز التحقق بخطوتين', code, 'الرمز المكوّن من 6 أرقام من تطبيق المصادقة، أو رمز استرداد من رموزك المحفوظة.'),
+      btn,
+      h('p', { class: 'auth-alt' }, h('a', { href: '#/login' }, 'عودة لتسجيل الدخول')));
+    authShell('التحقق بخطوتين', 'أدخل الرمز من تطبيق المصادقة لإكمال دخولك.', form);
+    code.focus();
   }
   function renderForgot() {
     const out = h('div');

@@ -421,7 +421,10 @@ test('order commission: program fallback payable; rule path pending', async () =
   const comsB = await fin(B, 'GET', '/commissions');
   const oc = comsB.json.items.find((c) => c.id === out.commission);
   assert.equal(oc.status, 'payable');
-  assert.equal(oc.amount, '115.00');
+  // Final sweep: one net base in every branch (admin base) — 10% of the
+  // 1000 subtotal, not of the 1150 gross total.
+  assert.equal(oc.amount, '100.00');
+  assert.equal(oc.base_amount, '1000.00');
   const ocDetail = await fin(B, 'GET', `/commissions/${oc.id}`);
   assert.equal(ocDetail.json.rule_snapshot.source, 'tenant_program_rate');
   // Idempotent replay.

@@ -88,6 +88,59 @@ router.post('/api/orbit/forms/:key/submissions', postLimit,
         { ...m, ref: b.ref || b.affiliate_code || null,
           idempotencyKey: req.get('idempotency-key') || null }));
   }));
+// Tenant affiliate program page (marketing final sweep): the tenant twin
+// of the admin /affiliate page, on the tenant's own path only —
+// /{username}/affiliate (+ /en, /terms). Texts/terms are the tenant's
+// versioned rows; applications land as pending marketers of that tenant
+// only. The platform program page is never served under a username.
+const affPageHeaders = { 'Content-Type': 'text/html; charset=utf-8',
+  'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Content-Security-Policy': "default-src 'self'; style-src 'unsafe-inline'; img-src 'self' https: data:; form-action 'self'; frame-ancestors 'none'; base-uri 'self'" };
+const affTenant = async (req) => {
+  const slug = String(req.params.username || '').toLowerCase();
+  if (!slug || SAAS.RESERVED_SLUGS.has(slug)) return null;
+  const t = await SAAS.tenantBySlug(slug).catch(() => null);
+  return t && !SAAS.isPlatform(t) && t.status !== 'suspended' ? t : null;
+};
+for (const [suffix, lang, terms] of [['affiliate', 'ar', false],
+    ['affiliate/en', 'en', false], ['affiliate/terms', 'ar', true],
+    ['affiliate/en/terms', 'en', true]]) {
+  router.get(`/:username/${suffix}`, wrap(async (req, res, next) => {
+    const tenant = await affTenant(req);
+    if (!tenant) return next();
+    const MP = require('../saas/marketing-panel');
+    const html = terms ? await MP.renderPublicTerms(tenant, lang)
+      : await MP.renderPublicProgram(tenant, lang);
+    res.set(affPageHeaders).send(html);
+  }));
+}
+router.post('/api/orbit/affiliate/apply', postLimit,
+  express.urlencoded({ extended: true, limit: '32kb' }),
+  express.json({ limit: '32kb' }), wrap(async (req, res) => {
+    const tenant = await tenantOf(req);
+    const lang = req.query.lang === 'en' ? 'en' : 'ar';
+    const MP = require('../saas/marketing-panel');
+    const wantsHtml = /text\/html/.test(req.get('accept') || '')
+      || /urlencoded/.test(req.get('content-type') || '');
+    try {
+      const out = await MP.applyPublicProgram(tenant,
+        { ...(req.body || {}), lang });
+      if (wantsHtml) {
+        return res.status(201).set(affPageHeaders).send(
+          MP.renderPublicApplyResult(tenant, lang, true, lang === 'en'
+            ? 'Your application is with this business and waits for its approval.'
+            : 'طلبك لدى هذه المنشأة وينتظر اعتمادها.'));
+      }
+      return res.status(201).json(out);
+    } catch (e) {
+      if (wantsHtml && e && e.status) {
+        return res.status(e.status).set(affPageHeaders).send(
+          MP.renderPublicApplyResult(tenant, lang, false, e.message));
+      }
+      throw e;
+    }
+  }));
 router.post('/api/orbit/checkout', postLimit, express.json({ limit: '32kb' }),
   wrap(async (req, res) => { const { tenant, meta: m } = await tenantMeta(req);
     res.status(201).json(await O.checkout(req.body || {}, m, await clientFor(req, tenant))); }));

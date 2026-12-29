@@ -71,10 +71,36 @@ async function senderOf(tenant) {
   const name = S.clean(em.sender_name, 120) || (tenant && tenant.name) || 'NX Orbit';
   const replyTo = [em.reply_to, s.contact_email, tenant && tenant.owner_email]
     .map((v) => S.clean(v, 200)).find((v) => v && emailOk(v)) || null;
+  /* Sender-domain honesty (final sweep): there is no sender-domain
+   * verification flow at the admin either — the platform From domain
+   * was verified manually in the provider account (DKIM/SPF), and a
+   * tenant domain needs the same provider verification before Resend
+   * accepts it. Storefront ownership TXT alone does not make a domain
+   * sendable, so say which case this From is in instead of implying
+   * the tenant domain is ready. Sends from an unverified tenant
+   * domain fail honestly with the provider reason. */
+  const fromDomain = addr ? addr.split('@')[1].toLowerCase() : null;
+  const platformAddr = (/<([^>]+)>/.exec(st.from || '') || [])[1]
+    || (emailOk(st.from) ? st.from.trim() : null);
+  const platformDomain = platformAddr
+    ? platformAddr.split('@')[1].toLowerCase() : null;
+  const ownDomain = tenant && tenant.custom_domain
+    && tenant.domain_status === 'verified'
+    ? tenant.custom_domain.toLowerCase() : null;
+  const domainKind = !fromDomain ? null
+    : fromDomain === platformDomain ? 'platform'
+    : fromDomain === ownDomain ? 'tenant' : 'other';
   return {
     configured: !!st.configured,
     from: addr ? `${String(name).replace(/[<>"\r\n]/g, '').trim()} <${addr}>` : null,
     from_addr: addr, sender_name: name, reply_to: replyTo,
+    from_domain: fromDomain, platform_domain: platformDomain,
+    from_domain_kind: domainKind,
+    sender_domain_note_ar: domainKind === 'tenant'
+      ? `المرسل من دومينك (${fromDomain}): توثيق ملكية الدومين للمتجر لا يكفي للإرسال؛ يحتاج الدومين توثيق مرسل (DKIM/SPF) لدى مزوّد البريد، وقبل ذلك سيرفض المزوّد الرسائل ويظهر سبب الرفض هنا بصدق.`
+      : domainKind === 'other'
+        ? `المرسل من نطاق (${fromDomain}) غير موثّق للإرسال لدى مزوّد البريد؛ استخدم نطاق المنصة${platformDomain ? ` (${platformDomain})` : ''} أو وثّق دومينك كمرسل أولًا.`
+        : null,
   };
 }
 function tenantSite(tenant) {

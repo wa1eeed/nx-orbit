@@ -21,8 +21,9 @@
  * Named super-admin exclusions: platform affiliate referral lock and
  * typed referral codes (a tenant partner code lives in
  * saas_tenant_referrals), landing-page attribution, lead intake
- * settings, and the platform WhatsApp reference generator (lookup is
- * tenant-scoped; no tenant click endpoint exists yet). Reminder and
+ * settings. The WhatsApp reference generator is tenant-scoped: one click
+ * on the lead issues the same ORB-WA code the platform site click issues
+ * (lookup stays tenant-scoped too). Reminder and
  * stale notices are delivered to the tenant by the notifications
  * module (bell + email, 'skipped' recorded when mail is unconfigured);
  * nothing here claims a send that did not happen. */
@@ -59,9 +60,17 @@ const activity = (db, leadId, actorLabel, kind, body, data = {}) =>
   LD.activity(db, leadId, actorLabel, kind, body, data);
 
 /* Tenant-scoped twin of the admin SELECT: affiliate/customer only join
- * inside the same tenant; the assignee is a tenant team member. */
-const SELECT = `SELECT l.*, NULL::text AS page_slug, ap.display_name AS affiliate_name,
-    r.id AS referral_id, r.status AS referral_status,
+ * inside the same tenant; the assignee is a tenant team member. The
+ * marketer column reads the tenant's real attribution: a partner-code
+ * referral (saas_tenant_referrals via the lead's submission) counts
+ * exactly like the platform referral lock, so the column stops reading
+ * «بدون مسوق» for referred leads. */
+const SELECT = `SELECT l.*, NULL::text AS page_slug,
+    COALESCE(ap.display_name, tap.display_name) AS affiliate_name,
+    COALESCE(r.id, tr.id) AS referral_id,
+    COALESCE(r.status, tr.status) AS referral_status,
+    COALESCE(l.affiliate_profile_id, tr.profile_id) AS tenant_affiliate_profile_id,
+    tr.id AS tenant_referral_id, r.id AS platform_referral_id,
     tu.email AS assigned_email, tu.name AS assigned_name,
     (SELECT min(rm.due_at) FROM lead_reminders rm
       WHERE rm.lead_id=l.id AND rm.done_at IS NULL) AS next_reminder_at,
@@ -71,6 +80,14 @@ const SELECT = `SELECT l.*, NULL::text AS page_slug, ap.display_name AS affiliat
   LEFT JOIN affiliate_profiles ap
     ON ap.id=l.affiliate_profile_id AND ap.tenant_id=l.tenant_id
   LEFT JOIN referrals r ON r.lead_id=l.id
+  LEFT JOIN LATERAL (
+    SELECT tr2.* FROM saas_tenant_referrals tr2
+      JOIN form_submissions fs ON fs.id=tr2.submission_id
+     WHERE tr2.tenant_id=l.tenant_id AND fs.lead_id=l.id
+       AND tr2.status <> 'rejected'
+     ORDER BY tr2.id LIMIT 1) tr ON true
+  LEFT JOIN affiliate_profiles tap
+    ON tap.id=tr.profile_id AND tap.tenant_id=l.tenant_id
   LEFT JOIN saas_tenant_users tu
     ON tu.id=l.assigned_tenant_user_id AND tu.tenant_id=l.tenant_id
   LEFT JOIN customers cu ON cu.id=l.customer_id AND cu.tenant_id=l.tenant_id`;
@@ -92,6 +109,12 @@ function present(l) {
     base.affiliate_profile_id = null;
     base.referral_id = null;
     base.referral_status = null;
+  } else {
+    base.affiliate_profile_id = l.tenant_affiliate_profile_id
+      ? Number(l.tenant_affiliate_profile_id) : base.affiliate_profile_id;
+    base.affiliate_name = l.affiliate_name;
+    base.referral_id = l.referral_id ? Number(l.referral_id) : null;
+    base.referral_status = l.referral_status || null;
   }
   if (!l.customer_name && !l.customer_status) {
     base.customer_id = l.customer_id && l.customer_deleted_at
@@ -134,7 +157,11 @@ function filters(req, f = {}) {
   } else if (f.assigned != null && /^\d+$/.test(String(f.assigned))) {
     where.push(`l.assigned_tenant_user_id=$${push(Number(f.assigned))}`);
   }
-  if (f.affiliate === 'yes') where.push('l.affiliate_profile_id IS NOT NULL');
+  if (f.affiliate === 'yes') where.push(`(l.affiliate_profile_id IS NOT NULL
+    OR EXISTS (SELECT 1 FROM saas_tenant_referrals tr
+                 JOIN form_submissions fs ON fs.id=tr.submission_id
+                WHERE tr.tenant_id=l.tenant_id AND fs.lead_id=l.id
+                  AND tr.status <> 'rejected'))`);
   if (f.form && /^[a-z0-9-]{1,60}$/.test(String(f.form))) {
     where.push(`EXISTS (SELECT 1 FROM form_submissions fs JOIN forms ff ON ff.id=fs.form_id
       WHERE fs.lead_id=l.id AND fs.tenant_id=l.tenant_id AND fs.deleted_at IS NULL
@@ -220,10 +247,18 @@ async function get(req, ref) {
     `SELECT code, channel, created_at, linked_by, linked_at
        FROM interaction_refs WHERE lead_id=$1 AND tenant_id=$2`,
     [l.id, tid])).rows;
-  const referral = l.referral_id && l.affiliate_name ? (await query(
+  const referral = l.platform_referral_id && l.affiliate_name ? (await query(
     `SELECT r.*, ap.display_name FROM referrals r
        JOIN affiliate_profiles ap ON ap.id=r.profile_id AND ap.tenant_id=$2
-      WHERE r.id=$1`, [l.referral_id, tid])).rows[0] : null;
+      WHERE r.id=$1`, [l.platform_referral_id, tid])).rows[0]
+    : l.tenant_referral_id && l.affiliate_name ? (await query(
+    `SELECT tr.id, tr.status, tr.status_reason, tr.profile_id,
+            tr.created_at AS locked_at, NULL AS policy_version,
+            NULL AS opportunity_id, ap.display_name
+       FROM saas_tenant_referrals tr
+       JOIN affiliate_profiles ap ON ap.id=tr.profile_id AND ap.tenant_id=$2
+      WHERE tr.id=$1 AND tr.tenant_id=$2`, [l.tenant_referral_id, tid])).rows[0]
+    : null;
   const opps = (await query(
     'SELECT * FROM opportunities WHERE lead_id=$1 AND tenant_id=$2 ORDER BY id',
     [l.id, tid])).rows;
@@ -1100,6 +1135,43 @@ async function lookupRef(req, code) {
         : false } : null };
 }
 
+/* One-click WhatsApp reference for a lead (final-sweep parity): the same
+ * ORB-WA code the platform generator issues on a site WhatsApp click,
+ * generated here for this tenant's lead and linked to it at once, with a
+ * wa.me link to the lead carrying the reference. Nothing is sent — the
+ * link only opens WhatsApp for the person who clicked. Foreign lead 404. */
+async function whatsappRef(req, ref, input = {}) {
+  gate(req);
+  const crypto = require('crypto');
+  const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  return tx(async (db) => {
+    const l = await row(db, req, ref);
+    if (!l.phone) S.fail(409, 'lead has no phone number', 'conflict');
+    let code = null;
+    for (let i = 0; i < 5 && !code; i++) {
+      const c = 'ORB-WA-' + Array.from(crypto.randomBytes(6),
+        (b) => CHARS[b % CHARS.length]).join('');
+      const r = await db.query(
+        `INSERT INTO interaction_refs(tenant_id, code, channel, lead_id,
+           linked_by, linked_at)
+         VALUES ($1,$2,'whatsapp',$3,$4,now())
+         ON CONFLICT (code) DO NOTHING RETURNING code`,
+        [req.tenant.id, c, l.id, actorOf(req)]);
+      if (r.rows[0]) code = c;
+    }
+    if (!code) S.fail(409, 'could not generate a reference code', 'conflict');
+    await activity(db, l.id, actorOf(req), 'whatsapp',
+      `أُنشئ مرجع واتساب ${code} من ملف العميل المحتمل`, { code });
+    await audit(db, req, 'lead.whatsapp_ref',
+      { entity_id: Number(l.id), code });
+    const base = cleanText(input.message, 400)
+      || 'السلام عليكم، أرغب في الاستفسار.';
+    const text = `${base}\n\nرقم المرجع: ${code}`;
+    return { ok: true, code, ref: code, lead_id: Number(l.id),
+      url: `https://wa.me/${String(l.phone).replace(/[^\d]/g, '')}?text=${encodeURIComponent(text)}` };
+  });
+}
+
 const csvCell = (v) => {
   const s = v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
   const safe = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
@@ -1167,6 +1239,8 @@ function mount(app, A) {
     A(async (req) => update(req, req.params.ref, req.body || {})));
   app.post('/leads/:ref/notes',
     A(async (req) => addNote(req, req.params.ref, (req.body || {}).body)));
+  app.post('/leads/:ref/whatsapp-ref',
+    A(async (req) => whatsappRef(req, req.params.ref, req.body || {})));
   app.post('/leads/:ref/convert',
     A(async (req) => convert(req, req.params.ref, req.body || {})));
   app.post('/leads/:ref/merge',
@@ -1195,5 +1269,5 @@ function mount(app, A) {
 module.exports = { mount, list, board, metrics, get, profile, update,
   addNote, convert, merge, deleteLead, restoreLead, archiveLead,
   unarchiveLead, createLead, checkDuplicate, logEvent, createReminder,
-  updateReminder, drafts, lookupRef, exportCsv, assignees,
+  updateReminder, drafts, lookupRef, whatsappRef, exportCsv, assignees,
   present, filters };

@@ -373,7 +373,7 @@ function mount(app, A) {
     return { ok: true, item: presentLead(row) };
   }));
   // Request status + order fulfilment live in ./requests-panel (admin inbox parity).
-  app.put('/bookings/:id/status', A(async (req) => {
+  const bookingStatus = async (req) => {
     gate(req, 'bookings');
     const status = ['confirmed', 'cancelled', 'attended', 'no_show']
       .includes((req.body || {}).status) ? req.body.status : null;
@@ -386,7 +386,9 @@ function mount(app, A) {
     await auditTenant(req, 'booking.status', 'booking', row.id,
       { after: { status: row.status } });
     return { ok: true, id: Number(row.id), status: row.status };
-  }));
+  };
+  app.put('/bookings/:id/status', A(bookingStatus));
+  app.patch('/bookings/:id', A(bookingStatus));
 
   // Finance lives in finance-panel.js (admin-shape, tenant-scoped):
   // summary, invoices & entries, payments, commissions, payouts.
@@ -705,7 +707,7 @@ function mount(app, A) {
     return ACC.revokeInvite(req.tenant, req.tenantUser, req.params.id);
   }));
   app.put('/team/members/:id', A(async (req) => {
-    requireOwner(req);
+    requireManager(req); // owner-only guards live in ACC.updateMember
     return ACC.updateMember(req.tenant, req.tenantUser, req.params.id, req.body || {});
   }));
   app.get('/domain', A(async (req) => {
@@ -737,7 +739,36 @@ function mount(app, A) {
     return { ok: true, tap };
   }));
   app.post('/settings/password', A(async (req) =>
-    ACC.changePassword(req.tenant, req.tenantUser, req.body || {})));
+    ACC.changePassword(req.tenant, req.tenantUser, req.body || {},
+      req.cookies && req.cookies.orbit_tenant)));
+  // Account security + two-factor, admin contract shapes
+  // (GET /account/security, POST /account/2fa/*, team reset-2fa).
+  app.get('/account/security', A(async (req) => {
+    const currentHash = req.cookies && req.cookies.orbit_tenant
+      ? S.sha256(req.cookies.orbit_tenant) : null;
+    const sessions = (await query(
+      `SELECT left(token_hash, 12) AS id, token_hash, user_agent AS ua,
+         created_at, last_seen_at, expires_at
+         FROM saas_tenant_sessions
+        WHERE tenant_user_id=$1 AND expires_at > now() AND NOT mfa_pending
+        ORDER BY last_seen_at DESC LIMIT 50`, [req.tenantUser.id])).rows
+      .map((r) => ({ id: r.id, ua: r.ua, created_at: r.created_at,
+        last_seen_at: r.last_seen_at, expires_at: r.expires_at,
+        current: !!currentHash && r.token_hash === currentHash }));
+    return { ok: true, mfa: await ACC.mfaStatus(req.tenant, req.tenantUser), sessions };
+  }));
+  app.post('/account/2fa/setup', A(async (req) =>
+    ACC.mfaSetup(req.tenant, req.tenantUser)));
+  app.post('/account/2fa/enable', A(async (req) =>
+    ACC.mfaEnable(req.tenant, req.tenantUser, req.body || {})));
+  app.post('/account/2fa/disable', A(async (req) =>
+    ACC.mfaDisable(req.tenant, req.tenantUser, req.body || {})));
+  app.post('/account/2fa/recovery-codes', A(async (req) =>
+    ACC.mfaNewRecoveryCodes(req.tenant, req.tenantUser, req.body || {})));
+  app.post('/team/members/:id/reset-2fa', A(async (req) => {
+    requireManager(req);
+    return ACC.resetMemberMfa(req.tenant, req.tenantUser, req.params.id);
+  }));
 
   // ---------- notifications (admin bell + rules, tenant-scoped) ----------
   // Registered before panel-parity mounts, so these admin-shape handlers
@@ -990,7 +1021,12 @@ async function overview(req) {
        AND started_at >= now() - interval '30 days' AND landing_path IS NOT NULL) AS visits_landing,
     (SELECT count(*)::int FROM visits WHERE tenant_id=$1 AND is_bot=false
        AND started_at >= now() - interval '30 days'
-       AND (utm_source IS NOT NULL OR link_id IS NOT NULL)) AS visits_campaign`,
+       AND (utm_source IS NOT NULL OR link_id IS NOT NULL OR click_ids <> '{}'::jsonb)) AS visits_campaign,
+    (SELECT count(*)::int FROM hub_leads WHERE tenant_id=$1 AND status='new'
+       AND assigned_tenant_user_id IS NULL AND deleted_at IS NULL
+       AND merged_into_id IS NULL AND archived_at IS NULL) AS leads_unassigned,
+    (SELECT count(*)::int FROM knowledge_entries WHERE tenant_id=$1
+       AND status='needs_confirmation') AS knowledge_pending`,
   [tid])).rows[0];
   const contentByStatus = (await query(
     `SELECT status, count(*)::int AS n FROM content_items WHERE tenant_id=$1
@@ -1000,7 +1036,31 @@ async function overview(req) {
        FROM hub_leads WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 8`, [tid])).rows;
   const recentActivity = (await query(
     `SELECT id, actor, action, detail, at FROM saas_audit WHERE tenant_id=$1
-      ORDER BY at DESC LIMIT 8`, [tid])).rows;
+      ORDER BY at DESC LIMIT 10`, [tid])).rows;
+  // Finance KPI exactly as admin overview computes it, tenant-scoped:
+  // confirmed payment_records this Riyadh month (gross vs after refunds),
+  // pending payments with their real amount, commission amounts by status.
+  const finMonth = (await query(
+    `SELECT currency, count(*)::int AS n, sum(amount)::text AS gross,
+        (sum(amount) - coalesce(sum((SELECT sum(r.amount) FROM refund_records r
+          WHERE r.payment_id = p.id)), 0))::text AS collected
+       FROM payment_records p
+      WHERE p.tenant_id=$1 AND p.status IN ('confirmed','partially_refunded','refunded')
+        AND p.paid_at >= (date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh')
+          AT TIME ZONE 'Asia/Riyadh')::date
+      GROUP BY currency ORDER BY count(*) DESC`, [tid])).rows;
+  const finPending = (await query(
+    `SELECT count(*)::int AS n, coalesce(sum(amount), 0)::text AS amount
+       FROM payment_records WHERE tenant_id=$1 AND status='pending'`, [tid])).rows[0];
+  const finCommissions = (await query(
+    `SELECT count(*) FILTER (WHERE status='under_review')::int AS under_review,
+        count(*) FILTER (WHERE status='pending')::int AS pending
+       FROM commission_records WHERE tenant_id=$1`, [tid])).rows[0];
+  const commissionAmounts = Object.fromEntries((await query(
+    `SELECT status, coalesce(sum(amount), 0)::text AS amount
+       FROM commission_records WHERE tenant_id=$1
+        AND status IN ('pending','under_review','approved','payable','paid')
+      GROUP BY status`, [tid])).rows.map((r) => [r.status, r.amount]));
   return { ok: true, tenant: S.presentTenant(req.tenant), stats, series, funnel,
     usage: await S.usageFor(tid), limits: req.ent.limits, plan: req.ent.plan,
     modules: req.ent.modules, recent_orders: recentOrders,
@@ -1015,14 +1075,12 @@ async function overview(req) {
       catalogue_published: stats.products_published,
       plans_published: extra.plans_published },
     leads: { month: extra.leads_month, prev: extra.leads_prev, new: stats.leads_new,
-      unassigned: 0, qualified: extra.leads_qualified, converted: extra.leads_converted },
-    finance: { month: [{ collected: stats.revenue_paid_month, gross: stats.revenue_paid_month,
-        n: extra.paid_month_n, currency: 'SAR' }],
-      payments: { pending: stats.orders_awaiting_payment }, pending_amount: '0',
-      commissions: { under_review: extra.referrals_open, pending: 0 },
-      commission_amounts: { payable: extra.commission_payable,
-        approved: extra.commission_payable, under_review: extra.commission_pending,
-        pending: 0, paid: extra.commission_paid } },
+      unassigned: extra.leads_unassigned, qualified: extra.leads_qualified,
+      converted: extra.leads_converted },
+    knowledge_pending: extra.knowledge_pending,
+    finance: { month: finMonth,
+      payments: { pending: finPending.n }, pending_amount: finPending.amount,
+      commissions: finCommissions, commission_amounts: commissionAmounts },
     affiliates: { active: stats.affiliates_active, pending: extra.affiliates_pending,
       suspended: extra.affiliates_suspended,
       referrals: { open: extra.referrals_open, successful: extra.referrals_successful } },

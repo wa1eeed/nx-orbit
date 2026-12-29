@@ -74,6 +74,15 @@ router.post('/api/saas/register', registerLimit, asyncH(async (req, res) => {
 router.post('/api/saas/login', authLimit, asyncH(async (req, res) => {
   const out = await S.loginTenant({ ...(req.body || {}), _ua: req.get('user-agent') });
   setCookie(res, out.token);
+  // Admin parity: a 2FA account gets only the pending session here.
+  if (out.mfa_required) return res.json({ ok: true, mfa_required: true });
+  res.json(await S.mePayload(out));
+}));
+// Second factor (TOTP or recovery code) for a pending session, as admin.
+router.post('/api/saas/mfa', authLimit, asyncH(async (req, res) => {
+  const out = await S.completeMfaLogin(req.cookies && req.cookies[COOKIE],
+    (req.body || {}).code, req.get('user-agent'), !!(req.body || {}).remember);
+  setCookie(res, out.token);
   res.json(await S.mePayload(out));
 }));
 router.post('/api/saas/logout', asyncH(async (req, res) => {
@@ -231,15 +240,23 @@ async function productWithAddons(tenantId, id) {
   return presentProduct(p, addons);
 }
 app.get('/products', A(async (req) => {
+  // Locked catalogue modules refuse like every other module surface.
+  const kinds = ['services', 'digital', 'physical']
+    .filter((k) => req.ent.modules[k] && req.ent.modules[k].enabled);
+  if (!kinds.length) S.assertModule(req.ent, 'services');
   const rows = (await query(
     'SELECT * FROM orbit_products WHERE tenant_id=$1 ORDER BY sort, id', [req.tenant.id])).rows;
   const items = [];
-  for (const p of rows) items.push(await productWithAddons(req.tenant.id, p.id));
+  for (const p of rows) {
+    if (!kinds.includes(S.KIND_MODULE[p.kind] || 'services')) continue;
+    items.push(await productWithAddons(req.tenant.id, p.id));
+  }
   return { ok: true, items };
 }));
 app.get('/products/:id', A(async (req) => {
   const item = idOf(req.params.id) && await productWithAddons(req.tenant.id, idOf(req.params.id));
   if (!item) notFound('product');
+  S.assertModule(req.ent, S.KIND_MODULE[item.kind] || 'services');
   return { ok: true, item };
 }));
 app.put('/products', A(async (req) => {
@@ -342,18 +359,29 @@ const bookingSelect = `SELECT b.id, b.service_id, bs.name_ar AS service_ar, bs.n
     b.notes, b.price_amount::float AS price_amount, s.ref_code, b.created_at
   FROM orbit_bookings b JOIN orbit_booking_services bs ON bs.id=b.service_id
   LEFT JOIN form_submissions s ON s.id=b.submission_id`;
+const BOOKING_STATUS_AR = { confirmed: 'مؤكد', cancelled: 'ملغي',
+  attended: 'تم الحضور', no_show: 'لم يحضر' };
+const presentBooking = (x) => ({ ...x, id: Number(x.id),
+  service_id: Number(x.service_id), ref: x.ref_code || null,
+  status_label: BOOKING_STATUS_AR[x.status] || x.status });
 app.get('/bookings', A(async (req) => {
+  S.assertModule(req.ent, 'bookings');
+  const status = ['confirmed', 'cancelled', 'attended', 'no_show']
+    .includes(req.query.status) ? req.query.status : null;
   const items = (await query(
-    `${bookingSelect} WHERE b.tenant_id=$1 ORDER BY b.starts_at DESC LIMIT 200`,
-    [req.tenant.id])).rows;
-  return { ok: true, items: items.map(x => ({ ...x, id: Number(x.id), service_id: Number(x.service_id) })) };
+    `${bookingSelect} WHERE b.tenant_id=$1 ${status ? 'AND b.status=$2' : ''}
+      ORDER BY b.starts_at DESC LIMIT 200`,
+    status ? [req.tenant.id, status] : [req.tenant.id])).rows;
+  return { ok: true, items: items.map(presentBooking) };
 }));
 app.get('/bookings/:id', A(async (req) => {
+  // Foreign id answers 404 before the module gate (isolation rule).
   const id = idOf(req.params.id);
   const item = id && (await query(
     `${bookingSelect} WHERE b.tenant_id=$1 AND b.id=$2`, [req.tenant.id, id])).rows[0];
   if (!item) notFound('booking');
-  return { ok: true, item: { ...item, id: Number(item.id), service_id: Number(item.service_id) } };
+  S.assertModule(req.ent, 'bookings');
+  return { ok: true, item: presentBooking(item) };
 }));
 
 // Booking services (bookings module)
@@ -365,17 +393,20 @@ const presentBookingService = (b) => ({ id: Number(b.id), slug: b.slug, name_ar:
   vat_included: !!b.vat_included, cancel_free_hours: b.cancel_free_hours, status: b.status,
   sort: b.sort, created_at: b.created_at, updated_at: b.updated_at });
 app.get('/booking-services', A(async (req) => {
+  S.assertModule(req.ent, 'bookings');
   const rows = (await query(
     'SELECT * FROM orbit_booking_services WHERE tenant_id=$1 ORDER BY sort, id',
     [req.tenant.id])).rows;
   return { ok: true, items: rows.map(presentBookingService) };
 }));
 app.get('/booking-services/:id', A(async (req) => {
+  // Foreign id answers 404 before the module gate (isolation rule).
   const id = idOf(req.params.id);
   const row = id && (await query(
     'SELECT * FROM orbit_booking_services WHERE tenant_id=$1 AND id=$2',
     [req.tenant.id, id])).rows[0];
   if (!row) notFound('booking service');
+  S.assertModule(req.ent, 'bookings');
   return { ok: true, item: presentBookingService(row) };
 }));
 app.put('/booking-services', A(async (req) => {
@@ -441,15 +472,18 @@ const presentSellingPlan = (p) => ({ id: Number(p.id), slug: p.slug, name_ar: p.
   price_monthly: Number(p.price_monthly), currency: p.currency, vat_included: !!p.vat_included,
   status: p.status, sort: p.sort, created_at: p.created_at, updated_at: p.updated_at });
 app.get('/plans', A(async (req) => {
+  S.assertModule(req.ent, 'subscriptions');
   const rows = (await query(
     'SELECT * FROM orbit_plans WHERE tenant_id=$1 ORDER BY sort, id', [req.tenant.id])).rows;
   return { ok: true, items: rows.map(presentSellingPlan) };
 }));
 app.get('/plans/:id', A(async (req) => {
+  // Foreign id answers 404 before the module gate (isolation rule).
   const id = idOf(req.params.id);
   const row = id && (await query(
     'SELECT * FROM orbit_plans WHERE tenant_id=$1 AND id=$2', [req.tenant.id, id])).rows[0];
   if (!row) notFound('plan');
+  S.assertModule(req.ent, 'subscriptions');
   return { ok: true, item: presentSellingPlan(row) };
 }));
 app.put('/plans', A(async (req) => {

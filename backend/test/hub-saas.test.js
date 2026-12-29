@@ -195,7 +195,9 @@ test('orders, bookings, content, settings are tenant-scoped', async () => {
   assert.equal((await call('/api/app/orders', { cookie: cookieA })).json.items.length, 0);
   assert.equal((await call(`/api/app/orders/${sub.id}`, { cookie: cookieA })).status, 404);
   assert.equal((await call(`/api/app/orders/${sub.id}`, { cookie: cookieB })).status, 200);
-  assert.equal((await call('/api/app/bookings', { cookie: cookieA })).json.items.length, 0);
+  const bookingsA = await call('/api/app/bookings', { cookie: cookieA });
+  assert.equal(bookingsA.status, 403); // bookings module locked on starter
+  assert.equal(bookingsA.json.code, 'upgrade_required');
   assert.equal((await call(`/api/app/bookings/${booking.id}`, { cookie: cookieA })).status, 404);
   assert.equal((await call(`/api/app/content/${content.json.item.id}`, { cookie: cookieA })).status, 404);
   const tamperContent = await call('/api/app/content', { method: 'PUT', cookie: cookieA,

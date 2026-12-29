@@ -201,7 +201,8 @@ const presentPlan = (p) => p ? { id: Number(p.id), slug: p.slug, name_ar: p.name
   modules: p.modules || {}, limits: p.limits || {}, status: p.status, sort: p.sort,
   created_at: p.created_at, updated_at: p.updated_at } : null;
 const presentUser = (u) => u ? { id: Number(u.id), tenant_id: Number(u.tenant_id),
-  email: u.email, name: u.name, role: u.role, status: u.status } : null;
+  email: u.email, name: u.name, role: u.role, status: u.status,
+  mfa: { enabled: !!u.totp_enabled_at, enrol_required: false } } : null;
 
 async function tenantById(id, db = { query }) {
   return (await db.query('SELECT * FROM saas_tenants WHERE id=$1', [Number(id) || 0])).rows[0] || null;
@@ -347,8 +348,16 @@ async function auditSaas(db, actor, tenantId, action, detail = {}, opts = {}) {
 }
 
 // ---------- tenant auth ----------
-async function newSession(db, userId, days = SESSION_DAYS, userAgent = null) {
+async function newSession(db, userId, days = SESSION_DAYS, userAgent = null, opts = {}) {
   const token = crypto.randomBytes(32).toString('hex');
+  if (opts.mfaPending) {
+    // Admin parity: a 10-minute pending session that only the MFA step
+    // accepts; it never resolves as a signed-in session.
+    await db.query(`INSERT INTO saas_tenant_sessions(token_hash, tenant_user_id, expires_at, user_agent, mfa_pending)
+      VALUES ($1,$2, now() + interval '10 minutes', $3, true)`,
+    [sha256(token), userId, userAgent ? String(userAgent).slice(0, 300) : null]);
+    return token;
+  }
   await db.query(`INSERT INTO saas_tenant_sessions(token_hash, tenant_user_id, expires_at, user_agent)
     VALUES ($1,$2, now() + make_interval(days => $3), $4)`,
   [sha256(token), userId, Math.min(90, Math.max(1, days)),
@@ -357,7 +366,8 @@ async function newSession(db, userId, days = SESSION_DAYS, userAgent = null) {
 }
 /* Tenant security policy (settings.security, written by
  * PUT /api/app/settings/security): session idle timeout + login lock.
- * Same defaults/limits as the platform policy; no tenant 2FA yet. */
+ * Same defaults/limits as the platform policy. Tenant 2FA is voluntary
+ * per member (accounts.mfa*), like admin without require_2fa_admin. */
 function tenantSecurityPolicy(settings) {
   const sec = (settings && settings.security) || {};
   const out = { idle_minutes: 720, lock_after: 5, lock_minutes: 15 };
@@ -456,14 +466,68 @@ async function loginTenant(input = {}) {
     fail(423, 'this account is temporarily locked after failed sign-in attempts; try again later or ask the business owner to unlock it',
       'account_locked', { locked_until: user.locked_until });
   }
+  const mfaRequired = !!user.totp_enabled_at;
   const token = await tx(async (db) => {
     await db.query(
-      `UPDATE saas_tenant_users SET last_login_at=now(), failed_logins=0,
-         locked_until=NULL WHERE id=$1`, [user.id]);
-    return newSession(db, user.id, input.remember ? 60 : SESSION_DAYS, input._ua);
+      `UPDATE saas_tenant_users SET failed_logins=0, locked_until=NULL
+         ${mfaRequired ? '' : ', last_login_at=now()'} WHERE id=$1`, [user.id]);
+    return newSession(db, user.id, input.remember ? 60 : SESSION_DAYS, input._ua,
+      { mfaPending: mfaRequired });
   });
   const tenant = await tenantById(user.tenant_id);
-  return { tenant, user, token };
+  return { tenant, user, token, mfa_required: mfaRequired,
+    remember: !!input.remember };
+}
+/** Second step (admin /auth/mfa parity): TOTP or a recovery code on the
+ *  pending session. Five wrong codes kill the pending session. */
+async function completeMfaLogin(pendingToken, code, userAgent = null, remember = false) {
+  const { open } = require('../../core/secrets');
+  // A wrong code must COMMIT the attempt count (and the pending-session
+  // kill at five), so failure returns a marker and throws after tx.
+  const out = await tx(async (db) => {
+    const row = (await db.query(
+      `SELECT s.token_hash, s.mfa_attempts, u.*
+         FROM saas_tenant_sessions s
+         JOIN saas_tenant_users u ON u.id = s.tenant_user_id
+        WHERE s.token_hash=$1 AND s.mfa_pending AND s.expires_at > now()
+          AND u.status='active' FOR UPDATE OF s, u`,
+      [sha256(pendingToken || '')])).rows[0];
+    if (!row) fail(401, 'sign in again to continue', 'mfa_session_expired');
+    let ok = false; let method = 'totp';
+    const st = SEC.verifyTotp(open(row.totp_secret), code, row.totp_last_step);
+    if (st != null) {
+      ok = true;
+      await db.query('UPDATE saas_tenant_users SET totp_last_step=$2 WHERE id=$1', [row.id, st]);
+    } else {
+      const r = await db.query(
+        `UPDATE saas_tenant_recovery_codes SET used_at=now()
+          WHERE tenant_user_id=$1 AND code_hash=$2 AND used_at IS NULL RETURNING id`,
+        [row.id, SEC.hashCode(code || '')]);
+      if (r.rows[0]) { ok = true; method = 'recovery_code'; }
+    }
+    if (!ok) {
+      const n = Number(row.mfa_attempts || 0) + 1;
+      if (n >= 5) {
+        await db.query('DELETE FROM saas_tenant_sessions WHERE token_hash=$1', [row.token_hash]);
+      } else {
+        await db.query('UPDATE saas_tenant_sessions SET mfa_attempts=$2 WHERE token_hash=$1',
+          [row.token_hash, n]);
+      }
+      await auditSaas(db, `tenant:${row.email}`, row.tenant_id, 'auth.mfa_failed',
+        { entity_type: 'tenant_user', entity_id: row.id, attempts: n });
+      return { mfaError: n >= 5
+        ? 'too many wrong codes; sign in again' : 'invalid code' };
+    }
+    await db.query('DELETE FROM saas_tenant_sessions WHERE token_hash=$1', [row.token_hash]);
+    await db.query('UPDATE saas_tenant_users SET last_login_at=now() WHERE id=$1', [row.id]);
+    const token = await newSession(db, row.id, remember ? 60 : SESSION_DAYS, userAgent);
+    await auditSaas(db, `tenant:${row.email}`, row.tenant_id, 'auth.login',
+      { entity_type: 'tenant_user', entity_id: row.id, mfa: method });
+    const tenant = await tenantById(row.tenant_id, db);
+    return { tenant, user: row, token };
+  });
+  if (out && out.mfaError) fail(401, out.mfaError, 'invalid_code');
+  return out;
 }
 /** Session cookie -> {user, tenant} or null. Suspended tenants still
  *  resolve here (so /me can say why); /api/app blocks them. */
@@ -471,12 +535,13 @@ async function tenantBySession(token) {
   if (!token) return null;
   const row = (await query(
     `SELECT u.id AS user_id, u.tenant_id, u.email, u.name, u.role, u.status AS user_status,
+            u.totp_enabled_at,
             s.last_seen_at AS session_last_seen_at,
             t.*
        FROM saas_tenant_sessions s
        JOIN saas_tenant_users u ON u.id = s.tenant_user_id
        JOIN saas_tenants t ON t.id = u.tenant_id
-      WHERE s.token_hash=$1 AND s.expires_at > now() AND u.status='active'`,
+      WHERE s.token_hash=$1 AND s.expires_at > now() AND NOT s.mfa_pending AND u.status='active'`,
     [sha256(token)])).rows[0];
   if (!row) return null;
   // Idle timeout from the tenant's security policy: a session unused for
@@ -502,7 +567,8 @@ async function tenantBySession(token) {
     auto_renew: row.auto_renew, branding: row.branding, settings: row.settings,
     created_at: row.created_at, updated_at: row.updated_at };
   const user = { id: row.user_id, tenant_id: row.tenant_id, email: row.email,
-    name: row.name, role: row.role, status: row.user_status };
+    name: row.name, role: row.role, status: row.user_status,
+    totp_enabled_at: row.totp_enabled_at || null };
   return { user, tenant };
 }
 async function logoutTenant(token) {
@@ -522,4 +588,4 @@ module.exports = { MODULES, MODULE_KEYS, LIMIT_KEYS, KIND_MODULE, RESERVED_SLUGS
   presentTenant, presentPlan, presentUser, tenantById, tenantBySlug, platformTenant,
   resolveTenantByHost, resolvePublicTenant, entitlementsFor, usageFor,
   assertModule, assertLimit, auditSaas, defaultPlan, newSession,
-  registerTenant, loginTenant, tenantBySession, logoutTenant, mePayload, tenantSecurityPolicy };
+  registerTenant, loginTenant, completeMfaLogin, tenantBySession, logoutTenant, mePayload, tenantSecurityPolicy };

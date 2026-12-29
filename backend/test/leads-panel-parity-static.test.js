@@ -83,7 +83,7 @@ test('customer detail: admin sections, tenant invoice adaptation named', () => {
       `missing «${label}»`);
   }
   assert.ok(cust.includes("href: '#/invoices'"), 'invoice opens tenant page');
-  assert.ok(!sub.includes('invoiceDialog'), 'no admin-only dialog');
+  assert.ok(sub.includes('async function invoiceDialog'), 'tenant invoice dialog exists (finance pass)');
 });
 
 test('no old thin tenant leads page, no legacy write path in frontend', () => {

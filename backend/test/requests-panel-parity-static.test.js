@@ -98,7 +98,7 @@ test('no tenant-only orders extras remain', () => {
 
 test('tenant requests API uses admin shapes under /api/app', () => {
   for (const p of ['/api/app/requests?', '/api/app/requests/stats?days=30',
-    '/api/app/requests/export.csv?', '/api/app/requests/bulk',
+    '/api/app/leads/export.csv', '/api/app/requests/bulk',
     '/api/app/requests/assignees', '/seen', '/notes', '/email',
     '/convert-to-order', '/payment-link', '/order', '/delete', '/restore',
     '/release-spam']) {
@@ -147,6 +147,6 @@ test('admin requests inbox reads the platform tenant only', () => {
   const svc = fs.readFileSync(path.join(__dirname,
     '../src/modules/requests/service.js'), 'utf8');
   assert.ok(svc.includes("const PLATFORM_TENANT = `(SELECT id FROM saas_tenants WHERE slug='orbit')`"));
-  assert.ok((svc.match(/PLATFORM_TENANT/g) || []).length >= 15,
-    'list/stats/detail/bulk/attention/reminders/inbound all scoped');
+  assert.ok((svc.match(/PLATFORM_TENANT/g) || []).length  >= 14,
+    'list/stats/detail/bulk/attention/inbound scoped (reminders are per-tenant since the final sweep)');
 });

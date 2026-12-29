@@ -12,6 +12,7 @@ const { query, tx } = require('../../db/pool');
 const S = require('./service');
 const { hashPassword, verifyPassword } = require('../../lib/auth');
 const SEC = require('../../core/security');
+const { seal, open } = require('../../core/secrets');
 
 const siteUrl = () => (process.env.SITE_URL || process.env.PUBLIC_ORIGIN || 'https://orbit.nx.sa').replace(/\/$/, '');
 const newToken = () => crypto.randomBytes(32).toString('hex');
@@ -34,7 +35,7 @@ async function sendMail(to, subject, text) {
 async function listTeam(tenant) {
   const users = (await query(
     `SELECT id, email, name, role, status, last_login_at, created_at,
-       failed_logins, locked_until
+       failed_logins, locked_until, (totp_enabled_at IS NOT NULL) AS mfa_enabled
        FROM saas_tenant_users WHERE tenant_id=$1 ORDER BY id`, [tenant.id])).rows;
   const invites = (await query(
     `SELECT id, email, role, expires_at, accepted_at, revoked_at, invited_by, created_at
@@ -45,7 +46,7 @@ async function listTeam(tenant) {
       status: u.status, last_login_at: u.last_login_at, created_at: u.created_at,
       failed_logins: Number(u.failed_logins || 0),
       locked: !!(u.locked_until && new Date(u.locked_until) > new Date()),
-      locked_until: u.locked_until || null })),
+      locked_until: u.locked_until || null, mfa_enabled: !!u.mfa_enabled })),
     invites: invites.map(i => ({ id: Number(i.id), email: i.email, role: i.role,
       expires_at: i.expires_at, accepted_at: i.accepted_at, revoked_at: i.revoked_at,
       invited_by: i.invited_by, created_at: i.created_at,
@@ -149,6 +150,11 @@ async function updateMember(tenant, actor, memberId, input = {}) {
   const status = input.status === undefined ? member.status : input.status;
   const name = input.name === undefined ? member.name : S.clean(input.name, 120);
   if (!['owner', 'admin', 'staff'].includes(role)) S.fail(400, 'role must be owner, admin or staff');
+  // An admin manages the team like admin users.manage, but only the owner
+  // touches an owner account or grants the owner role.
+  if (actor.role !== 'owner' && (member.role === 'owner' || role === 'owner')) {
+    S.fail(403, 'only the business owner can change an owner account', 'forbidden_role');
+  }
   if (!['active', 'disabled'].includes(status)) S.fail(400, 'status must be active or disabled');
   if (!name) S.fail(400, 'name is required');
   if (Number(member.id) === Number(actor.id) && (role !== member.role || status !== 'active')) {
@@ -250,7 +256,7 @@ async function resetPassword(input = {}) {
   });
   return { ok: true };
 }
-async function changePassword(tenant, user, input = {}) {
+async function changePassword(tenant, user, input = {}, currentToken = null) {
   const row = (await query('SELECT * FROM saas_tenant_users WHERE id=$1 AND tenant_id=$2',
     [user.id, tenant.id])).rows[0];
   if (!row) S.fail(404, 'user not found', 'not_found');
@@ -261,12 +267,140 @@ async function changePassword(tenant, user, input = {}) {
   const problem = SEC.passwordProblem(password, row.email);
   if (problem) S.fail(400, problem, 'weak_password');
   const hash = await hashPassword(password);
-  await tx(async (db) => {
+  const ended = await tx(async (db) => {
     await db.query('UPDATE saas_tenant_users SET password_hash=$2, updated_at=now() WHERE id=$1',
       [row.id, hash]);
-    await S.auditSaas(db, `tenant:${row.email}`, tenant.id, 'account.password_change', { entity_type: 'tenant_user', entity_id: row.id });
+    // Admin parity: changing the password ends every other session.
+    const r = currentToken
+      ? await db.query('DELETE FROM saas_tenant_sessions WHERE tenant_user_id=$1 AND token_hash<>$2',
+        [row.id, S.sha256(currentToken)])
+      : await db.query('DELETE FROM saas_tenant_sessions WHERE tenant_user_id=$1', [row.id]);
+    await S.auditSaas(db, `tenant:${row.email}`, tenant.id, 'account.password_change',
+      { entity_type: 'tenant_user', entity_id: row.id, other_sessions_ended: r.rowCount });
+    return r.rowCount;
   });
-  return { ok: true };
+  return { ok: true, other_sessions_ended: ended };
+}
+
+
+// ---------- two-factor authentication (admin parity, migration 093) ----------
+// Same mechanism and contract shapes as the admin panel (core/users):
+// sealed TOTP secret, QR enrolment, replay protection, hashed single-use
+// recovery codes, password+code to disable/regenerate, manager reset for
+// a member who lost their phone. No tenant-wide require-2FA policy exists
+// in admin for tenants, so `required` is false and enrolment is voluntary.
+async function mfaStatus(tenant, user) {
+  const u = (await query(
+    'SELECT totp_enabled_at FROM saas_tenant_users WHERE tenant_id=$1 AND id=$2',
+    [tenant.id, user.id])).rows[0] || {};
+  const left = (await query(
+    'SELECT count(*)::int AS n FROM saas_tenant_recovery_codes WHERE tenant_user_id=$1 AND used_at IS NULL',
+    [user.id])).rows[0].n;
+  return { enabled: !!u.totp_enabled_at, enabled_at: u.totp_enabled_at || null,
+    recovery_codes_left: left, required: false };
+}
+async function mfaSetup(tenant, user) {
+  const QR = require('qrcode');
+  const u = (await query(
+    'SELECT email, totp_enabled_at FROM saas_tenant_users WHERE tenant_id=$1 AND id=$2',
+    [tenant.id, user.id])).rows[0];
+  if (!u) S.fail(404, 'user not found', 'not_found');
+  if (u.totp_enabled_at) S.fail(409, 'two-factor is already on', 'conflict');
+  const secret = SEC.newTotpSecret();
+  await query('UPDATE saas_tenant_users SET totp_pending_secret=$3 WHERE tenant_id=$1 AND id=$2',
+    [tenant.id, user.id, seal(secret)]);
+  const uri = SEC.otpauthUri(secret, u.email, 'NX Orbit');
+  return { secret, otpauth_uri: uri,
+    qr: await QR.toDataURL(uri, { margin: 1, width: 220, errorCorrectionLevel: 'M' }) };
+}
+async function issueRecoveryCodes(db, userId) {
+  const codes = SEC.newRecoveryCodes();
+  await db.query('DELETE FROM saas_tenant_recovery_codes WHERE tenant_user_id=$1', [userId]);
+  for (const c of codes) {
+    await db.query('INSERT INTO saas_tenant_recovery_codes(tenant_user_id, code_hash) VALUES ($1,$2)',
+      [userId, SEC.hashCode(c)]);
+  }
+  return codes;
+}
+async function mfaEnable(tenant, user, input = {}) {
+  return tx(async (db) => {
+    const u = (await db.query(
+      'SELECT * FROM saas_tenant_users WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+      [tenant.id, user.id])).rows[0];
+    if (!u) S.fail(404, 'user not found', 'not_found');
+    if (u.totp_enabled_at) S.fail(409, 'two-factor is already on', 'conflict');
+    const secret = open(u.totp_pending_secret);
+    if (!secret) S.fail(400, 'start the setup first', 'bad_request');
+    const st = SEC.verifyTotp(secret, input.code);
+    if (st == null) S.fail(400, 'invalid code: check the time on your phone and try again', 'invalid_code');
+    await db.query(`UPDATE saas_tenant_users SET totp_secret=$3, totp_pending_secret=NULL,
+        totp_enabled_at=now(), totp_last_step=$4 WHERE tenant_id=$1 AND id=$2`,
+    [tenant.id, user.id, seal(secret), st]);
+    const codes = await issueRecoveryCodes(db, u.id);
+    await S.auditSaas(db, `tenant:${u.email}`, tenant.id, 'auth.mfa_enable',
+      { entity_type: 'tenant_user', entity_id: u.id });
+    return { ok: true, recovery_codes: codes };
+  });
+}
+async function verifyOwnSecondFactor(db, tenant, u, input = {}) {
+  if (!(await verifyPassword(String(input.password || ''), u.password_hash).catch(() => false))) {
+    S.fail(400, 'password is wrong', 'bad_request');
+  }
+  const st = SEC.verifyTotp(open(u.totp_secret), input.code, u.totp_last_step);
+  if (st == null) S.fail(400, 'invalid code', 'invalid_code');
+  await db.query('UPDATE saas_tenant_users SET totp_last_step=$3 WHERE tenant_id=$1 AND id=$2',
+    [tenant.id, u.id, st]);
+}
+async function mfaDisable(tenant, user, input = {}) {
+  return tx(async (db) => {
+    const u = (await db.query(
+      'SELECT * FROM saas_tenant_users WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+      [tenant.id, user.id])).rows[0];
+    if (!u) S.fail(404, 'user not found', 'not_found');
+    if (!u.totp_enabled_at) S.fail(409, 'two-factor is off', 'conflict');
+    await verifyOwnSecondFactor(db, tenant, u, input);
+    await db.query(`UPDATE saas_tenant_users SET totp_secret=NULL, totp_pending_secret=NULL,
+        totp_enabled_at=NULL, totp_last_step=NULL WHERE tenant_id=$1 AND id=$2`,
+    [tenant.id, user.id]);
+    await db.query('DELETE FROM saas_tenant_recovery_codes WHERE tenant_user_id=$1', [u.id]);
+    await S.auditSaas(db, `tenant:${u.email}`, tenant.id, 'auth.mfa_disable',
+      { entity_type: 'tenant_user', entity_id: u.id });
+    return { ok: true };
+  });
+}
+async function mfaNewRecoveryCodes(tenant, user, input = {}) {
+  return tx(async (db) => {
+    const u = (await db.query(
+      'SELECT * FROM saas_tenant_users WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+      [tenant.id, user.id])).rows[0];
+    if (!u) S.fail(404, 'user not found', 'not_found');
+    if (!u.totp_enabled_at) S.fail(409, 'two-factor is off', 'conflict');
+    await verifyOwnSecondFactor(db, tenant, u, input);
+    const codes = await issueRecoveryCodes(db, u.id);
+    await S.auditSaas(db, `tenant:${u.email}`, tenant.id, 'auth.mfa_recovery_codes',
+      { entity_type: 'tenant_user', entity_id: u.id });
+    return { ok: true, recovery_codes: codes };
+  });
+}
+/** A manager resets another member's two-factor (lost phone), like admin.
+ *  Foreign member id answers 404; resetting your own is refused. */
+async function resetMemberMfa(tenant, actor, memberId) {
+  if (Number(memberId) === Number(actor.id)) {
+    S.fail(400, 'use your own account page for your two-factor', 'bad_request');
+  }
+  return tx(async (db) => {
+    const r = await db.query(`UPDATE saas_tenant_users SET totp_secret=NULL,
+        totp_pending_secret=NULL, totp_enabled_at=NULL, totp_last_step=NULL,
+        failed_logins=0, locked_until=NULL
+        WHERE tenant_id=$1 AND id=$2 RETURNING id, email`,
+    [tenant.id, Number(memberId) || 0]);
+    if (!r.rows[0]) S.fail(404, 'member not found', 'not_found');
+    await db.query('DELETE FROM saas_tenant_recovery_codes WHERE tenant_user_id=$1', [r.rows[0].id]);
+    await db.query('DELETE FROM saas_tenant_sessions WHERE tenant_user_id=$1', [r.rows[0].id]);
+    await S.auditSaas(db, `tenant:${actor.email}`, tenant.id, 'auth.mfa_reset',
+      { entity_type: 'tenant_user', entity_id: r.rows[0].id, member: r.rows[0].email });
+    return { ok: true };
+  });
 }
 
 // ---------- custom domain ----------
@@ -584,6 +718,7 @@ async function tenantByApiToken(token) {
 
 module.exports = { mailConfigured, listTeam, inviteUser, revokeInvite, acceptInvite,
   updateMember, forgotPassword, resetPassword, changePassword,
+  mfaStatus, mfaSetup, mfaEnable, mfaDisable, mfaNewRecoveryCodes, resetMemberMfa,
   domainInstructions, setDomain, verifyDomain, removeDomain,
   listApiTokens, createApiToken, updateApiToken, testApiToken, revokeApiToken,
   tenantByApiToken, TOKEN_SCOPES, MCP_CLIENT_TYPES, MCP_PRESETS, presentApiToken };

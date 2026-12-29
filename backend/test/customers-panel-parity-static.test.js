@@ -89,7 +89,7 @@ test('detail: every admin section, in admin order', () => {
   }
   assert.ok(tenantDetail.includes("href: '#/invoices'"),
     'invoice button opens tenant invoices page (named adaptation)');
-  assert.ok(!tenantDetail.includes('invoiceDialog'), 'no admin-only dialog');
+  assert.ok(sub.includes('async function invoiceDialog'), 'tenant invoice dialog exists (finance pass)');
   assert.ok(tenantDetail.includes('CUST_T[pay.status]'),
     'payment status labels in Arabic, not raw codes');
   assert.ok(tenantDetail.includes('CUST_SRC[l.source]'),

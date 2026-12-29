@@ -464,7 +464,7 @@ test('team/security: member edit, lock + unlock, login lock, idle, sessions', as
   const sec = await call('/api/app/settings/security', { method: 'PUT', cookie: A.cookie,
     body: { idle_minutes: 30, lock_after: 3, lock_minutes: 10 } });
   assert.equal(sec.status, 200, JSON.stringify(sec.json));
-  assert.equal(sec.json.two_factor.available, false, '2FA honestly unavailable');
+  assert.equal(sec.json.two_factor.available, true, '2FA available (final sweep)');
   for (let i = 0; i < 3; i += 1) {
     await call('/api/saas/login', { method: 'POST',
       body: { email: 'member@alpha.example', password: 'wrong-pass-123', slug: A.slug } });

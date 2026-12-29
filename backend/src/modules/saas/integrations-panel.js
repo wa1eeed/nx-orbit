@@ -72,6 +72,12 @@ function trackingOf(settings) {
     attribution_days: Number(t.attribution_days || prog.cookie_days) || 90,
   };
 }
+/* Tenant webhook events: the shared tenant list plus the campaign events
+ * admin offers (campaign.activated / campaign.expired). Tenant campaign
+ * saves emit both with payload.tenant_id stamped (marketing-panel), and
+ * the shared deliver() scopes delivery to that tenant's endpoints only. */
+const TENANT_EVENTS = [...IG.TENANT_EVENTS,
+  'campaign.activated', 'campaign.expired'];
 const presentHook = (r) => ({ id: Number(r.id), name: r.name, url: r.url,
   events: r.events || [], active: !!r.active,
   sent: Number(r.sent || 0), failed: Number(r.failed || 0),
@@ -88,7 +94,7 @@ function mount(app, A) {
        FROM webhook_endpoints e WHERE e.tenant_id=$1
        ORDER BY e.id LIMIT 50`, [req.tenant.id])).rows;
     return { ok: true, webhooks: hooks.map(presentHook),
-      events: IG.TENANT_EVENTS, pixels: pixelsOf(req),
+      events: TENANT_EVENTS, pixels: pixelsOf(req),
       tracking: trackingOf(settingsOf(req)) };
   }));
 
@@ -103,7 +109,7 @@ function mount(app, A) {
     const events = [...new Set((Array.isArray(b.events) ? b.events : [])
       .map(e => S.clean(e, 60)).filter(Boolean))].slice(0, 20);
     if (!events.length) S.fail(400, 'at least one event is required');
-    const bad = events.filter(e => !IG.TENANT_EVENTS.includes(e));
+    const bad = events.filter(e => !TENANT_EVENTS.includes(e));
     if (bad.length) S.fail(400, `unknown event ${bad.join(', ')}`);
     const wantedId = b.id == null ? null : idOf(b.id);
     const actor = `tenant:${req.tenantUser.email}`;
@@ -283,4 +289,5 @@ function mount(app, A) {
   }));
 }
 
-module.exports = { mount, pixelsOf, trackingOf, TRACKING_DEFAULTS, PIXEL_KEYS };
+module.exports = { mount, pixelsOf, trackingOf, TRACKING_DEFAULTS, PIXEL_KEYS,
+  TENANT_EVENTS };

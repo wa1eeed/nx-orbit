@@ -471,8 +471,19 @@ async function processTenantReferralCommission(db, pay, tr, actorLabel, out) {
     orbitProductId: pay.orbit_product_id, pageId: null, siteOfferId: null,
     date: paidAt, currency: pay.currency, tenantId: tid });
   let amountH = null; let status = 'under_review'; let reason = null; let snap = null;
-  if (!rule) reason = 'no active commission rule applies; set one up, then recalculate';
-  else {
+  if (!rule) {
+    /* No scoped rule: the marketer's group rate (tenant program page)
+     * applies next, on the same net base; only with neither does the
+     * commission wait under review with no invented amount. */
+    const group = await groupRateFor(db, tid, tr.profile_id);
+    if (group && rateAmountH(netH, group.rate)) {
+      snap = { ...groupSnapshot(group, pay.currency), base: 'net_ex_vat' };
+      amountH = rateAmountH(netH, group.rate);
+      status = 'pending';
+    } else {
+      reason = 'no active commission rule applies; set one up, then recalculate';
+    }
+  } else {
     snap = snapshot(rule);
     if (rule.kind === 'fixed' && rule.currency !== pay.currency) {
       reason = `rule currency ${rule.currency} differs from payment currency ${pay.currency}`;
@@ -516,14 +527,60 @@ async function processTenantReferralCommission(db, pay, tr, actorLabel, out) {
   return out;
 }
 
+/* Tenant marketer-group rate (settings.affiliate_program.group_rates,
+ * saved from the program page groups). Precedence in commission math:
+ * an active scoped commission rule first (its own specificity order),
+ * then the marketer's group rate, then the program rate snapshotted on
+ * the referral. A marketer in several rated groups gets the highest
+ * rate (ties by group key, deterministic). Rate 0/unset = no group
+ * rate. The chosen group+rate are frozen into the rule snapshot. */
+async function groupRateFor(db, tenantId, profileId) {
+  const t = (await db.query('SELECT settings FROM saas_tenants WHERE id=$1',
+    [tenantId])).rows[0];
+  const rates = (((t && t.settings) || {}).affiliate_program || {}).group_rates || {};
+  if (!Object.keys(rates).length) return null;
+  const groups = (await db.query(
+    `SELECT g.id, g.key, g.name FROM affiliate_groups g
+       JOIN affiliate_group_members m ON m.group_id = g.id
+      WHERE g.tenant_id = $1 AND m.profile_id = $2 ORDER BY g.key`,
+    [tenantId, profileId])).rows;
+  let best = null;
+  for (const g of groups) {
+    const rate = Number(rates[g.key]);
+    if (!(rate > 0 && rate <= 100)) continue;
+    if (!best || rate > best.rate) {
+      best = { rate, group_id: Number(g.id), group_key: g.key, group_name: g.name };
+    }
+  }
+  return best;
+}
+const rateAmountH = (baseH, rate) => {
+  const r = Math.round(Number(rate) * 10000) / 10000;
+  if (!(r > 0) || baseH <= 0) return 0;
+  return M.percentOf(baseH, M.rateUnits(String(r)));
+};
+const groupSnapshot = (group, currency) => ({
+  id: null, name: `معدل مجموعة ${group.group_name}`, kind: 'percentage',
+  rate: group.rate, fixed_amount: null, currency,
+  applies_to: 'all_payments', min_payment: '0.00', holding_days: 0,
+  approval: 'manual',
+  scope: { profile_id: null, group_id: group.group_id, group_key: group.group_key,
+    product_id: null, orbit_product_id: null, page_id: null,
+    site_offer_id: null, campaign_id: null },
+  effective_from: today(), effective_until: null, source: 'tenant_group_rate' });
+
 // A tenant order paid through Tap (orbit/service applyCharge, live capture
 // only) earns its partner commission in this same workflow. With an active
 // scoped rule the admin flow applies (pending/under_review, frozen
-// snapshot, base = order subtotal excl. VAT). Without one, the tenant's
-// existing program rate — the rate snapshotted on the referral when the
-// order was placed — is frozen as the snapshot and the commission is
-// payable, exactly the amount the old payouts page showed as due. Called
-// inside the caller's transaction; idempotent per tenant referral.
+// snapshot, base = order subtotal excl. VAT). Without one, the group
+// rate (above) or the tenant's program rate — snapshotted on the
+// referral when the order was placed — is frozen as the snapshot and
+// the commission is payable. The base is the SAME net base in every
+// branch (order subtotal excl. VAT, the admin base): the old dual
+// base (net with a rule, gross total with the program rate) is gone
+// for commissions created from now on; existing commission records
+// keep their frozen amount/base untouched. Called inside the caller's
+// transaction; idempotent per tenant referral.
 async function createOrderCommission(db, { tenantId, referral, order, actorLabel = 'webhook:tap' }) {
   const tid = Number(tenantId);
   const existing = (await db.query(
@@ -552,16 +609,22 @@ async function createOrderCommission(db, { tenantId, referral, order, actorLabel
     }
     holdUntil = new Date(Date.now() + snap.holding_days * 864e5).toISOString().slice(0, 10);
   } else {
-    baseH = H(order.total);
-    amountH = H(referral.commission_amount);
+    baseH = H(order.subtotal != null ? order.subtotal : order.total);
+    const group = await groupRateFor(db, tid, referral.profile_id);
+    const rate = group ? group.rate : referral.commission_rate;
+    amountH = rateAmountH(baseH, rate);
     if (!amountH) return { commission: null };
-    snap = { id: null, name: 'قاعدة برنامج التسويق بالعمولة', kind: 'percentage',
-      rate: referral.commission_rate, fixed_amount: null, currency,
-      applies_to: 'all_payments', min_payment: '0.00', holding_days: 0,
-      approval: 'manual', scope: { profile_id: null, group_id: null, product_id: null,
-        orbit_product_id: null, page_id: null, site_offer_id: null, campaign_id: null },
-      effective_from: today(), effective_until: null, source: 'tenant_program_rate' };
-    status = 'payable';
+    snap = group ? groupSnapshot(group, currency)
+      : { id: null, name: 'قاعدة برنامج التسويق بالعمولة', kind: 'percentage',
+        rate: referral.commission_rate, fixed_amount: null, currency,
+        applies_to: 'all_payments', min_payment: '0.00', holding_days: 0,
+        approval: 'manual', scope: { profile_id: null, group_id: null, product_id: null,
+          orbit_product_id: null, page_id: null, site_offer_id: null, campaign_id: null },
+        effective_from: today(), effective_until: null, source: 'tenant_program_rate',
+        base: 'net_ex_vat' };
+    if (group) snap.base = 'net_ex_vat';
+    status = prof.status === 'active' ? 'payable' : 'under_review';
+    if (status === 'under_review') reason = `affiliate is ${prof.status}`;
   }
   const c = (await db.query(`INSERT INTO commission_records(tenant_id, ref, profile_id, referral_id, tenant_referral_id, payment_id, rule_id, rule_snapshot, base_amount, amount, currency, status, status_reason, hold_until, approved_by, approved_at)
     VALUES ($1,$2,$3,NULL,$4,NULL,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
@@ -569,6 +632,15 @@ async function createOrderCommission(db, { tenantId, referral, order, actorLabel
     S(baseH), amountH == null ? null : S(amountH), currency, status, reason, holdUntil,
     status === 'payable' ? actorLabel : null, status === 'payable' ? new Date() : null])).rows[0];
   if (amountH) {
+    /* The referral row shows the same due amount as the commission
+     * record (net base, group/program/rule rate) — never a second,
+     * gross-based figure. */
+    await db.query(
+      `UPDATE saas_tenant_referrals SET commission_amount=$2,
+         commission_rate=COALESCE($3, commission_rate), updated_at=now()
+        WHERE id=$1 AND tenant_id=$4`,
+      [referral.id, S(amountH),
+       snap && snap.kind === 'percentage' ? snap.rate : null, tid]);
     await ledger(db, { tenant_id: tid, profile_id: referral.profile_id, commission_id: c.id,
       type: 'earned', deltas: { pending_delta: amountH }, currency,
       reason: `order ${order.invoice_ref || referral.code || ''} paid`.trim(), actor: actorLabel });
@@ -744,7 +816,12 @@ const presentCommission = (c) => ({ id: Number(c.id), ref: c.ref, affiliate_id: 
   rule_id: c.rule_id && Number(c.rule_id), rule: c.rule_snapshot ? { name: c.rule_snapshot.name, kind: c.rule_snapshot.kind, rate: c.rule_snapshot.rate, fixed_amount: c.rule_snapshot.fixed_amount } : null,
   base_amount: c.base_amount, amount: c.amount, currency: c.currency, status: c.status, display_status: c.status === 'reversed' ? 'rejected' : c.status, status_reason: c.status_reason, hold_until: d10(c.hold_until), approved_by: c.approved_by, approved_at: c.approved_at,
   payout_hold: { held: !!c.payout_hold_at, at: c.payout_hold_at || null, by: c.payout_hold_by || null, reason: c.payout_hold_reason || null },
-  payout_id: c.payout_id && Number(c.payout_id), payout_ref: c.payout_ref || null, paid_date: d10(c.payout_date) || null, created_at: c.created_at, updated_at: c.updated_at });
+  payout_id: c.payout_id && Number(c.payout_id), payout_ref: c.payout_ref || null, paid_date: d10(c.payout_date) || null,
+  /* Paid before the payout workflow existed (migration 090 backfill):
+   * no payout record and no bank reference was ever recorded — the UI
+   * says exactly that instead of inventing a reference. */
+  legacy_paid_no_reference: c.status === 'paid' && !c.payout_id,
+  created_at: c.created_at, updated_at: c.updated_at });
 
 async function listCommissions(actor, f = {}) {
   requirePerm(actor, 'commissions.read');

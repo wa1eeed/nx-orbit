@@ -497,7 +497,23 @@ function mount(app, A) {
   }));
   app.get('/finance/payouts', A(async (req) => {
     gateAff(req);
-    return { ok: true, ...(await FN.listPayouts(actorOf(req), req.query)) };
+    const out = await FN.listPayouts(actorOf(req), req.query);
+    /* Legacy paid commissions (pre-workflow, migration 090): shown
+     * honestly as paid with no payout reference — none was recorded
+     * and none is invented here. */
+    const legacy = (await query(
+      `SELECT c.id, c.ref, c.amount, c.currency, c.created_at,
+              ap.display_name AS affiliate_name, c.profile_id
+         FROM commission_records c
+         JOIN affiliate_profiles ap ON ap.id = c.profile_id
+        WHERE c.tenant_id = $1 AND c.status = 'paid' AND c.payout_id IS NULL
+        ORDER BY c.created_at DESC LIMIT 500`, [tidOf(req)])).rows;
+    return { ok: true, ...out,
+      legacy_paid: legacy.map((c) => ({ id: Number(c.id), ref: c.ref,
+        amount: c.amount, currency: c.currency,
+        affiliate_id: Number(c.profile_id),
+        affiliate_name: c.affiliate_name, created_at: c.created_at,
+        payout_ref: null, legacy_paid_no_reference: true })) };
   }));
   app.post('/finance/payouts', A(async (req) => {
     gateAff(req); manager(req);

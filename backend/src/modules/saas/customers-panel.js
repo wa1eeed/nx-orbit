@@ -88,10 +88,19 @@ async function listCustomers(req, { q, status, deleted } = {}) {
          JOIN hub_leads l ON l.id=s.lead_id AND l.tenant_id=s.tenant_id
          WHERE l.customer_id=c.id AND s.tenant_id=c.tenant_id
            AND s.deleted_at IS NULL) AS requests,
-       (SELECT ap.display_name FROM referrals r
-         JOIN affiliate_profiles ap
-           ON ap.id=r.profile_id AND ap.tenant_id=c.tenant_id
-         WHERE r.customer_id=c.id ORDER BY r.id LIMIT 1)
+       COALESCE(
+         (SELECT ap.display_name FROM saas_tenant_referrals tr
+            JOIN affiliate_profiles ap
+              ON ap.id=tr.profile_id AND ap.tenant_id=c.tenant_id
+            JOIN form_submissions fs ON fs.id=tr.submission_id
+            JOIN hub_leads hl ON hl.id=fs.lead_id AND hl.tenant_id=c.tenant_id
+           WHERE tr.tenant_id=c.tenant_id AND hl.customer_id=c.id
+             AND tr.status <> 'rejected'
+           ORDER BY tr.id LIMIT 1),
+         (SELECT ap.display_name FROM referrals r
+            JOIN affiliate_profiles ap
+              ON ap.id=r.profile_id AND ap.tenant_id=c.tenant_id
+           WHERE r.customer_id=c.id ORDER BY r.id LIMIT 1))
          AS affiliate_name
      FROM customers c WHERE ${where.join(' AND ')}
      ORDER BY c.created_at DESC LIMIT 300`, args);
@@ -204,14 +213,24 @@ async function getCustomer(req, id) {
     { allowDeleted: isManager(req) });
   const tid = req.tenant.id;
   const opps = (await query(
-    `SELECT o.*, l.ref_code AS lead_ref, r.id AS referral_id,
-       r.status AS referral_status, ap.display_name AS affiliate_name,
-       ap.id AS affiliate_id
+    `SELECT o.*, l.ref_code AS lead_ref,
+       COALESCE(r.id, tr.id) AS referral_id,
+       COALESCE(r.status, tr.status) AS referral_status,
+       COALESCE(ap.display_name, tap.display_name) AS affiliate_name,
+       COALESCE(ap.id, tap.id) AS affiliate_id
        FROM opportunities o
        LEFT JOIN hub_leads l ON l.id=o.lead_id AND l.tenant_id=o.tenant_id
        LEFT JOIN referrals r ON r.opportunity_id=o.id
        LEFT JOIN affiliate_profiles ap
          ON ap.id=r.profile_id AND ap.tenant_id=o.tenant_id
+       LEFT JOIN LATERAL (
+         SELECT tr2.* FROM saas_tenant_referrals tr2
+           JOIN form_submissions fs ON fs.id=tr2.submission_id
+          WHERE tr2.tenant_id=o.tenant_id AND fs.lead_id=o.lead_id
+            AND tr2.status <> 'rejected'
+          ORDER BY tr2.id LIMIT 1) tr ON true
+       LEFT JOIN affiliate_profiles tap
+         ON tap.id=tr.profile_id AND tap.tenant_id=o.tenant_id
       WHERE o.customer_id=$1 AND o.tenant_id=$2 ORDER BY o.id DESC`,
     [c.id, tid])).rows;
   const leads = (await query(

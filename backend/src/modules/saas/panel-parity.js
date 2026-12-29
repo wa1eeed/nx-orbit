@@ -256,7 +256,7 @@ function mount(app, A) {
       `SELECT left(token_hash, 12) AS id, token_hash, user_agent,
          created_at, last_seen_at, expires_at
          FROM saas_tenant_sessions
-        WHERE tenant_user_id=$1 AND expires_at > now()
+        WHERE tenant_user_id=$1 AND expires_at > now() AND NOT mfa_pending
         ORDER BY last_seen_at DESC LIMIT 20`, [req.tenantUser.id])).rows
       .map(r => ({ id: r.id, device: deviceOf(r.user_agent),
         user_agent: r.user_agent || null,

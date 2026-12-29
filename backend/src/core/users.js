@@ -149,7 +149,9 @@ async function login(email, password, ip, scope = 'admin', ua = null) {
 
 /** Second step: a TOTP code or a recovery code. Replaces the pending session with a full one. */
 async function completeMfa(pendingToken, code, ip, ua) {
-  return tx(async (db) => {
+  // A wrong code must COMMIT the attempt count (and the pending-session
+  // kill at five), so failure returns a marker and throws after tx.
+  const out = await tx(async (db) => {
     const s = (await db.query(`SELECT s.token_hash, s.mfa_attempts, u.* FROM user_sessions s JOIN users u ON u.id=s.user_id
       WHERE s.token_hash=$1 AND s.scope='admin' AND s.mfa_pending AND s.expires_at > now() AND u.status='active' FOR UPDATE OF s, u`, [sha256(pendingToken || '')])).rows[0];
     if (!s) throw new HttpError(401, 'Sign in again', 'unauthorized');
@@ -166,13 +168,16 @@ async function completeMfa(pendingToken, code, ip, ua) {
       if (n >= 5) await db.query('DELETE FROM user_sessions WHERE token_hash=$1', [s.token_hash]);
       else await db.query('UPDATE user_sessions SET mfa_attempts=$2 WHERE token_hash=$1', [s.token_hash, n]);
       await audit(db, userAct(s, 'admin'), 'auth.mfa_failed', { entityType: 'user', entityId: s.id, meta: { attempts: n } });
-      throw new HttpError(401, n >= 5 ? 'Too many wrong codes. Sign in again.' : 'Invalid code', n >= 5 ? 'unauthorized' : 'invalid_code');
+      return { mfaError: n >= 5 ? 'Too many wrong codes. Sign in again.' : 'Invalid code',
+        mfaCode: n >= 5 ? 'unauthorized' : 'invalid_code' };
     }
     await db.query('DELETE FROM user_sessions WHERE token_hash=$1', [s.token_hash]);
     const token = await newSession(db, s, 'admin', ip, ua);
     await audit(db, userAct(s, 'admin'), 'auth.login', { entityType: 'user', entityId: s.id, meta: { scope: 'admin', mfa: method } });
     return { token, user: s };
   });
+  if (out && out.mfaError) throw new HttpError(401, out.mfaError, out.mfaCode);
+  return out;
 }
 
 async function sessionUser(token, scope = 'admin') {

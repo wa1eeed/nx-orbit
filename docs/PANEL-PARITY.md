@@ -1,6 +1,6 @@
 # Panel parity — admin panel vs client (tenant) panel
 
-Updated 2026-12-29 (settings/integrations/AI-linking pass; marketing & finance, emails/customers/forms, orders & leads and content passes before it). Owner
+Updated 2026-12-29 (final sweep; settings/integrations/AI-linking, marketing & finance, emails/customers/forms, orders & leads and content passes before it). Owner
 standard is exact match — same design, mechanism, workflow, button
 places, tabs and order, page layout and element order; the only allowed
 differences are tenant data/plan and named super-admin-only surfaces.
@@ -45,18 +45,18 @@ platform-wide; **gap** = known remaining difference, named honestly.
 
 | Admin page | Client page | Status | Notes |
 |---|---|---|---|
-| Overview | Overview | match | Rebuilt in admin order: greeting, attention bar, next-publish tiles, KPI grid (same titles/order), daily charts, donuts, recent lists, activity. Extra client banner/cards removed; usage/modules live on Plan page. |
+| Overview | Overview | match | Admin order incl. knowledge-approval strip, since-last-visit summary, decision inbox with filter chips, next-publish tiles, KPI grid, charts, donuts, recent lists, last activity (8, hidden on mobile, audit link manager-only). Former invented numbers now computed from tenant tables. Named adaptation: content card + recent orders instead of landing pages. |
 | Commands | Commands | match | Admin command form (kind, channels, media type, Riyadh time, article) and request log with results. |
 | Content calendar | Calendar | match | Admin page copied element-for-element: header add menu, countdown room, how-it-works, week default + URL state, Buffer channel filter, drag reschedule with min-gap confirm, unscheduled topics, free slots, Riyadh time. Tenant streams/executor/Buffer. |
 | Blog | Blog | match | Header actions + executor chooser, countdown tiles, KPI strip, in-page tabs with counters (articles/share/guides/runs/settings), review cards, topic plan, share tab, guides with versions/diff, run log, stream settings, full article editor (blocks, both languages, cover picker, SEO preview, readiness, versions, publish dialog, withdraw). |
 | Social media | Social | match | Header actions, channel countdown tiles, KPI strip, in-page tabs with counters, topic plan + dialog, post dialog (media/thread/concept/sound), failed retry, channel/time filters. Tenant Buffer; no local publish claim. |
 | Media library | Media | match | Header upload/register dialogs (25MB, alt ar/en), displayed/orphan tabs, kind chips, usage tags, video preview, orphan select/delete/keep under tenant policy. |
-| Orders (requests) | Orders | match | Near-verbatim copy of the admin requests inbox: kind/status chips, search/filters, bulk actions, CSV export, pagination, rich detail (visit journey, convert inquiry to order, tenant Tap payment link with honest unconfigured state, email reply recorded `skipped` when mail is unconfigured). Remaining named differences: no daily reminder engine for tenant requests; CSV exports the filtered set; visit-journey totals cover tenant orders only; email/invoice buttons open their pages without a deep link. |
+| Orders (requests) | Orders | match | Near-verbatim copy of the admin requests inbox: kind/status chips, search/filters, bulk actions, CSV export, pagination, rich detail (visit journey, convert inquiry to order, tenant Tap payment link with honest unconfigured state, email reply recorded `skipped` when mail is unconfigured). Final sweep closed: daily reminder engine per tenant (incl. requests with no linked lead), CSV button exports all leads unfiltered exactly like admin, visit-journey totals from the tenant's own visits/events, email/invoice deep links. |
 | Digital services | Services | match | `catalogueView` restored (it was missing — services/products/plans pages crashed). |
 | Products | Products | match | Same catalogue workflow. |
 | Subscriptions (plans sold) | Plans | match | Same catalogue workflow. |
-| Bookings | Bookings | adapted | Booking services + bookings. Card hold/deposit/auto-refund/WhatsApp reminders/multi-branch remain deferred by owner decision. |
-| Leads CRM | Leads | match | Admin pipeline copied: drag board with the seven admin stages, funnel, list chips/search/filters, rich detail (follow-up/reminders, duplicate merge, convert to customer + opportunity, linked customer detail). Intake isolation: same email at two tenants = two leads; admin reads platform tenant only. Remaining named differences: WhatsApp reference lookup-only (no one-click generation); marketer column usually «بدون مسوق»; email/invoice buttons open their pages without a deep link. |
+| Bookings | Bookings | match | One admin page: booking-service form (interval, working days, blackouts, free-cancel hours) → services table → bookings grouped by Riyadh date with status chips/filter. Deferred by owner decision, named on-page with no dead buttons: card hold/deposit/auto-refund/WhatsApp reminders/multi-branch. |
+| Leads CRM | Leads | match | Admin pipeline copied: drag board with the seven admin stages, funnel, list chips/search/filters, rich detail (follow-up/reminders, duplicate merge, convert to customer + opportunity, linked customer detail). Intake isolation: same email at two tenants = two leads; admin reads platform tenant only. Final sweep closed: one-click WhatsApp reference generation, real marketer attribution, email/invoice deep links. |
 | Emails | Emails | match | Near-verbatim admin email center: 12-metric hero, ranges, chart, messages/campaigns tabs with counters, state chips, campaign/message detail with tracking + preview, compose single/segment/all with audience filters + draft review, send error beside the send button. Recipients only from tenant leads; sender identity from tenant settings; honest sent/failed/skipped. Named difference: From address is the platform verified address with tenant name/reply-to (tenant-domain From needs own verified domain). |
 | Customers | Customers | match | Admin list (status chips + counts, trash, search, same sortable columns) + named tenant-only manual-create button; admin-order detail, full edit, opportunities, linked records, delete/restore under admin rules. Invoice button prefills the customer (finance pass); marketer column usually «—». |
 | Forms | Forms | match | Admin list/create dialog/editor (all ten field types, options, ordering), expected_version + 409 dialog, archive/activate, preview, submissions. Named additions after the admin editor: activate, live preview + public link, submissions list. Excluded: landing lead_form standard and shared orbit-inquiry form. Public page `/{username}/forms/{key}` intakes into that tenant only. |
@@ -66,19 +66,19 @@ platform-wide; **gap** = known remaining difference, named honestly.
 | Verification center | Verification | match | Admin center copied: intent templates, plan/cost preview (plan-only consumes nothing), watchlists, visual evidence cards. Free tools only, charged against the plan `verify_runs_month` quota before execution. Excluded super-admin: Monid key entry, catalog sync, platform quota allocation, agent/MCP card. |
 | Marketers | Marketers | match | Admin application/approval/suspension/closure workflow with mandatory reasons, code issued on activation, code change retires the old code to alias, alias retirement, groups, versioned terms. Named addition: manual marketer creation (tenant has no public application page). Finance balances only in detail; ledger/withdrawals belong to the finance pass. |
 | Referrals | Referrals | match | Admin review dialog with mandatory reason; richer review stage beside the money status (pending/approved/paid/rejected). Approval is payment-driven only — an unpaid referral cannot be approved or paid manually. Paid chip added. |
-| Affiliate program | Program | match | Admin program page: approval policy, public-page texts (ar/en), versioned terms + electronic contract (`tenant_affiliate_terms`, old versions never rewritten), marketer groups with tenant-scoped keys. Named difference: texts serve the tenant's own program preview/API; there is no platform `/affiliate` page copy. |
+| Affiliate program | Program | match | Admin program page: approval policy, public-page texts (ar/en), versioned terms + electronic contract (`tenant_affiliate_terms`, old versions never rewritten), marketer groups with tenant-scoped keys. Final sweep: tenant public program page at `/{username}/affiliate` (+en/terms) with versioned terms and application intake into that tenant only. Named difference: no marketer portal/login for tenants. |
 | Invoices & ledger | Invoices | match | Tabs الفواتير / القيود المحاسبية like admin, status chips, instant search, combined order+manual list, ledger from payment records, detail with payments/collected/outstanding + instalments. |
 | Payments | Payments | match | Near-verbatim admin copy: manual recording, confirm/fail, refund, reverse with reason, Tap payment links from the tenant's own keys (unconfigured = disabled button + explanation, server `409 tap_not_configured`; test captures never confirm, live webhook confirms). Order payments merge read-only. Tenant payment may confirm without an opportunity (no commission then); platform keeps the 422. |
-| Commissions | Commissions | match | Near-verbatim admin copy: approve, hold/release payout, adjust, reverse with reason, recalculate, frozen rule snapshot, append-only ledger, detail with payment/invoice links. Commission only on confirmed collected payment; no active rule = under review with no invented amount. Order commissions: active scoped rule runs the admin workflow on the net (ex-VAT) base; with no rule the tenant program rate applies on the order total (snapshot `source: tenant_program_rate`) — dual base named. Pending projected referral amounts no longer appear as commissions. |
-| Payouts | Payouts | match | Near-verbatim admin copy: withdrawal requests (reserve payable, approve/reject, pay only with bank reference + date; the panel records the tenant's own transfer, never claims to send it), payout history/detail, marketer statements, payout-details dialog (named addition so a tenant can record a marketer's bank details; IBAN sealed/masked). Legacy paid commissions backfilled by migration 090 keep `payout_id` null — no bank reference was fabricated. |
+| Commissions | Commissions | match | Near-verbatim admin copy: approve, hold/release payout, adjust, reverse with reason, recalculate, frozen rule snapshot, append-only ledger, detail with payment/invoice links. Commission only on confirmed collected payment; no active rule = under review with no invented amount. Order commissions: every branch (scoped rule, group rate, program rate) now runs on the admin net (ex-VAT) base for commissions created from now on; existing ones stay frozen. Pending projected referral amounts no longer appear as commissions. |
+| Payouts | Payouts | match | Near-verbatim admin copy: withdrawal requests (reserve payable, approve/reject, pay only with bank reference + date; the panel records the tenant's own transfer, never claims to send it), payout history/detail, marketer statements, payout-details dialog (named addition so a tenant can record a marketer's bank details; IBAN sealed/masked). Legacy paid commissions keep `payout_id` null — no bank reference was fabricated; shown honestly as paid before the current payout system. |
 | Finance summary | Finance | adapted | Tenant-only page (admin has no summary page): admin hero/KPI components over the same finance overview, recent invoices/payments/commissions tables in admin shape, honest Tap state. Not a sidebar item. |
 | Commission rules (settings) | Settings | match | Admin multiple scoped rules copied into the settings pane: marketer/group/catalogue-item/campaign scopes, specificity, active-rule immutability. Named differences: campaign select replaces admin's landing-page/site-offer scopes (platform-only); product scope is the tenant catalogue. Campaign scope has no page context on manual payments. |
 | SaaS tenants & plans | Billing + Plan | excluded (super-admin) | Managing other tenants/plans is platform-only. Client equivalent: own subscription, invoices, upgrade/downgrade, locked modules visible with upgrade, usage vs limits. |
 | AI & linking (MCP) | MCP | match | Status from tenant content status; connections with client types, permission presets, edit/test/rotate, connector URL, executor/pass registry, catalog, last assistant actions; blog & social with honest local-blog card. Super-admin tabs (public tech assistant, Claude API) excluded and named. |
 | Platform health | My page health | adapted | Admin health frame (refresh, summary, four-state checks, last runs, recent errors) over tenant page/domain/Tap/Buffer/content checks. Infrastructure health excluded. |
-| Settings | Settings | match | All 17 sections near-verbatim admin copies with live tenant contracts (storefront, general, storage adapted, activity, SEO, payments, commission rules, email, notifications matrix, leads intake, MCP, tokens, knowledge approval/versions, tracking, integrations, users, security). Tenant 2FA unavailable and named; R2 keys and platform Resend key super-admin. |
+| Settings | Settings | match | All 17 sections near-verbatim admin copies with live tenant contracts (storefront, general, storage adapted, activity, SEO, payments, commission rules, email, notifications matrix, leads intake, MCP, tokens, knowledge approval/versions, tracking, integrations, users, security). Tenant 2FA matched (see Account); R2 keys and platform Resend key super-admin. |
 | Audit log | Audit | match | Admin audit copy: channel chips with counts, entity filter, Arabic labels, expandable before/after/meta, append-only tenant audit (migration 091). |
-| Account | Account | match | Profile/security/sessions via user menu. |
+| Account | Account | match | Admin order: 2FA card first (TOTP QR + manual key, hashed single-use recovery codes, regenerate/disable with password + code), password (ends other sessions), sessions, tenant profile card last (named). Pending-MFA login step; five wrong codes kill the pending session (admin attempt-count rollback fixed too). Named difference: no tenant-wide 2FA enforcement policy. |
 | Notifications | Notifications | match | Admin timeline list; per-tenant rules matrix + reminders govern delivery (migration 091). |
 
 ## Isolation and entitlements
@@ -112,12 +112,24 @@ settings mobile overflow (48px) pre-exists.
 
 ## Known remaining gaps (not claimed as parity)
 
-No daily reminder engine for tenant requests; tenant
-orders CSV exports the filtered set; visit-journey totals cover tenant
-orders only; lead WhatsApp reference is lookup-only (no one-click
-generation); lead marketer column usually reads «بدون مسوق»; email/
-invoice buttons open their pages without a deep link; marketing/finance named differences in the inventory rows above (tenant storefront destinations, no platform /affiliate page copy, group commission rate saved but not yet in commission math, order commission basis differs with/without an active rule, legacy paid commissions have no payout reference).
-
+Final sweep (2026-12-29) closed the previously named gaps: tenant
+request reminder engine (incl. lead-less requests), deep links,
+WhatsApp reference generation, admin-identical CSV, visit-journey
+totals, campaign webhook events, tenant public affiliate program page,
+group commission rate in the math, unified net commission base, real
+marketer attribution, catalogue/bookings/overview/account/team/design/
+billing/health rebuilt to admin, tenant 2FA, admin MFA attempt-count
+rollback. Remaining, named honestly: `last_touch` attribution is
+refused by admin itself (`400 not_supported`) and by the tenant
+identically — enabling it needs an owner decision on both sides; From
+address is the platform verified address with tenant name/reply-to
+(tenant-domain From needs the tenant's domain verified with the mail
+provider; no such flow exists in admin either); no tenant marketer
+portal/login; no tenant-wide 2FA enforcement policy; bookings card
+hold/deposit/auto-refund/WhatsApp reminders/multi-branch deferred by
+owner decision; webhook event names Arabic at tenant vs raw English at
+admin (dialog shows both); finance summary and manual marketer/customer
+creation are named tenant additions.
 
 ## Content pass (2026-12-29)
 
@@ -240,3 +252,27 @@ structural 12/12, related suites 195 pass on isolated PostgreSQL.
 Screenshots: `screenshots/settings-integrations-parity-2026-12-29/`
 (132 screenshots + 66 side-by-side, admin vs tenant, 1440 + 390,
 zero console errors and zero horizontal overflow on tenant pages).
+
+## Final sweep (2026-12-29)
+
+Every page re-audited against admin. Catalogue (services/products/plans)
+and bookings were thinner than admin despite earlier claims — rebuilt as
+near-verbatim admin copies with module gates on reads (foreign id 404
+before the gate). Overview gained the decision inbox/since-last-visit/
+knowledge strip and real numbers. Billing/Plan crashed on an undefined
+`planCard` — fixed. Health rendered empty labels from wrong field
+names — fixed. Tenant 2FA matched to admin (migration 093); admin MFA
+attempt counting fixed to commit on failure. Sales gaps closed:
+per-tenant request reminders incl. lead-less requests, deep links,
+WhatsApp reference generation, admin-identical leads CSV, visit-journey
+totals, campaign webhook events; `last_touch` refused identically to
+admin. Marketing/finance gaps closed: tenant public affiliate page
+`/{username}/affiliate` (migration 094), group rate in commission math
+(rule > group > program), unified net base, honest legacy paid display,
+real marketer attribution, campaign ROI on proven attribution,
+analytics mobile filter padding root-caused and fixed. Tests:
+final-sweep suites (catalogue 19, sales 8, marketing 7) plus related
+parity/saas/isolation suites on isolated PostgreSQL; static suites
+114/119 with the 5 pre-existing `admin-static` failures. Screenshots:
+`screenshots/final-sweep-2026-12-29/` — every page, admin vs client,
+1440 + 390.

@@ -30,8 +30,10 @@
  *     (verify_runs_month) is enforced before any run/claim. Platform
  *     quota allocation, the Monid key and catalog sync stay super-admin.
  *   - Program page texts/terms/contract are the tenant's own versioned
- *     rows (tenant_affiliate_terms); the public preview is served from
- *     the tenant settings, there is no platform /affiliate page copy. */
+ *     rows (tenant_affiliate_terms), served on the tenant's own public
+ *     program page (/{username}/affiliate, + /en, /terms) which takes
+ *     marketer applications into this tenant only — the tenant twin of
+ *     the admin /affiliate page, never a platform page copy. */
 const crypto = require('crypto');
 const { query, tx } = require('../../db/pool');
 const S = require('./service');
@@ -86,7 +88,8 @@ async function tenantPages(req) {
     { key: 'store', name: 'صفحات منشأتك', name_en: 'Your pages', pages: [
       pg(`${base}/`, 'الصفحة الرئيسية'), pg(`${base}/products`, 'المنتجات والخدمات'),
       pg(`${base}/subscriptions`, 'الاشتراكات'), pg(`${base}/booking`, 'الحجوزات'),
-      pg(`${base}/blog`, 'المدونة'), pg(`${base}/inquiry`, 'الاستفسار')] },
+      pg(`${base}/blog`, 'المدونة'), pg(`${base}/inquiry`, 'الاستفسار'),
+      pg(`${base}/affiliate`, 'برنامج التسويق بالعمولة')] },
     { key: 'products', name: 'المنتجات والخدمات المنشورة', name_en: 'Published products',
       pages: products.rows.map(p => pg(`${base}/services/${p.slug}`, p.name_ar || p.slug,
         { product_slug: p.slug })) },
@@ -476,6 +479,20 @@ function mountCampaigns(app, A) {
       }
       await S.auditSaas(db, actorOf(req), tidOf(req),
         prev ? 'campaign.update' : 'campaign.create', { id: Number(id), slug, status });
+      // Campaign webhook events, tenant-stamped like every tenant event so
+      // delivery reaches only this business's endpoints (final sweep):
+      // activation mirrors admin; ending a campaign is its expiry.
+      const { emit } = require('../../core/events');
+      if (status === 'active' && (!prev || prev.status !== 'active')) {
+        await emit(db, 'campaign.activated', { aggregateType: 'campaign',
+          aggregateId: id, payload: { campaign_id: Number(id), slug,
+            tenant_id: tidOf(req) } });
+      }
+      if (status === 'ended' && prev && prev.status !== 'ended') {
+        await emit(db, 'campaign.expired', { aggregateType: 'campaign',
+          aggregateId: id, payload: { campaign_id: Number(id), slug,
+            tenant_id: tidOf(req) } });
+      }
       const row = (await db.query('SELECT * FROM campaigns WHERE tenant_id=$1 AND id=$2',
         [tidOf(req), id])).rows[0];
       return { ok: true, ...(await presentCampaign(db, req, row, true)) };
@@ -872,6 +889,23 @@ function mountAnalytics(app, A) {
     const fl = anFilters({ ...f, campaign: campaign ? campaign.slug : f.campaign });
     const a = [tidOf(req), r.from, r.to, ...fl.args];
     const V = AVISITS(fl);
+    /* Money attribution, admin funnel rule: with a campaign/filter the
+     * collected money is only the orders proven to belong to it — the
+     * order's submission lead came from a matching visit, carries the
+     * campaign, or landed on one of the campaign's tenant pages. It is
+     * never "every collected order in the period". Unfiltered, all of
+     * the tenant's collected orders count, exactly like admin. */
+    const campArg = campaign ? a.length + 1 : null;
+    const moneyArgs = campaign ? [...a, campaign.id] : a;
+    const attr = (sub) => (!fl.any && !campaign ? '' :
+      `AND EXISTS (SELECT 1 FROM form_submissions s
+          JOIN hub_leads l ON l.id = s.lead_id AND l.tenant_id = $1
+          LEFT JOIN visits v ON v.id = l.visit_id AND v.tenant_id = $1
+         WHERE s.id = ${sub} AND s.tenant_id = $1
+           AND ((${fl.any ? `v.id IS NOT NULL${fl.where}` : 'false'})
+             ${campaign ? `OR l.campaign_id = $${campArg}
+             OR s.source_path IN (SELECT path FROM campaign_tenant_pages
+                                   WHERE campaign_id = $${campArg})` : ''}))`);
     const [vis, ev, ld, money, com] = await Promise.all([
       query(`SELECT count(*)::int AS visits, count(DISTINCT v.visitor_id)::int AS visitors ${V}`, a),
       query(`SELECT e.type, count(*)::int AS n FROM tracking_events e
@@ -883,7 +917,10 @@ function mountAnalytics(app, A) {
           count(*) FILTER (WHERE l.status = 'converted')::int AS customers,
           count(*) FILTER (WHERE l.source = 'form')::int AS form_leads,
           count(*) FILTER (WHERE l.source = 'whatsapp')::int AS whatsapp_leads,
-          count(*) FILTER (WHERE l.affiliate_profile_id IS NOT NULL)::int AS affiliate_leads,
+          count(*) FILTER (WHERE l.affiliate_profile_id IS NOT NULL
+             OR EXISTS (SELECT 1 FROM saas_tenant_referrals tr
+                          JOIN form_submissions fs ON fs.id = tr.submission_id
+                         WHERE tr.tenant_id = $1 AND fs.lead_id = l.id))::int AS affiliate_leads,
           (SELECT count(*)::int FROM opportunities o WHERE o.tenant_id=$1
              AND o.lead_id IN (SELECT l.id ${ALEADS(fl)})) AS opportunities,
           (SELECT count(*)::int FROM saas_tenant_referrals r
@@ -892,26 +929,32 @@ function mountAnalytics(app, A) {
         ${ALEADS(fl)}`, a),
       query(`SELECT 'SAR' AS currency, count(*)::int AS payments,
           COALESCE(sum(o.total),0) AS gross, 0 AS refunded,
-          COALESCE(sum(o.total),0) AS collected, COALESCE(sum(o.total),0) AS net_collected
+          COALESCE(sum(o.total),0) AS collected,
+          COALESCE(sum(o.subtotal),0) AS net_collected
         FROM orbit_orders o WHERE o.tenant_id=$1 AND o.paid_at IS NOT NULL
          AND o.paid_at >= ${D0} AND o.paid_at < ${D1}
-         ${campaign ? 'AND o.submission_id IN (SELECT s.id FROM form_submissions s WHERE s.tenant_id=$1)' : ''}`, a.slice(0, 3)),
+         ${attr('o.submission_id')}`, moneyArgs),
       query(`SELECT 'SAR' AS currency,
-          COALESCE(sum(commission_amount) FILTER (WHERE status='approved'),0) AS due,
-          COALESCE(sum(commission_amount) FILTER (WHERE status='paid'),0) AS paid,
+          COALESCE(sum(tr.commission_amount) FILTER (WHERE tr.status='approved'),0) AS due,
+          COALESCE(sum(tr.commission_amount) FILTER (WHERE tr.status='paid'),0) AS paid,
           0 AS needs_rule
-        FROM saas_tenant_referrals WHERE tenant_id=$1
-         AND created_at >= ${D0} AND created_at < ${D1}`, a.slice(0, 3)),
+        FROM saas_tenant_referrals tr WHERE tr.tenant_id=$1
+         AND tr.created_at >= ${D0} AND tr.created_at < ${D1}
+         ${attr('tr.submission_id')}`, moneyArgs),
     ]);
     const evn = Object.fromEntries(ev.rows.map(x => [x.type, x.n]));
     const leads = ld.rows[0];
     const collected = Number(money.rows[0].collected || 0);
+    const netCollected = Number(money.rows[0].net_collected || 0);
     const commissions = Number(com.rows[0].due || 0) + Number(com.rows[0].paid || 0);
     let roi = null;
-    if (campaign && campaign.cost_amount != null && Number(campaign.cost_amount) > 0) {
+    /* Admin ROI exactly: (net collected ex-VAT − commissions − cost) /
+     * cost, only when the campaign currency is the money currency. */
+    if (campaign && campaign.cost_amount != null
+        && Number(campaign.cost_amount) > 0 && campaign.currency === 'SAR') {
       roi = { cost: campaign.cost_amount, currency: campaign.currency,
-        net_revenue: String(collected), commissions: String(commissions),
-        roi_percent: pct(collected - commissions - Number(campaign.cost_amount),
+        net_revenue: String(netCollected), commissions: String(commissions),
+        roi_percent: pct(netCollected - commissions - Number(campaign.cost_amount),
           Number(campaign.cost_amount)) };
     }
     return { ok: true, range: { from: r.from, to: r.to },
@@ -939,7 +982,7 @@ function mountAnalytics(app, A) {
         affiliate_acquisition_cost: null, currency: 'SAR' },
       roi,
       notes: ['Bots, spam and duplicate leads are excluded. Each lead counts once.',
-        'Money is your collected store orders by payment date.',
+        'Money is collected store orders by payment date; with a campaign or filter only orders proven to belong to it count (matching visit, campaign on the lead, or a campaign page).',
         'Campaign visits match utm_campaign = campaign slug.'] };
   }));
   app.get('/analytics/breakdown', A(async (req) => {
@@ -1144,7 +1187,7 @@ const presentProfile = (p) => ({
   reviewed_by: p.reviewed_by, reviewed_at: p.reviewed_at, created_at: p.created_at,
   ...(p.referrals != null ? { referrals: Number(p.referrals), clicks: Number(p.clicks) } : {}),
 });
-const PROFILE_SELECT = `SELECT p.*, u.email, u.email_verified_at,
+const PROFILE_SELECT = `SELECT p.*, COALESCE(u.email, p.contact_email) AS email, u.email_verified_at,
   (SELECT code FROM affiliate_codes c WHERE c.profile_id=p.id AND c.status='active') AS code
   FROM affiliate_profiles p LEFT JOIN users u ON u.id=p.user_id`;
 async function profileRow(db, req, ref) {
@@ -1302,12 +1345,12 @@ function mountAffiliates(app, A) {
     if (f.q) {
       args.push(`%${String(f.q).slice(0, 80)}%`);
       const i = args.length;
-      where.push(`(p.display_name ILIKE $${i} OR u.email ILIKE $${i}
+      where.push(`(p.display_name ILIKE $${i} OR u.email ILIKE $${i} OR p.contact_email ILIKE $${i}
         OR p.company_name ILIKE $${i}
         OR EXISTS (SELECT 1 FROM affiliate_codes c WHERE c.profile_id=p.id AND c.code ILIKE $${i}))`);
     }
     const rows = (await query(
-      `SELECT p.*, u.email, u.email_verified_at,
+      `SELECT p.*, COALESCE(u.email, p.contact_email) AS email, u.email_verified_at,
          (SELECT code FROM affiliate_codes c WHERE c.profile_id=p.id AND c.status='active') AS code,
          (SELECT count(*) FROM saas_tenant_referrals r
            WHERE r.tenant_id=$1 AND r.profile_id=p.id) AS referrals,
@@ -1320,7 +1363,7 @@ function mountAffiliates(app, A) {
         WHERE tenant_id=$1 GROUP BY status`, [tidOf(req)])).rows;
     return { ok: true, items: rows.map(presentProfile),
       counts: Object.fromEntries(counts.map(c => [c.status, c.n])),
-      program_url: `${S.storefrontUrl(req.tenant)}/inquiry` };
+      program_url: `${S.storefrontUrl(req.tenant)}/affiliate` };
   }));
   app.post('/affiliates', A(async (req) => {
     gate(req, 'affiliate'); manager(req);
@@ -1533,7 +1576,7 @@ async function programView(req) {
       enabled: prog.enabled, default_rate: prog.default_rate,
       cookie_days: prog.cookie_days, min_payout: prog.min_payout },
     page: prog.page,
-    program_url: `${S.storefrontUrl(req.tenant)}/inquiry`,
+    program_url: `${S.storefrontUrl(req.tenant)}/affiliate`,
     current_terms_version: current ? current.version : null,
     terms: terms.rows.map(t => ({ version: t.version, is_current: t.is_current,
       lang_ar: t.lang_ar, lang_en: t.lang_en,
@@ -1685,6 +1728,182 @@ function mountProgram(app, A) {
   }));
 }
 
+/* ---------------- public program page (tenant twin of /affiliate) ----
+ * Served on the tenant's own path (/{username}/affiliate, /en, /terms):
+ * the tenant's own page texts, their versioned terms/contract (current
+ * plus every earlier version, never rewritten), and an application
+ * form whose submissions land as pending marketers of THIS tenant
+ * only. Commission/payout figures appear only in the texts the tenant
+ * wrote (admin rule: no invented rates). There is no tenant marketer
+ * portal/login, so applications wait for the tenant's approval in the
+ * panel even in auto mode — named, not hidden. */
+const PUBLIC_CHANNELS = ['website', 'blog', 'social_media', 'youtube',
+  'podcast', 'email', 'whatsapp', 'community', 'consulting', 'events',
+  'paid_ads', 'other'];
+const escHtml = (v) => String(v == null ? '' : v)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;');
+async function publicProgramData(tenant) {
+  if (!tenant || S.isPlatform(tenant)) notFound('program');
+  const p = ((tenant.settings || {}).affiliate_program) || {};
+  const prog = { ...PROGRAM_DEFAULTS, ...p,
+    page: { ar: { ...((p.page || {}).ar || {}) },
+      en: { ...((p.page || {}).en || {}) } } };
+  const [terms, ent] = await Promise.all([
+    query(`SELECT version, lang_ar, lang_en, contract_ar, contract_en,
+             is_current, created_at FROM tenant_affiliate_terms
+            WHERE tenant_id=$1 ORDER BY created_at DESC`, [tenant.id]),
+    S.entitlementsFor(tenant).catch(() => null),
+  ]);
+  const current = terms.rows.find(t => t.is_current) || null;
+  const moduleOn = !!(ent && ent.modules && ent.modules.affiliate
+    && ent.modules.affiliate.enabled);
+  return { prog, terms: terms.rows, current, moduleOn,
+    open: !!(prog.enabled && moduleOn && current) };
+}
+function publicShell(tenant, lang, title, body) {
+  const en = lang === 'en';
+  const logo = tenant.branding && tenant.branding.logo_url;
+  return `<!doctype html><html lang="${en ? 'en' : 'ar'}" dir="${en ? 'ltr' : 'rtl'}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escHtml(title)} · ${escHtml(tenant.name)}</title>
+<meta name="description" content="${escHtml(title)}">
+<style>body{font-family:system-ui,sans-serif;margin:0;background:#f6f8fb;color:#12263a;line-height:1.7}
+main{max-width:820px;margin:0 auto;padding:32px 20px 64px}header{display:flex;gap:12px;align-items:center}
+header img{height:44px;max-width:180px;object-fit:contain}h1{font-size:2rem;margin:.6em 0 .3em}
+.card{background:#fff;border:1px solid #dbe4ef;border-radius:16px;padding:22px;margin:18px 0}
+label{display:block;margin:12px 0 4px;font-weight:700}input,select,textarea{width:100%;box-sizing:border-box;
+padding:10px 12px;border:1px solid #b9c8da;border-radius:10px;font:inherit;background:#fff}
+button{background:#0b2545;color:#fff;border:0;border-radius:10px;padding:12px 26px;font:inherit;font-weight:800;cursor:pointer}
+.muted{color:#5a718c}.row{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:640px){.row{grid-template-columns:1fr}}
+details{margin:10px 0}summary{cursor:pointer;font-weight:700}.pre{white-space:pre-wrap}
+a{color:#0f5f8f}.check{display:flex;gap:8px;align-items:flex-start;font-weight:400}.check input{width:auto;margin-top:6px}
+.ch{display:inline-block;margin:4px 8px 4px 0;font-weight:400}.ch input{width:auto}</style></head>
+<body><main><header>${logo ? `<img src="${escHtml(logo)}" alt="">` : ''}
+<a href="/${escHtml(tenant.slug)}/">${escHtml(tenant.name)}</a>
+<span style="margin-inline-start:auto"><a href="/${escHtml(tenant.slug)}/affiliate${en ? '' : '/en'}">${en ? 'العربية' : 'English'}</a></span></header>
+${body}</main></body></html>`;
+}
+async function renderPublicProgram(tenant, lang = 'ar') {
+  const en = lang === 'en';
+  const { prog, terms, current, open } = await publicProgramData(tenant);
+  const t = (prog.page && prog.page[en ? 'en' : 'ar']) || {};
+  const headline = t.hero_headline || (en
+    ? `Affiliate program at ${tenant.name}`
+    : `برنامج التسويق بالعمولة لدى ${tenant.name}`);
+  const sub = (t.hero_subheadline || (en
+    ? 'Promote our services with your own link. A commission is earned only on a confirmed, collected payment.'
+    : 'سوّق لخدماتنا برابطك الخاص. تُحتسب العمولة على الدفع المؤكد المحصّل فقط.'))
+    .replace(/\{days\}/g, String(prog.cookie_days));
+  const faq = Array.isArray(t.extra_faq) ? t.extra_faq : [];
+  const termsHtml = terms.length ? `<section class="card"><h2>${en ? 'Program terms' : 'شروط البرنامج'}</h2>
+${terms.map(v => `<details${v.is_current ? ' open' : ''}><summary>${en ? 'Version' : 'الإصدار'} ${escHtml(v.version)}${v.is_current ? (en ? ' (current)' : ' (الحالي)') : ''} · ${escHtml(String(v.created_at).slice(0, 10))}</summary>
+<div class="pre">${escHtml(en ? v.lang_en : v.lang_ar)}</div>
+${(en ? v.contract_en : v.contract_ar) ? `<h3>${en ? 'Electronic contract' : 'العقد الإلكتروني'}</h3><div class="pre">${escHtml(en ? v.contract_en : v.contract_ar)}</div>` : ''}</details>`).join('')}
+<p><a href="/${escHtml(tenant.slug)}/affiliate${en ? '/en' : ''}/terms">${en ? 'Terms page' : 'صفحة الشروط'}</a></p></section>` : '';
+  const form = open ? `<section class="card"><h2>${en ? 'Apply as a marketer' : 'التقديم كمسوق'}</h2>
+<form method="post" action="/api/orbit/affiliate/apply?tenant=${encodeURIComponent(tenant.slug)}&lang=${en ? 'en' : 'ar'}">
+<div class="row"><div><label>${en ? 'Full name' : 'الاسم الكامل'}<input name="full_name" required maxlength="120"></label></div>
+<div><label>${en ? 'Email' : 'البريد الإلكتروني'}<input name="email" type="email" required maxlength="160" dir="ltr"></label></div></div>
+<div class="row"><div><label>${en ? 'Mobile' : 'رقم الجوال'}<input name="phone" required maxlength="40" dir="ltr"></label></div>
+<div><label>${en ? 'Account type' : 'نوع الحساب'}<select name="account_type">
+${prog.allow_account_types.map(x => `<option value="${escHtml(x)}">${escHtml({ individual: en ? 'Individual' : 'فرد', company: en ? 'Company' : 'شركة', institution: en ? 'Institution' : 'جهة' }[x] || x)}</option>`).join('')}
+</select></label></div></div>
+<div class="row"><div><label>${en ? 'Company / organisation' : 'اسم الشركة / الجهة'}<input name="company_name" maxlength="160"></label></div>
+<div><label>${en ? 'City' : 'المدينة'}<input name="city" maxlength="80"></label></div></div>
+<label>${en ? 'Promotion channels' : 'قنوات التسويق'}</label>
+<div>${PUBLIC_CHANNELS.map(c => `<label class="ch"><input type="checkbox" name="channels" value="${c}"> ${escHtml(c)}</label>`).join('')}</div>
+<label>${en ? 'Website (https://)' : 'الموقع (https://)'}<input name="website" maxlength="300" dir="ltr" placeholder="https://"></label>
+<label>${en ? 'Experience' : 'خبرتك في التسويق'}<textarea name="experience" rows="3" maxlength="2000"></textarea></label>
+<label class="check"><input type="checkbox" name="accept_terms" value="1" required>
+<span>${en ? `I accept the program terms (version ${escHtml(current.version)})` : `أوافق على شروط البرنامج (الإصدار ${escHtml(current.version)})`}</span></label>
+<p><button type="submit">${en ? 'Send application' : 'إرسال الطلب'}</button></p>
+<p class="muted">${en ? 'Your application goes to this business only and waits for its approval.' : 'يصل طلبك إلى هذه المنشأة فقط وينتظر اعتمادها.'}</p>
+</form></section>`
+    : `<section class="card"><p>${en ? 'Applications are not open right now.' : 'التقديم غير مفتوح حاليًا.'}</p></section>`;
+  const body = `<h1>${escHtml(headline)}</h1><p>${escHtml(sub)}</p>
+<p class="muted">${en ? `Attribution window: ${prog.cookie_days} days.` : `مدة الإسناد: ${prog.cookie_days} يومًا.`}</p>
+${t.commission_text ? `<section class="card"><h2>${en ? 'Commission' : 'العمولة'}</h2><div class="pre">${escHtml(t.commission_text)}</div></section>` : ''}
+${t.payout_text ? `<section class="card"><h2>${en ? 'Payouts' : 'الصرف'}</h2><div class="pre">${escHtml(t.payout_text)}</div></section>` : ''}
+${faq.length ? `<section class="card"><h2>${en ? 'Questions' : 'أسئلة شائعة'}</h2>${faq.map(x => `<details><summary>${escHtml(x.q)}</summary><div class="pre">${escHtml(x.a)}</div></details>`).join('')}</section>` : ''}
+${termsHtml}${form}`;
+  return publicShell(tenant, lang, headline, body);
+}
+async function renderPublicTerms(tenant, lang = 'ar') {
+  const en = lang === 'en';
+  const { terms } = await publicProgramData(tenant);
+  const body = `<h1>${en ? 'Affiliate program terms' : 'شروط برنامج التسويق بالعمولة'}</h1>
+${terms.length ? terms.map(v => `<section class="card"><h2>${en ? 'Version' : 'الإصدار'} ${escHtml(v.version)}${v.is_current ? (en ? ' (current)' : ' (الحالي)') : ''}</h2>
+<p class="muted">${escHtml(String(v.created_at).slice(0, 10))}</p>
+<div class="pre">${escHtml(en ? v.lang_en : v.lang_ar)}</div>
+${(en ? v.contract_en : v.contract_ar) ? `<h3>${en ? 'Electronic contract' : 'العقد الإلكتروني'}</h3><div class="pre">${escHtml(en ? v.contract_en : v.contract_ar)}</div>` : ''}</section>`).join('')
+    : `<p>${en ? 'No terms published yet.' : 'لا شروط منشورة بعد.'}</p>`}
+<p><a href="/${escHtml(tenant.slug)}/affiliate${en ? '/en' : ''}">${en ? 'Back to the program' : 'عودة إلى صفحة البرنامج'}</a></p>`;
+  return publicShell(tenant, lang,
+    en ? 'Affiliate program terms' : 'شروط برنامج التسويق بالعمولة', body);
+}
+async function applyPublicProgram(tenant, input = {}) {
+  const lang = input.lang === 'en' ? 'en' : 'ar';
+  const en = lang === 'en';
+  const { prog, current, moduleOn, open } = await publicProgramData(tenant);
+  if (!moduleOn) S.fail(403, 'affiliate module is not in this plan', 'upgrade_required');
+  if (!open) S.fail(403, en ? 'Registration is not open yet.' : 'التسجيل غير متاح حاليا.', 'registration_closed');
+  const name = cleanText(input.full_name, 120);
+  const email = String(input.email || '').trim().toLowerCase();
+  const phone = cleanText(input.phone, 40);
+  const type = ACC_TYPES.includes(input.account_type) ? input.account_type : null;
+  const company = cleanText(input.company_name, 160);
+  const channels = (Array.isArray(input.channels) ? input.channels
+    : input.channels ? [input.channels] : [])
+    .map(String).filter(c => PUBLIC_CHANNELS.includes(c));
+  const website = cleanText(input.website, 300);
+  const yes = (v) => v === true || ['on', 'true', '1', 'yes'].includes(String(v).toLowerCase());
+  const bad = (m) => S.fail(422, m, 'invalid_registration');
+  if (!name || name.length < 3) bad(en ? 'Enter your full name' : 'أدخل الاسم الكامل');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 160) bad(en ? 'Enter a valid email' : 'أدخل بريدا إلكترونيا صحيحا');
+  if (!phone) bad(en ? 'Enter your mobile number' : 'أدخل رقم الجوال');
+  if (!type || !prog.allow_account_types.includes(type)) bad(en ? 'Choose an account type' : 'اختر نوع الحساب');
+  if (type !== 'individual' && !company) bad(en ? 'Enter the company name' : 'أدخل اسم الجهة');
+  if (!channels.length) bad(en ? 'Choose at least one channel' : 'اختر قناة واحدة على الأقل');
+  if (website && !/^https:\/\//.test(website)) bad(en ? 'Use a full https:// address' : 'استخدم رابطا كاملا يبدأ بـ https://');
+  if (!yes(input.accept_terms)) bad(en ? 'Please accept the program terms' : 'يلزم قبول شروط البرنامج');
+  const out = await tx(async (db) => {
+    await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',
+      [`affiliate-apply:${tenant.id}:${email}`]);
+    const dup = (await db.query(
+      `SELECT p.id FROM affiliate_profiles p
+         LEFT JOIN users u ON u.id = p.user_id
+        WHERE p.tenant_id = $1 AND p.status <> 'closed'
+          AND (lower(p.contact_email) = $2 OR lower(u.email) = $2) LIMIT 1`,
+      [tenant.id, email])).rows[0];
+    if (dup) return { duplicate: true };
+    const row = (await db.query(
+      `INSERT INTO affiliate_profiles(tenant_id, display_name, contact_email,
+         status, account_type, company_name, city, phone, website, channels,
+         experience, lang, terms_version, terms_accepted_at)
+       VALUES ($1,$2,$3,'pending_approval',$4,$5,$6,$7,$8,$9,$10,$11,$12,now())
+       RETURNING id`,
+      [tenant.id, company && type !== 'individual' ? company : name, email,
+       type, company, cleanText(input.city, 80), phone, website, channels,
+       cleanText(input.experience, 2000), lang, current.version])).rows[0];
+    await db.query(
+      `INSERT INTO affiliate_status_history(profile_id, from_status, to_status, reason, actor_label)
+       VALUES ($1,NULL,'pending_approval','public application','public:affiliate-apply')`,
+      [row.id]);
+    await S.auditSaas(db, 'public:affiliate-apply', tenant.id,
+      'affiliate.application', { id: Number(row.id), terms_version: current.version });
+    return { id: Number(row.id) };
+  });
+  return { ok: true, status: 'pending_approval', ...out };
+}
+function renderPublicApplyResult(tenant, lang, ok, message) {
+  const en = lang === 'en';
+  return publicShell(tenant, lang, en ? 'Application' : 'طلب الانضمام',
+    `<section class="card"><h1>${ok ? (en ? 'Application received' : 'وصلنا طلبك') : (en ? 'Check your application' : 'راجع طلبك')}</h1>
+<p>${escHtml(message)}</p>
+<p><a href="/${escHtml(tenant.slug)}/affiliate${en ? '/en' : ''}">${en ? 'Back to the program' : 'عودة إلى صفحة البرنامج'}</a></p></section>`);
+}
+
 /* ---------------- verification center ----------------
  * Shared verify service with a tenant actor: results/runs/watchlists are
  * the tenant's own, the catalog is free tools only, and every execution
@@ -1826,4 +2045,5 @@ function mount(app, A) {
   mountProgram(app, A);
   mountVerify(app, A);
 }
-module.exports = { mount };
+module.exports = { mount, publicProgramData, renderPublicProgram,
+  renderPublicTerms, applyPublicProgram, renderPublicApplyResult };

@@ -271,10 +271,12 @@ async function describe(ev) {
       badge: `تذكير متابعة · ${r.ref_code}`, subject: `تذكير: متابعة العميل المحتمل ${r.ref_code}` };
   }
   if (ev.type === 'request.stale') {
-    const sub = (await query(`SELECT tenant_id, ref_code, status, data, created_at,
+    const sub = (await query(`SELECT tenant_id, lead_id, ref_code, status, data, created_at,
         assigned_tenant_user_id FROM form_submissions WHERE id=$1`,
       [p.submission_id])).rows[0];
-    if (tenantRow(sub)) {
+    // Tenant requests, and any request with no linked lead (the admin
+    // detail 404s those), are described from the submission itself.
+    if (sub && (tenantRow(sub) || !sub.lead_id)) {
       if (await requestGone(p.submission_id)
           || (p.kind !== 'follow_up' && sub.status !== 'new')) return null;
       const d = sub.data || {};
@@ -289,7 +291,9 @@ async function describe(ev) {
           ['الاسم', d.name], ['المنشأة', d.company], ['الجوال', d.phone], ['البريد', d.email]] }],
         badge: `تذكير متابعة · ${sub.ref_code}`,
         subject: `تذكير: الطلب ${sub.ref_code} ما زال بلا رد`,
-        ...tenantFields(sub, `#/orders/${p.submission_id}`, sub.assigned_tenant_user_id) };
+        ...(tenantRow(sub)
+          ? tenantFields(sub, `#/orders/${p.submission_id}`, sub.assigned_tenant_user_id)
+          : { link: `/admin/#/requests/${p.submission_id}`, assigned: null }) };
     }
     const R = require('../requests/service');
     const q = await R.get(require('../../core/actor').systemActor('notifications'), p.submission_id).catch(() => null);

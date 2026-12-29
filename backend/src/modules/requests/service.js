@@ -96,9 +96,13 @@ async function remindStale(now = new Date()) {
     }
     return settingsCache.get(key);
   };
+  // A request with no linked lead (lead_id NULL, not spam) still gets its
+  // reminder: the lead join is LEFT and only a deleted/archived/merged
+  // lead suppresses it (final-sweep parity, 2026-12-29).
   const rows = (await query(`SELECT s.id, s.tenant_id, s.created_at, s.status, s.next_follow_up_at FROM form_submissions s
-    JOIN hub_leads l ON l.id=s.lead_id AND l.tenant_id=s.tenant_id
-    WHERE s.deleted_at IS NULL AND l.deleted_at IS NULL AND l.archived_at IS NULL AND l.merged_into_id IS NULL AND (
+    LEFT JOIN hub_leads l ON l.id=s.lead_id AND l.tenant_id=s.tenant_id
+    WHERE s.deleted_at IS NULL AND s.status <> 'spam'
+      AND (s.lead_id IS NULL OR (l.id IS NOT NULL AND l.deleted_at IS NULL AND l.archived_at IS NULL AND l.merged_into_id IS NULL)) AND (
       (s.status='new' AND s.created_at < $1) OR (s.status IN ('new','in_progress','replied','waiting') AND s.next_follow_up_at IS NOT NULL AND s.next_follow_up_at <= $2))
     ORDER BY s.created_at LIMIT 200`,
   [new Date(now.getTime() - 23 * 3600e3), now])).rows;
@@ -115,12 +119,13 @@ async function remindStale(now = new Date()) {
   for (const c of candidates) {
     const st = c.settings;
     const raised = await tx(async (db) => {
-      const r = (await db.query(`SELECT s.id, s.status, s.created_at, s.next_follow_up_at, s.deleted_at,
-          l.deleted_at AS lead_deleted_at, l.archived_at AS lead_archived_at, l.merged_into_id
-        FROM form_submissions s JOIN hub_leads l ON l.id=s.lead_id WHERE s.id=$1 FOR UPDATE OF s`, [c.id])).rows[0];
+      const r = (await db.query(`SELECT s.id, s.lead_id, s.status, s.created_at, s.next_follow_up_at, s.deleted_at,
+          l.id AS lead_row_id, l.deleted_at AS lead_deleted_at, l.archived_at AS lead_archived_at, l.merged_into_id
+        FROM form_submissions s LEFT JOIN hub_leads l ON l.id=s.lead_id AND l.tenant_id=s.tenant_id WHERE s.id=$1 FOR UPDATE OF s`, [c.id])).rows[0];
       const byDate = r && r.next_follow_up_at && new Date(r.next_follow_up_at) <= now && OPEN.includes(r.status);
       const byAge = r && r.status === 'new' && followUpDue(r.created_at, now, st.request_new_business_days);
-      if (!r || r.deleted_at || r.lead_deleted_at || r.lead_archived_at || r.merged_into_id || (!byDate && !byAge)) return false;
+      if (!r || r.deleted_at || r.status === 'spam' || (r.lead_id && !r.lead_row_id)
+          || r.lead_deleted_at || r.lead_archived_at || r.merged_into_id || (!byDate && !byAge)) return false;
       const anchor = byDate ? new Date(r.next_follow_up_at).toISOString() : new Date(r.created_at).toISOString();
       if (!await RS.canRemind(db, 'request.stale', r.id, anchor, now, st)) return false;
       const evId = await emit(db, 'request.stale', { aggregateType: 'request', aggregateId: r.id,

@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased] — 2026-12-29 (final panel-parity sweep: every page)
+
+- Catalogue/bookings/overview/account/team/design/billing/health rebuilt
+  to admin (catalogue and bookings were thinner than claimed; Billing/Plan
+  crashed on undefined `planCard`; health labels were empty). Tenant 2FA
+  matched to admin (TOTP, recovery codes, pending-MFA login; migration
+  `093_tenant_two_factor.sql`); admin MFA attempt counting now commits on failure. Module gates
+  on catalogue/bookings reads, foreign id 404 before the gate.
+- Sales gaps closed: per-tenant request reminder engine incl. lead-less
+  requests, email/invoice deep links, one-click WhatsApp reference,
+  admin-identical leads CSV, visit-journey totals, campaign webhook
+  events; `last_touch` refused identically to admin.
+- Marketing/finance gaps closed: tenant public affiliate page
+  `/{username}/affiliate` (migration `094_marketing_final_sweep.sql`), group commission rate in the
+  math (rule > group > program), unified net commission base, honest
+  legacy-paid display, real marketer attribution, campaign ROI on proven
+  attribution, analytics mobile filter padding fixed.
+- Tests: final-sweep catalogue 19, sales 8, marketing 7, plus related
+  parity/saas/isolation suites on isolated PostgreSQL; static 114/119
+  (5 pre-existing `admin-static`). Screenshots:
+  `screenshots/final-sweep-2026-12-29/` (every page, admin vs client,
+  1440 + 390). Remaining named gaps in `docs/PANEL-PARITY.md`.
+
 ## [Unreleased] — 2026-12-29 (settings, integrations & AI-linking parity)
 
 - Settings (all 17 sections), integrations/pixels, AI & linking (MCP),
@@ -10,8 +33,8 @@
   inbound replies, leads intake, tracking policy versions, security
   policy (idle session + login lockout; tenant 2FA still unavailable and
   named). Knowledge base gets admin approval/versions UI on the existing
-  tenant API. Migrations 091 (audit channel/entity/before-after +
-  append-only, per-tenant notification rules/reminders) and 092 (sealed
+  tenant API. Migrations `091_mcp_audit_notifications_parity.sql` (audit channel/entity/before-after +
+  append-only, per-tenant notification rules/reminders) and `092_settings_integrations_parity.sql` (sealed
   webhook secrets, login lockout, session device).
 - Integrations: webhook tenant isolation in delivery and admin lists
   (was cross-tenant), real tenant events with validation, SSRF URL

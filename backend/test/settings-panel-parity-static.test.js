@@ -101,7 +101,7 @@ test('audit: toolCallCard + channel chips with counts, overview admin table', ()
   const block = slice(sub, 'async function viewAudit', 'async function viewSettings');
   assert.ok(block.includes('filterChips'), 'channel chips');
   assert.ok(block.includes('count:'), 'chip counters');
-  assert.ok(sub.includes('auditTable(o.recent_activity)'), 'overview uses admin audit table');
+  assert.ok(sub.includes('auditTable(o.recent_activity.slice(0, 8))'), 'overview uses admin audit table');
 });
 
 test('users/account/security: roles table, honest 2FA absence, sessions', () => {
@@ -125,7 +125,7 @@ test('commission rule button lives in the header only', () => {
 
 test('palette carries allowed settings sections; assets bumped', () => {
   assert.ok(sub.includes('...settingsAllowed().map'), 'palette settings items');
-  assert.ok(html.includes('subscriber.js?v=15') && html.includes('subscriber.css?v=15'),
+  assert.ok(html.includes('subscriber.js?v=16') && html.includes('subscriber.css?v=16'),
     'asset versions bumped');
 });
 
