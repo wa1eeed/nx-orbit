@@ -29,6 +29,10 @@ const OPEN = ['new', 'in_progress', 'replied', 'waiting'];
 // behind it can no longer read "new, not contacted yet" (owner 6.130).
 const HANDLED = ['in_progress', 'replied', 'waiting', 'done', 'closed'];
 const REQ_AR = { in_progress: 'قيد المتابعة', replied: 'تم الرد', waiting: 'بانتظار العميل', done: 'مكتمل', closed: 'مغلق' };
+// The super-admin inbox is the PLATFORM tenant's inbox only (same rule as
+// leads, 2026-12-29): a tenant's orders/inquiries live in their own panel
+// and never appear here, in stats, reminders or inbound matching.
+const PLATFORM_TENANT = `(SELECT id FROM saas_tenants WHERE slug='orbit')`;
 async function syncLeadContacted(db, leadId, refCode, toStatus, actorLabel) {
   if (!leadId || !HANDLED.includes(toStatus)) return;
   await require('../leads/service').markContacted(db, leadId, actorLabel,
@@ -84,7 +88,7 @@ async function remindStale(now = new Date()) {
   if (!st.enabled) return 0;
   const candidates = (await query(`SELECT s.id, s.created_at, s.status, s.next_follow_up_at FROM form_submissions s
     JOIN hub_leads l ON l.id=s.lead_id
-    WHERE s.deleted_at IS NULL AND l.deleted_at IS NULL AND l.archived_at IS NULL AND l.merged_into_id IS NULL AND (
+    WHERE s.tenant_id=${PLATFORM_TENANT} AND s.deleted_at IS NULL AND l.deleted_at IS NULL AND l.archived_at IS NULL AND l.merged_into_id IS NULL AND (
       (s.status='new' AND s.created_at < $1) OR (s.status IN ('new','in_progress','replied','waiting') AND s.next_follow_up_at IS NOT NULL AND s.next_follow_up_at <= $2))
     ORDER BY s.created_at LIMIT 200`,
   [new Date(now.getTime() - 23 * 3600e3), now])).rows.filter(r => (r.status === 'new' && followUpDue(r.created_at, now, st.request_new_business_days)) || (r.next_follow_up_at && new Date(r.next_follow_up_at) <= now));
@@ -119,8 +123,8 @@ const SELECT = `SELECT s.*, f.key AS form_key, f.name AS form_name, f.lang AS fo
     (SELECT count(*)::int FROM request_messages m WHERE m.submission_id=s.id AND m.direction='in') AS replies_in,
     (SELECT max(m.created_at) FROM request_messages m WHERE m.submission_id=s.id) AS last_message_at
   FROM form_submissions s JOIN forms f ON f.id=s.form_id
-  LEFT JOIN landing_pages p ON p.id=s.page_id LEFT JOIN hub_leads l ON l.id=s.lead_id
-  LEFT JOIN affiliate_profiles ap ON ap.id=l.affiliate_profile_id LEFT JOIN users u ON u.id=s.assigned_to LEFT JOIN customers cu ON cu.id=l.customer_id`;
+  LEFT JOIN landing_pages p ON p.id=s.page_id LEFT JOIN hub_leads l ON l.id=s.lead_id AND l.tenant_id=s.tenant_id
+  LEFT JOIN affiliate_profiles ap ON ap.id=l.affiliate_profile_id AND ap.tenant_id=s.tenant_id LEFT JOIN users u ON u.id=s.assigned_to LEFT JOIN customers cu ON cu.id=l.customer_id AND cu.tenant_id=s.tenant_id`;
 
 /** Where the customer was when they sent it: a landing page, a site page, or a site wizard. */
 function sourceOf(r) {
@@ -190,7 +194,7 @@ function present(r, full = false) {
 }
 
 function filters(f = {}, userId) {
-  const args = []; const where = [f.status === 'spam' ? 's.lead_id IS NULL' : 's.lead_id IS NOT NULL',
+  const args = []; const where = [`s.tenant_id=${PLATFORM_TENANT}`, f.status === 'spam' ? 's.lead_id IS NULL' : 's.lead_id IS NOT NULL',
     f.deleted === '1' ? 's.deleted_at IS NOT NULL' : 's.deleted_at IS NULL'];
   if (f.followup === 'due') where.push(`s.status IN ('new','in_progress','replied','waiting') AND s.next_follow_up_at IS NOT NULL AND s.next_follow_up_at <= now()`);
   else if (f.followup === 'set') where.push('s.next_follow_up_at IS NOT NULL');
@@ -230,7 +234,7 @@ async function list(actor, f = {}) {
   const from = `FROM form_submissions s JOIN forms f ON f.id=s.form_id LEFT JOIN hub_leads l ON l.id=s.lead_id`;
   const total = Number((await query(`SELECT count(*) ${from} ${where}`, args)).rows[0].count);
   const rows = (await query(`${SELECT} ${where} ORDER BY (s.reply_unread_at IS NOT NULL) DESC, COALESCE(s.reply_unread_at, s.created_at) DESC LIMIT ${limit} OFFSET ${offset}`, args)).rows;
-  const forms = (await query(`SELECT f.key, f.name, count(s.id)::int AS n FROM forms f LEFT JOIN form_submissions s ON s.form_id=f.id AND s.status<>'spam' AND s.lead_id IS NOT NULL AND s.deleted_at IS NULL GROUP BY f.key, f.name ORDER BY n DESC, f.name`)).rows;
+  const forms = (await query(`SELECT f.key, f.name, count(s.id)::int AS n FROM forms f LEFT JOIN form_submissions s ON s.form_id=f.id AND s.tenant_id=${PLATFORM_TENANT} AND s.status<>'spam' AND s.lead_id IS NOT NULL AND s.deleted_at IS NULL GROUP BY f.key, f.name ORDER BY n DESC, f.name`)).rows;
   const summaries = await require('../orbit/service').orderSummaries(rows.map(r => r.id)).catch(() => new Map());
   return { items: rows.map(r => { const o = summaries.get(String(r.id));
     return { ...present(r), kind: o ? o.kind : 'inquiry', order: o || null }; }), total, forms };
@@ -256,21 +260,21 @@ async function notifyStatus() {
 async function stats(actor, { days = 30 } = {}) {
   requirePerm(actor, 'leads.read');
   const d = Math.min(Math.max(parseInt(days, 10) || 30, 1), 365);
-  const base = `FROM form_submissions s JOIN forms f ON f.id=s.form_id WHERE s.lead_id IS NOT NULL AND s.deleted_at IS NULL AND s.status<>'spam' AND s.created_at > now() - make_interval(days => $1)`;
+  const base = `FROM form_submissions s JOIN forms f ON f.id=s.form_id WHERE s.tenant_id=${PLATFORM_TENANT} AND s.lead_id IS NOT NULL AND s.deleted_at IS NULL AND s.status<>'spam' AND s.created_at > now() - make_interval(days => $1)`;
   const t = (await query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE s.status='new')::int AS new,
       count(*) FILTER (WHERE s.status IN ('in_progress','replied','waiting'))::int AS working,
       count(*) FILTER (WHERE s.status='done')::int AS done, count(*) FILTER (WHERE s.duplicate)::int AS known,
       count(*) FILTER (WHERE s.page_id IS NOT NULL OR s.source_path LIKE '/landing/%')::int AS from_landing ${base}`, [d])).rows[0];
   const byForm = (await query(`SELECT f.key, f.name, count(*)::int AS n ${base} GROUP BY f.key, f.name ORDER BY n DESC LIMIT 6`, [d])).rows;
-  const openAll = Number((await query(`SELECT count(*) FROM form_submissions WHERE lead_id IS NOT NULL AND deleted_at IS NULL AND status IN ('new','in_progress','replied','waiting')`)).rows[0].count);
-  const unread = Number((await query(`SELECT count(*) FROM form_submissions WHERE lead_id IS NOT NULL AND deleted_at IS NULL AND reply_unread_at IS NOT NULL`)).rows[0].count);
-  const stale = Number((await query(`SELECT count(*) FROM form_submissions WHERE lead_id IS NOT NULL AND deleted_at IS NULL AND status='new' AND created_at <= $1`, [followUpCutoff()])).rows[0].count);
-  const followupsDue = Number((await query(`SELECT count(*) FROM form_submissions WHERE lead_id IS NOT NULL AND deleted_at IS NULL AND status IN ('new','in_progress','replied','waiting') AND next_follow_up_at IS NOT NULL AND next_follow_up_at <= now()`)).rows[0].count);
+  const openAll = Number((await query(`SELECT count(*) FROM form_submissions WHERE tenant_id=${PLATFORM_TENANT} AND lead_id IS NOT NULL AND deleted_at IS NULL AND status IN ('new','in_progress','replied','waiting')`)).rows[0].count);
+  const unread = Number((await query(`SELECT count(*) FROM form_submissions WHERE tenant_id=${PLATFORM_TENANT} AND lead_id IS NOT NULL AND deleted_at IS NULL AND reply_unread_at IS NOT NULL`)).rows[0].count);
+  const stale = Number((await query(`SELECT count(*) FROM form_submissions WHERE tenant_id=${PLATFORM_TENANT} AND lead_id IS NOT NULL AND deleted_at IS NULL AND status='new' AND created_at <= $1`, [followUpCutoff()])).rows[0].count);
+  const followupsDue = Number((await query(`SELECT count(*) FROM form_submissions WHERE tenant_id=${PLATFORM_TENANT} AND lead_id IS NOT NULL AND deleted_at IS NULL AND status IN ('new','in_progress','replied','waiting') AND next_follow_up_at IS NOT NULL AND next_follow_up_at <= now()`)).rows[0].count);
   return { days: d, ...t, open: openAll, unread_replies: unread, stale, followups_due: followupsDue, by_form: byForm, notify: await notifyStatus() };
 }
 
 async function row(db, ref, { allowDeleted = false } = {}) {
-  const r = (await db.query(`${SELECT} WHERE s.id::text=$1 OR s.ref_code=upper($1)`, [String(ref)])).rows[0];
+  const r = (await db.query(`${SELECT} WHERE s.tenant_id=${PLATFORM_TENANT} AND (s.id::text=$1 OR s.ref_code=upper($1))`, [String(ref)])).rows[0];
   if (!r || !r.lead_id || (r.deleted_at && !allowDeleted)) fail(404, 'request not found', 'not_found');
   return r;
 }
@@ -346,7 +350,7 @@ async function get(actor, ref) {
   // duplicate warning: other requests from the same person (same email or phone) on other leads
   const person = (await query(`SELECT s.id, s.ref_code, s.status, s.created_at, f.name AS form_name, l.ref_code AS lead_ref
     FROM form_submissions s JOIN forms f ON f.id=s.form_id LEFT JOIN hub_leads l ON l.id=s.lead_id
-    WHERE s.id<>$1 AND (s.lead_id IS NULL OR s.lead_id<>$2) AND s.status<>'spam' AND s.deleted_at IS NULL AND s.lead_id IS NOT NULL
+    WHERE s.tenant_id=${PLATFORM_TENANT} AND s.id<>$1 AND (s.lead_id IS NULL OR s.lead_id<>$2) AND s.status<>'spam' AND s.deleted_at IS NULL AND s.lead_id IS NOT NULL
       AND (($3::text IS NOT NULL AND lower(s.data->>'email')=lower($3)) OR ($4::text IS NOT NULL AND s.data->>'phone'=$4))
     ORDER BY s.created_at DESC LIMIT 20`, [r.id, r.lead_id, (r.data || {}).email || r.lead_email || null, (r.data || {}).phone || r.lead_phone || null])).rows;
   const touch = (await query(`SELECT first_touch, last_touch, entered_code, entered_code_result FROM hub_leads WHERE id=$1`, [r.lead_id])).rows[0] || {};
@@ -408,7 +412,7 @@ async function bulkUpdate(actor, x = {}) {
       const ok = (await db.query(`SELECT 1 FROM users u JOIN user_roles ur ON ur.user_id=u.id JOIN role_permissions rp ON rp.role_key=ur.role_key WHERE u.id=$1 AND u.status='active' AND rp.permission_key='leads.write'`, [uid])).rows[0];
       if (!ok) fail(400, 'assignee must be an active user who can work on leads');
     }
-    const rows = (await db.query(`SELECT id, ref_code, lead_id, status, assigned_to FROM form_submissions WHERE id = ANY($1::bigint[]) AND lead_id IS NOT NULL AND deleted_at IS NULL FOR UPDATE`, [ids])).rows;
+    const rows = (await db.query(`SELECT id, ref_code, lead_id, status, assigned_to FROM form_submissions WHERE tenant_id=${PLATFORM_TENANT} AND id = ANY($1::bigint[]) AND lead_id IS NOT NULL AND deleted_at IS NULL FOR UPDATE`, [ids])).rows;
     for (const r of rows) {
       if (x.status !== undefined && x.status !== r.status) {
         await db.query("UPDATE form_submissions SET status=$2, is_spam=($2='spam'), reply_unread_at=NULL, updated_at=now() WHERE id=$1", [r.id, x.status]);
@@ -434,7 +438,7 @@ async function releaseSpam(actor, ref) {
   const LD = require('../leads/service');
   const out = await tx(async (db) => {
     const s = (await db.query(`SELECT s.*, f.key AS form_key, f.settings AS form_settings FROM form_submissions s
-      JOIN forms f ON f.id=s.form_id WHERE s.id::text=$1 OR s.ref_code=upper($1) FOR UPDATE OF s`, [String(ref)])).rows[0];
+      JOIN forms f ON f.id=s.form_id WHERE s.tenant_id=${PLATFORM_TENANT} AND (s.id::text=$1 OR s.ref_code=upper($1)) FOR UPDATE OF s`, [String(ref)])).rows[0];
     if (!s) fail(404, 'request not found', 'not_found');
     if (s.status !== 'spam' || s.lead_id) fail(409, 'this request is not held as spam', 'conflict');
     const d = s.data || {};
@@ -572,7 +576,7 @@ async function attention(actor) {
   requirePerm(actor, 'leads.read');
   const r = (await query(`SELECT count(*) FILTER (WHERE status='new')::int AS new, count(*) FILTER (WHERE reply_unread_at IS NOT NULL)::int AS unread_replies,
       count(*) FILTER (WHERE status='new' AND created_at <= $1)::int AS stale
-    FROM form_submissions WHERE lead_id IS NOT NULL AND deleted_at IS NULL AND status<>'spam'`, [followUpCutoff()])).rows[0];
+    FROM form_submissions WHERE tenant_id=${PLATFORM_TENANT} AND lead_id IS NOT NULL AND deleted_at IS NULL AND status<>'spam'`, [followUpCutoff()])).rows[0];
   return r;
 }
 /** Staff opened the request: its customer reply is no longer "new". */
@@ -793,7 +797,7 @@ async function inbound(headers, raw) {
   const from = addrOf(d.from); const subject = clean(d.subject, 300) || '';
   const refM = REF_RE.exec(subject) || REF_RE.exec(text || '');
   let sub = refM ? (await query(`SELECT s.id, s.status, s.lead_id, s.data, l.email AS lead_email FROM form_submissions s
-      LEFT JOIN hub_leads l ON l.id=s.lead_id WHERE s.ref_code=$1 AND s.deleted_at IS NULL`, [refM[0]])).rows[0] : null;
+      LEFT JOIN hub_leads l ON l.id=s.lead_id AND l.tenant_id=s.tenant_id WHERE s.tenant_id=${PLATFORM_TENANT} AND s.ref_code=$1 AND s.deleted_at IS NULL`, [refM[0]])).rows[0] : null;
   // A reference in the subject is not proof of identity (owner 6.126): the
   // sender must be the customer on that request, else fall through to
   // sender-based matching (their own record, if any).
@@ -801,13 +805,13 @@ async function inbound(headers, raw) {
     const expected = addrOf((sub.data || {}).email || sub.lead_email || '');
     if (!expected || !from || expected !== from) sub = null;
   }
-  if (!sub && from) sub = (await query(`SELECT id, status, lead_id FROM form_submissions WHERE lower(data->>'email')=$1 AND status<>'spam' AND lead_id IS NOT NULL AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`, [from])).rows[0];
+  if (!sub && from) sub = (await query(`SELECT id, status, lead_id FROM form_submissions WHERE tenant_id=${PLATFORM_TENANT} AND lower(data->>'email')=$1 AND status<>'spam' AND lead_id IS NOT NULL AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`, [from])).rows[0];
   // a reply to an email-center message (sent from the lead page) may have no request: match the
   // lead itself by its reference in the text, else by sender address, preferring a lead we emailed
   let lead = null;
   if (!sub) {
     const lm = /ORB-L-[A-Z0-9]{6}/.exec(subject) || /ORB-L-[A-Z0-9]{6}/.exec(text || '');
-    if (lm) lead = (await query(`SELECT id, ref_code, name, assigned_to, email FROM hub_leads WHERE ref_code=$1 AND deleted_at IS NULL AND merged_into_id IS NULL`, [lm[0]])).rows[0];
+    if (lm) lead = (await query(`SELECT id, ref_code, name, assigned_to, email FROM hub_leads WHERE tenant_id=${PLATFORM_TENANT} AND ref_code=$1 AND deleted_at IS NULL AND merged_into_id IS NULL`, [lm[0]])).rows[0];
     if (lead && (!from || addrOf(lead.email || '') !== from)) lead = null;   // sender must own the reference (6.126)
     if (!lead && from) lead = (await query(`SELECT l.id, l.ref_code, l.name, l.assigned_to FROM hub_leads l
       WHERE lower(l.email)=$1 AND l.status<>'spam' AND l.deleted_at IS NULL AND l.merged_into_id IS NULL
@@ -853,7 +857,7 @@ async function inbound(headers, raw) {
  * conversation across all of them, and the visitor's recent visits. */
 async function forLead(actor, leadRef) {
   requirePerm(actor, 'leads.read');
-  const l = (await query(`SELECT id, deleted_at, merged_into_id FROM hub_leads WHERE id::text=$1 OR ref_code=upper($1)`, [String(leadRef)])).rows[0];
+  const l = (await query(`SELECT id, deleted_at, merged_into_id FROM hub_leads WHERE tenant_id=${PLATFORM_TENANT} AND (id::text=$1 OR ref_code=upper($1))`, [String(leadRef)])).rows[0];
   if (!l || ((l.deleted_at || l.merged_into_id) && !can(actor, 'settings.manage'))) fail(404, 'lead not found', 'not_found');
   const ids = (await query(`SELECT id FROM form_submissions WHERE lead_id=$1 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 20`, [l.id])).rows;
   const requests = [];

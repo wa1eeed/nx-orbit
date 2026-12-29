@@ -321,46 +321,8 @@ function mount(app, A) {
     return { ok: true };
   }));
 
-  // ---------- request / lead / customer detail (admin detail pages) ----------
-  app.get('/requests/:id', A(async (req) => {
-    const id = idOf(req.params.id);
-    const sub = id && (await query(
-      `SELECT s.id, s.ref_code, s.status, s.data, s.created_at, f.key AS form_key
-         FROM form_submissions s JOIN forms f ON f.id=s.form_id
-        WHERE s.tenant_id=$1 AND s.id=$2 AND s.deleted_at IS NULL`,
-      [req.tenant.id, id])).rows[0];
-    if (!sub) notFound('request');
-    const [events, messages, order] = await Promise.all([
-      query(`SELECT id, at, actor_label, kind, body FROM request_events
-              WHERE submission_id=$1 ORDER BY at, id LIMIT 200`, [id]),
-      query(`SELECT id, direction, from_addr, to_addr, subject, body_text, status, created_at
-               FROM request_messages WHERE submission_id=$1 ORDER BY created_at, id LIMIT 100`, [id]),
-      query(`SELECT submission_id AS id, kind, item_kind, fulfillment_status,
-               subtotal::float AS subtotal, vat_amount::float AS vat_amount,
-               total::float AS total, currency, paid_at, invoice_ref, requirements,
-               delivery_note, delivery_url, created_at
-              FROM orbit_orders WHERE tenant_id=$1 AND submission_id=$2`,
-        [req.tenant.id, id]),
-    ]);
-    return { ok: true, item: { ...sub, id: Number(sub.id) },
-      events: events.rows.map(r => ({ ...r, id: Number(r.id) })),
-      messages: messages.rows.map(r => ({ ...r, id: Number(r.id) })),
-      order: order.rows[0] ? { ...order.rows[0], id: Number(order.rows[0].id) } : null };
-  }));
-  app.post('/requests/:id/notes', A(async (req) => {
-    const id = idOf(req.params.id);
-    const sub = id && (await query(
-      'SELECT id FROM form_submissions WHERE tenant_id=$1 AND id=$2 AND deleted_at IS NULL',
-      [req.tenant.id, id])).rows[0];
-    if (!sub) notFound('request');
-    const body = S.clean((req.body || {}).body, 4000);
-    if (!body) S.fail(400, 'note body is required');
-    const row = (await query(
-      `INSERT INTO request_events(submission_id, actor_label, kind, body)
-       VALUES ($1,$2,'note',$3) RETURNING id, at`,
-      [id, `tenant:${req.tenantUser.email}`, body])).rows[0];
-    return { ok: true, id: Number(row.id), at: row.at };
-  }));
+  // ---------- lead / customer detail (admin detail pages) ----------
+  // Request detail/notes/reply live in ./requests-panel (admin inbox parity).
   app.get('/leads/:id', A(async (req) => {
     gate(req, 'customers');
     const lead = (await query('SELECT * FROM hub_leads WHERE tenant_id=$1 AND id=$2',
@@ -1129,42 +1091,6 @@ function mount(app, A) {
         [lead.id, `tenant:${req.tenantUser.email}`]);
       return { ok: true, customer_id: Number(customer.id) };
     });
-  }));
-  // Request workflow: reply to the customer by email, kept in the thread.
-  app.post('/requests/:id/reply', A(async (req) => {
-    const id = idOf(req.params.id);
-    const sub = id && (await query(
-      `SELECT id, ref_code, data FROM form_submissions
-        WHERE tenant_id=$1 AND id=$2 AND deleted_at IS NULL`,
-      [req.tenant.id, id])).rows[0];
-    if (!sub) notFound('request');
-    const body = S.clean((req.body || {}).body, 8000);
-    if (!body) S.fail(400, 'reply body is required');
-    const to = sub.data && sub.data.email;
-    if (!to) S.fail(400, 'this request has no customer email', 'no_email');
-    const subject = S.clean((req.body || {}).subject, 200)
-      || `رد على طلبك ${sub.ref_code || ''} — ${req.tenant.name}`;
-    const mailer = require('../../services/mailer');
-    const res = await mailer.send({ to, subject, text: body,
-      replyTo: settingsOf(req).contact_email || req.tenantUser.email })
-      .catch(() => ({ ok: false }));
-    const status = res && res.ok ? 'sent' : 'failed';
-    const row = (await query(
-      `INSERT INTO request_messages(submission_id, direction, to_addr, subject,
-         body_text, status, sent_by)
-       VALUES ($1,'out',$2,$3,$4,$5,$6) RETURNING id, status, created_at`,
-      [id, to, subject, body, status, `tenant:${req.tenantUser.email}`])).rows[0];
-    await query(
-      `INSERT INTO request_events(submission_id, actor_label, kind, body)
-       VALUES ($1,$2,'email_out',$3)`,
-      [id, `tenant:${req.tenantUser.email}`, subject]);
-    await query(
-      `UPDATE form_submissions SET status='waiting_customer', updated_at=now()
-        WHERE tenant_id=$1 AND id=$2 AND status IN ('new','in_progress')`,
-      [req.tenant.id, id]);
-    return { ok: true, id: Number(row.id), status: row.status,
-      note_ar: status === 'sent' ? null
-        : 'حُفظ الرد في المحادثة لكن إرسال البريد غير مهيأ من إدارة المنصة بعد.' };
   }));
   // Invoice workflow: record an instalment; status follows the collected
   // total (issued -> partially_paid -> paid), void stays terminal.

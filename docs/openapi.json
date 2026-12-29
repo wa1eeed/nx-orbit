@@ -2982,7 +2982,7 @@
         "tags": [
           "Tenant panel"
         ],
-        "summary": "Leads + inquiry requests [customers]",
+        "summary": "Tenant leads list (admin shape: chips, search, filters) [customers]",
         "security": [
           {
             "tenantCookie": []
@@ -3056,6 +3056,23 @@
                 "additionalProperties": true
               }
             }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create tenant lead (duplicate warning) [customers]",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
           }
         }
       }
@@ -5634,6 +5651,23 @@
             "description": "Not found (including foreign tenant id)"
           }
         }
+      },
+      "patch": {
+        "summary": "Update tenant request (status/assignee/note/follow-up)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
       }
     },
     "/api/app/requests/{id}/notes": {
@@ -5706,6 +5740,23 @@
         "responses": {
           "200": {
             "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update tenant customer",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
           },
           "403": {
             "description": "Upgrade required or forbidden role"
@@ -7106,6 +7157,650 @@
           },
           "404": {
             "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/requests": {
+      "get": {
+        "summary": "Tenant orders/inquiries inbox (admin shape: kind/status chips, search, filters, pagination)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/stats": {
+      "get": {
+        "summary": "Tenant requests KPI stats",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/assignees": {
+      "get": {
+        "summary": "Tenant team members assignable to requests",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/export.csv": {
+      "get": {
+        "summary": "Export filtered tenant requests as CSV",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/bulk": {
+      "post": {
+        "summary": "Bulk status/assignment update for tenant requests",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/{id}/seen": {
+      "post": {
+        "summary": "Mark tenant request seen",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/{id}/email": {
+      "post": {
+        "summary": "Email the requester (recorded skipped when mail unconfigured)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/{id}/delete": {
+      "post": {
+        "summary": "Delete (soft) tenant request",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/{id}/restore": {
+      "post": {
+        "summary": "Restore tenant request",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/{id}/release-spam": {
+      "post": {
+        "summary": "Release tenant request from spam",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/{id}/convert-to-order": {
+      "post": {
+        "summary": "Convert inquiry to order from tenant catalogue",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/{id}/payment-link": {
+      "post": {
+        "summary": "Tenant Tap payment link (honest unconfigured state)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/{id}/order": {
+      "patch": {
+        "summary": "Update order fulfilment fields",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/export.csv": {
+      "get": {
+        "summary": "Export tenant leads as CSV",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/assignees": {
+      "get": {
+        "summary": "Tenant team members assignable to leads",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/check-duplicate": {
+      "post": {
+        "summary": "Check for duplicate lead in tenant",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/board": {
+      "get": {
+        "summary": "Tenant leads drag board (seven admin stages)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/metrics": {
+      "get": {
+        "summary": "Tenant leads funnel metrics",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{ref}": {
+      "get": {
+        "summary": "Tenant lead detail by ref",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update tenant lead",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{ref}/profile": {
+      "get": {
+        "summary": "Tenant lead profile (timeline/requests/messages/visits)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{ref}/notes": {
+      "post": {
+        "summary": "Add note to tenant lead",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{ref}/convert": {
+      "post": {
+        "summary": "Convert tenant lead to customer + opportunity",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{ref}/merge": {
+      "post": {
+        "summary": "Merge duplicate tenant lead",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{ref}/delete": {
+      "post": {
+        "summary": "Delete (soft) tenant lead",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{ref}/restore": {
+      "post": {
+        "summary": "Restore tenant lead",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{ref}/archive": {
+      "post": {
+        "summary": "Archive tenant lead",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{ref}/unarchive": {
+      "post": {
+        "summary": "Unarchive tenant lead",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{ref}/events": {
+      "post": {
+        "summary": "Log contact event on tenant lead",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{ref}/reminders": {
+      "post": {
+        "summary": "Create lead reminder",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{ref}/reminders/{rid}": {
+      "patch": {
+        "summary": "Update lead reminder",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{ref}/drafts": {
+      "get": {
+        "summary": "Lead reply drafts",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/customers/{id}/delete": {
+      "post": {
+        "summary": "Delete (soft) tenant customer",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/customers/{id}/restore": {
+      "post": {
+        "summary": "Restore tenant customer",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Tenant session required"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
           }
         }
       }

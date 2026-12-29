@@ -760,6 +760,7 @@
 | `contact_verified` | boolean | no | `true` |  |
 | `tracking_token_hash` | text | yes |  |  |
 | `tenant_id` | bigint | no | `1` | saas_tenants |
+| `assigned_tenant_user_id` | bigint | yes |  | saas_tenant_users |
 
 ## forms
 
@@ -844,6 +845,7 @@
 | `archive_reason` | text | yes |  |  |
 | `purged_at` | timestamp with time zone | yes |  |  |
 | `tenant_id` | bigint | no | `1` | saas_tenants |
+| `assigned_tenant_user_id` | bigint | yes |  | saas_tenant_users |
 
 ## idempotency_keys
 
@@ -884,6 +886,7 @@
 | `linked_by` | text | yes |  |  |
 | `linked_at` | timestamp with time zone | yes |  |  |
 | `created_at` | timestamp with time zone | no | `now()` |  |
+| `tenant_id` | bigint | no | `1` | saas_tenants |
 
 ## invoices
 
@@ -1199,6 +1202,7 @@
 | `created_at` | timestamp with time zone | no | `now()` |  |
 | `updated_at` | timestamp with time zone | no | `now()` |  |
 | `value` | numeric | yes |  |  |
+| `tenant_id` | bigint | no | `1` | saas_tenants |
 
 ## orbit_booking_services
 

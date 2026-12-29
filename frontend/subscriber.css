@@ -350,3 +350,7 @@ input,select,textarea{border-radius:10px}
 .tb-cmdk{white-space:nowrap}
 .toolbar select,.toolbar input[type="search"],.toolbar input[type="text"]{width:auto;min-width:180px}
 .topbar .tb-cmdk{width:auto!important;min-width:132px;justify-content:flex-start}
+/* Request/lead detail grid: items must shrink below content min-width on
+   mobile (order table/totals), else the column blows out past 390px and
+   the page shifts sideways (2026-12-29 screenshot review). */
+.rq-layout>*{min-width:0}

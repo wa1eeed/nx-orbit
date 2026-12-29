@@ -79,7 +79,9 @@ test('workflow transitions match admin statuses', () => {
   }
   assert.match(parity, /bad_transition/, 'illegal transitions refused with 409');
   assert.match(parity, /leads\/:id\/convert/, 'lead -> customer conversion');
-  assert.match(parity, /requests\/:id\/reply/, 'request reply workflow');
+  const reqPanel = fs.readFileSync(path.join(__dirname,
+    '../src/modules/saas/requests-panel.js'), 'utf8');
+  assert.match(reqPanel, /requests\/:id\/reply/, 'request reply workflow');
   assert.match(parity, /finance\/invoices\/:id\/payments/, 'invoice instalments');
   assert.match(parity, /partially_paid/, 'invoice issued->partial->paid');
   assert.match(parity, /finance\/payouts\/:profileId\/pay/, 'payout batch');

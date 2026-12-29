@@ -1,6 +1,6 @@
 # API reference
 
-Machine-readable spec: [openapi.json](openapi.json) (OpenAPI 3.0, 101
+Machine-readable spec: [openapi.json](openapi.json) (OpenAPI 3.0, 243
 paths). This page explains auth, conventions and the flows; the spec
 lists every operation.
 

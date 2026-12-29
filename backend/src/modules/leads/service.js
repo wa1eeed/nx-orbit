@@ -46,6 +46,17 @@ function parseMoney(v, field) {
 }
 const REF_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const refCode = (prefix) => prefix + Array.from(crypto.randomBytes(6), b => REF_CHARS[b % REF_CHARS.length]).join('');
+// Tenant isolation (2026-12-29 leads parity): every lead/customer belongs
+// to exactly one tenant. Intake dedupes and matches customers ONLY inside
+// that tenant (the same email at two businesses is two leads), and the
+// super-admin surfaces below read the platform tenant only, never a
+// tenant's pipeline. A caller with no tenant is the platform.
+const PLATFORM_TENANT = `(SELECT id FROM saas_tenants WHERE slug='orbit')`;
+async function resolveTenantId(db, tenantId) {
+  if (tenantId) return Number(tenantId);
+  const r = (await db.query(`SELECT id FROM saas_tenants WHERE slug='orbit'`)).rows[0];
+  return r ? Number(r.id) : null;
+}
 const siteUrl = () => (process.env.SITE_URL || 'https://orbit.nx.sa').replace(/\/$/, '');
 const leadsSettings = async (db = { query }) => ({ ...DEFAULT_LEADS, ...(await getSetting(db, 'hub_leads')) });
 const cleanText = (v, max) => { if (v == null) return null; const s = String(v).replace(/[\u0000-\u0008\u000b-\u001f<>]/g, '').trim(); return s ? s.slice(0, max) : null; };
@@ -95,24 +106,26 @@ async function touches(db, visitorId, visitId) {
   return { first: v.first_source || null, last: v.last_source || null, linkId: visit ? visit.link_id : null, campaignId: visit ? visit.campaign_id : null };
 }
 
-async function findCustomer(db, email, phone) {
+async function findCustomer(db, email, phone, tenantId = null) {
   if (!email && !phone) return null;
-  const { rows } = await db.query(`SELECT * FROM customers WHERE deleted_at IS NULL AND (($1::text IS NOT NULL AND lower(email)=lower($1)) OR ($2::text IS NOT NULL AND phone=$2)) ORDER BY id LIMIT 1`, [email, phone]);
+  const tid = await resolveTenantId(db, tenantId);
+  const { rows } = await db.query(`SELECT * FROM customers WHERE tenant_id=$3 AND deleted_at IS NULL AND (($1::text IS NOT NULL AND lower(email)=lower($1)) OR ($2::text IS NOT NULL AND phone=$2)) ORDER BY id LIMIT 1`, [email, phone, tid]);
   return rows[0] || null;
 }
-async function findDuplicate(db, email, phone, days, excludeId = null) {
+async function findDuplicate(db, email, phone, days, excludeId = null, tenantId = null) {
   if (!email && !phone) return null;
   // prefer a still-open lead over an older closed one, so a repeat contact joins the
   // live record instead of spawning another duplicate next to it
   // An archived lead matches however old it is (owner 6.93): a returning person
   // reactivates their archived record instead of spawning a duplicate beside it.
-  const { rows } = await db.query(`SELECT * FROM hub_leads WHERE status <> 'spam' AND duplicate_of IS NULL AND deleted_at IS NULL AND merged_into_id IS NULL AND ($3::bigint IS NULL OR id <> $3)
+  const tid = await resolveTenantId(db, tenantId);
+  const { rows } = await db.query(`SELECT * FROM hub_leads WHERE tenant_id=$5 AND status <> 'spam' AND duplicate_of IS NULL AND deleted_at IS NULL AND merged_into_id IS NULL AND ($3::bigint IS NULL OR id <> $3)
       AND (($1::text IS NOT NULL AND lower(email)=lower($1)) OR ($2::text IS NOT NULL AND phone=$2))
       AND (GREATEST(created_at, updated_at,
              COALESCE((SELECT max(s.created_at) FROM form_submissions s WHERE s.lead_id=hub_leads.id), created_at))
            > now() - make_interval(days => $4) OR archived_at IS NOT NULL)
       ORDER BY (status IN ('new','contacted','qualified','proposal','negotiation') AND archived_at IS NULL) DESC,
-        (status IN ('new','contacted','qualified','proposal','negotiation')) DESC, created_at LIMIT 1`, [email, phone, excludeId, days]);
+        (status IN ('new','contacted','qualified','proposal','negotiation')) DESC, created_at LIMIT 1`, [email, phone, excludeId, days, tid]);
   return rows[0] || null;
 }
 
@@ -120,10 +133,10 @@ async function findDuplicate(db, email, phone, days, excludeId = null) {
 // mistyped email). OR-matching them into one record would hand one person's
 // history to another (owner 6.126): intake detects the split and keeps the
 // new contact separate for staff to merge deliberately.
-async function identitySplit(db, email, phone, days) {
+async function identitySplit(db, email, phone, days, tenantId = null) {
   if (!email || !phone) return null;
-  const byEmail = await findDuplicate(db, email, null, days);
-  const byPhone = await findDuplicate(db, null, phone, days);
+  const byEmail = await findDuplicate(db, email, null, days, null, tenantId);
+  const byPhone = await findDuplicate(db, null, phone, days, null, tenantId);
   return byEmail && byPhone && Number(byEmail.id) !== Number(byPhone.id) ? { byEmail, byPhone } : null;
 }
 
@@ -175,15 +188,22 @@ async function lockReferral(db, lead, attribution, { contactAt = new Date(), act
 /** Insert a lead (or attach to a recent duplicate) and run the lock. Inside a transaction. */
 async function intake(db, input, actorLabel) {
   const st = await leadsSettings(db);
+  const tenantId = await resolveTenantId(db, input.tenantId);
+  const platformId = await resolveTenantId(db, null);
+  const isPlatform = tenantId === platformId;
+  // Platform affiliate attribution / typed referral codes never attach to
+  // a tenant's lead: a tenant partner code is recorded separately
+  // (saas_tenant_referrals) by the storefront checkout.
+  if (!isPlatform) input = { ...input, attribution: null, enteredCode: null, enteredCodeResult: null, referralReview: null, pageId: null, campaignId: null, linkId: null };
   const email = input.email ? String(input.email).toLowerCase() : null;
   const phone = input.phone || null;
   // Serialize intakes for the same identity (owner 6.126): two simultaneous
   // submits must not both miss the duplicate check and create two leads.
   // Locks are taken in a fixed order (email, then phone) to avoid deadlock.
-  if (email) await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['lead-email:' + email]);
-  if (phone) await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['lead-phone:' + phone]);
-  const split = input.forceNew ? null : await identitySplit(db, email, phone, st.duplicate_window_days);
-  const dup = split ? split.byEmail : await findDuplicate(db, email, phone, st.duplicate_window_days);
+  if (email) await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`lead-email:${tenantId}:` + email]);
+  if (phone) await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`lead-phone:${tenantId}:` + phone]);
+  const split = input.forceNew ? null : await identitySplit(db, email, phone, st.duplicate_window_days, tenantId);
+  const dup = split ? split.byEmail : await findDuplicate(db, email, phone, st.duplicate_window_days, null, tenantId);
   if (dup && OPEN.includes(dup.status) && !input.forceNew && !split) {
     if (dup.archived_at) {
       // Returning lead (owner 6.93): unarchive instead of silently absorbing the
@@ -202,15 +222,15 @@ async function intake(db, input, actorLabel) {
     if (!dup.attribution_id && input.attribution) lock = await lockReferral(db, dup, input.attribution, { contactAt: input.contactAt, actorLabel, review: input.referralReview });
     return { lead: dup, duplicate: true, lock };
   }
-  const customer = await findCustomer(db, email, phone);
-  const { rows } = await db.query(`INSERT INTO hub_leads(ref_code, source, name, email, phone, company, interest, message, customer_id, page_id, campaign_id, link_id,
+  const customer = await findCustomer(db, email, phone, tenantId);
+  const { rows } = await db.query(`INSERT INTO hub_leads(tenant_id, ref_code, source, name, email, phone, company, interest, message, customer_id, page_id, campaign_id, link_id,
       visitor_id, visit_id, first_touch, last_touch, duplicate_of, created_by, assigned_to, entered_code, entered_code_result,
       priority, next_step, expected_value, stage_changed_at)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,now()) RETURNING *`,
+    VALUES ($25,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,now()) RETURNING *`,
   [refCode('ORB-L-'), input.source, cleanText(input.name, 160), email, phone, cleanText(input.company, 160), cleanText(input.interest, 160), cleanText(input.message, 4000),
     customer ? customer.id : null, input.pageId || null, input.campaignId || null, input.linkId || null, input.visitorId || null, input.visitId || null,
     input.firstTouch || null, input.lastTouch || null, dup ? dup.id : null, actorLabel, input.assignedTo || null, input.enteredCode || null, input.enteredCodeResult || null,
-    PRIORITIES.includes(input.priority) ? input.priority : 'normal', cleanText(input.nextStep, 500), input.expectedValue != null ? input.expectedValue : null]);
+    PRIORITIES.includes(input.priority) ? input.priority : 'normal', cleanText(input.nextStep, 500), input.expectedValue != null ? input.expectedValue : null, tenantId]);
   const lead = rows[0];
   await activity(db, lead.id, actorLabel, 'created', `سُجّل عميل محتمل عبر ${SRC_AR[input.source] || input.source}`, { page_id: input.pageId || null, form: input.formKey || null });
   if (dup) await activity(db, lead.id, actorLabel, 'duplicate', `تكرار محتمل للسجل ${dup.ref_code}${OPEN.includes(dup.status) ? '' : ' (مغلق)'}`, { lead_id: Number(dup.id) });
@@ -222,7 +242,7 @@ async function intake(db, input, actorLabel) {
   if (input.enteredCode) await activity(db, lead.id, actorLabel, 'referral', `أدخل العميل كود الإحالة ${input.enteredCode}: ${CODE_RESULT_AR[input.enteredCodeResult] || 'لم يُتحقق منه'}`, { code: input.enteredCode, result: input.enteredCodeResult || null });
   const lock = await lockReferral(db, lead, input.attribution, { contactAt: input.contactAt, actorLabel, review: input.referralReview });
   await emit(db, 'lead.created', { aggregateType: 'lead', aggregateId: lead.id,
-    payload: { lead_id: Number(lead.id), ref_code: lead.ref_code, source: lead.source, page_id: lead.page_id && Number(lead.page_id), referral: lock.outcome === 'registered' },
+    payload: { lead_id: Number(lead.id), tenant_id: tenantId, ref_code: lead.ref_code, source: lead.source, page_id: lead.page_id && Number(lead.page_id), referral: lock.outcome === 'registered' },
     idempotencyKey: `lead.created:${lead.id}` });
   return { lead, duplicate: false, lock };
 }
@@ -288,6 +308,11 @@ async function boundPageId(pageId, formKey) {
   return sections.some(s => s.type === 'lead_form' && s.props && s.props.form_key === formKey) ? pageId : null;
 }
 async function submitForm(input) {
+  // The tenant this submission belongs to (storefront of one business);
+  // absent = the platform tenant, exactly the pre-parity behaviour. The
+  // lead dedupe/customer match inside intake is scoped to this tenant,
+  // so a repeat contact joins only their record at THIS business.
+  const tenantId = await resolveTenantId({ query }, input.tenantId);
   const form = (await query(`SELECT * FROM forms WHERE key=$1 AND status='active'`, [String(input.key || '')])).rows[0];
   if (!form) fail(404, 'form not found', 'not_found');
   const body = input.body || {};
@@ -306,13 +331,13 @@ async function submitForm(input) {
     : (Number.isFinite(elapsed) && elapsed >= 0 && elapsed < st.min_fill_ms) ? 'filled too fast'
       : T.isBot(input.ua) ? 'automated client' : null;
   const claimedPageId = Number.isInteger(input.pageId) ? input.pageId : await pageIdFromPath(input.path);
-  const pageId = await boundPageId(claimedPageId, form.key);
+  const pageId = input.tenantId ? null : await boundPageId(claimedPageId, form.key); // landing pages are platform-only
   // Client idempotency key (owner 6.126): a retried/double submit returns the
   // first request instead of creating a second request + duplicate contact.
   const idemKey = /^[A-Za-z0-9_-]{8,80}$/.test(String(body._idem || input.idempotencyKey || ''))
     ? String(body._idem || input.idempotencyKey) : null;
   if (idemKey) {
-    const prior = (await query('SELECT ref_code FROM form_submissions WHERE form_id=$1 AND idempotency_key=$2', [form.id, idemKey])).rows[0];
+    const prior = (await query('SELECT ref_code FROM form_submissions WHERE tenant_id=$3 AND form_id=$1 AND idempotency_key=$2', [form.id, idemKey, tenantId])).rows[0];
     if (prior) {
       const s2 = form.settings || {};
       return { ok: true, duplicate: true, ref: prior.ref_code, visitorId: input.visitorId || null,
@@ -324,12 +349,12 @@ async function submitForm(input) {
   const done = { ok: true, message: settings.success_message || (form.lang === 'en' ? 'Thank you. We will contact you soon.' : 'شكرا لك، سنتواصل معك قريبا.'), redirect: settings.thank_you_path || null };
   if (spamReason) {
     const src = await submissionSource(input, null);
-    await query(`INSERT INTO form_submissions(form_id, form_version, page_id, data, consent, is_spam, spam_reason, ip_hash, ref_code, status, source_path,
+    await query(`INSERT INTO form_submissions(tenant_id, form_id, form_version, page_id, data, consent, is_spam, spam_reason, ip_hash, ref_code, status, source_path,
         utm_source, utm_medium, utm_campaign, utm_content, utm_term, utm_id, referrer_host, idempotency_key)
-      VALUES ($1,$2,$3,$4,$5,true,$6,$7,$8,'spam',$9,$10,$11,$12,$13,$14,$15,$16,$17)
-      ON CONFLICT (form_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`,
+      VALUES ($18,$1,$2,$3,$4,$5,true,$6,$7,$8,'spam',$9,$10,$11,$12,$13,$14,$15,$16,$17)
+      ON CONFLICT (tenant_id, form_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING`,
     [form.id, form.version, pageId, data, consent, spamReason, ipH, refCode('ORB-R-'), cleanText(input.path, 300),
-      src.utm_source, src.utm_medium, src.utm_campaign, src.utm_content, src.utm_term, src.utm_id, src.referrer_host, idemKey]);
+      src.utm_source, src.utm_medium, src.utm_campaign, src.utm_content, src.utm_term, src.utm_id, src.referrer_host, idemKey, tenantId]);
     return { ...done, visitorId: null };
   }
   // the conversion event also opens/continues the visit and keeps the visitor id
@@ -348,20 +373,21 @@ async function submitForm(input) {
   const src = await submissionSource(input, tr.visitId);   // owner 6.83, before the transaction so it can never abort it
   const out = await tx(async (db) => {
     if (idemKey) {
-      await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`form-idem:${form.id}:${idemKey}`]);
-      const prior = (await db.query('SELECT ref_code, lead_id FROM form_submissions WHERE form_id=$1 AND idempotency_key=$2', [form.id, idemKey])).rows[0];
+      await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`form-idem:${tenantId}:${form.id}:${idemKey}`]);
+      const prior = (await db.query('SELECT ref_code, lead_id FROM form_submissions WHERE tenant_id=$3 AND form_id=$1 AND idempotency_key=$2', [form.id, idemKey, tenantId])).rows[0];
       if (prior) return { duplicate: true, request: prior.ref_code, lead: { id: prior.lead_id, ref_code: prior.ref_code } };
     }
     const ctx = VC.build(input.optedOut ? {} : body._ctx, input.ua, input.acceptLanguage);   // owner 6.50
-    const sub = (await db.query(`INSERT INTO form_submissions(form_id, form_version, page_id, visitor_id, visit_id, data, consent, ip_hash, ref_code, source_path, context,
+    const sub = (await db.query(`INSERT INTO form_submissions(tenant_id, form_id, form_version, page_id, visitor_id, visit_id, data, consent, ip_hash, ref_code, source_path, context,
         utm_source, utm_medium, utm_campaign, utm_content, utm_term, utm_id, referrer_host, idempotency_key)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id, ref_code`,
+      VALUES ($20,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id, ref_code`,
     [form.id, form.version, pageId, tr.visitorId, tr.visitId, data, consent, ipH, refCode('ORB-R-'), cleanText(input.path, 300), ctx,
-      src.utm_source, src.utm_medium, src.utm_campaign, src.utm_content, src.utm_term, src.utm_id, src.referrer_host, idemKey])).rows[0];
+      src.utm_source, src.utm_medium, src.utm_campaign, src.utm_content, src.utm_term, src.utm_id, src.referrer_host, idemKey, tenantId])).rows[0];
     const tc = await touches(db, tr.visitorId, tr.visitId);
     const page = pageId ? (await db.query('SELECT campaign_id FROM campaign_pages WHERE page_id=$1 ORDER BY campaign_id LIMIT 1', [pageId])).rows[0] : null;
     const attribution = tr.visitorId ? await T.activeAttribution(db, tr.visitorId) : null;
     const r = await intake(db, {
+      tenantId,
       source: 'form', name: data.name, email: data.email, phone: data.phone, company: data.company, message: data.message,
       interest: data.interest || settings.interest || null, extra, formKey: form.key,
       pageId, campaignId: (page && page.campaign_id) || tc.campaignId, linkId: tc.linkId, visitorId: tr.visitorId, visitId: tr.visitId,
@@ -379,7 +405,7 @@ async function submitForm(input) {
       [sub.id, r.duplicate ? `known customer: joined lead ${r.lead.ref_code}` : null, { form: form.key, lead_id: Number(r.lead.id), duplicate: !!r.duplicate }]);
     // one notice per request (new or known customer)
     await emit(db, 'request.received', { aggregateType: 'request', aggregateId: sub.id,
-      payload: { submission_id: Number(sub.id), lead_id: Number(r.lead.id), form: form.key, duplicate: !!r.duplicate }, idempotencyKey: `request.received:${sub.id}` });
+      payload: { submission_id: Number(sub.id), lead_id: Number(r.lead.id), tenant_id: tenantId, form: form.key, duplicate: !!r.duplicate }, idempotencyKey: `request.received:${sub.id}` });
     return { ...r, request: sub.ref_code };
   });
   return { ...done, visitorId: tr.visitorId, ref: out.request || out.lead.ref_code, lead_ref: out.lead.ref_code };
@@ -418,7 +444,8 @@ const presentLead = (l) => ({
   campaign_id: l.campaign_id && Number(l.campaign_id), link_id: l.link_id && Number(l.link_id), visitor_id: l.visitor_id, visit_id: l.visit_id && Number(l.visit_id),
   first_touch: l.first_touch, last_touch: l.last_touch, affiliate_profile_id: l.affiliate_profile_id && Number(l.affiliate_profile_id), affiliate_name: l.affiliate_name || null,
   attribution_id: l.attribution_id && Number(l.attribution_id), referral_id: l.referral_id && Number(l.referral_id), referral_status: l.referral_status || null,
-  assigned_to: l.assigned_to && Number(l.assigned_to), assigned_email: l.assigned_email || null, duplicate_of: l.duplicate_of && Number(l.duplicate_of),
+  assigned_to: l.assigned_to && Number(l.assigned_to), assigned_email: l.assigned_email || null, assigned_name: l.assigned_name || null,
+  next_reminder_at: l.next_reminder_at || null, duplicate_of: l.duplicate_of && Number(l.duplicate_of),
   created_by: l.created_by, created_at: l.created_at, updated_at: l.updated_at,
   entered_code: l.entered_code || null, entered_code_result: l.entered_code_result || null,
   priority: l.priority || 'normal', next_follow_up_at: l.next_follow_up_at || null,
@@ -434,12 +461,16 @@ const presentLead = (l) => ({
   ...(l.answers !== undefined ? { answers: l.answers || {}, form_key: l.form_key || null } : {}),
 });
 const LEAD_SELECT = `SELECT l.*, p.slug AS page_slug, ap.display_name AS affiliate_name, r.id AS referral_id, r.status AS referral_status, u.email AS assigned_email,
+    u.full_name AS assigned_name,
+    (SELECT min(rm.due_at) FROM lead_reminders rm WHERE rm.lead_id=l.id AND rm.done_at IS NULL) AS next_reminder_at,
     cu.name AS customer_name, cu.status AS customer_status, cu.deleted_at AS customer_deleted_at
-  FROM hub_leads l LEFT JOIN landing_pages p ON p.id=l.page_id LEFT JOIN affiliate_profiles ap ON ap.id=l.affiliate_profile_id
-  LEFT JOIN referrals r ON r.lead_id=l.id LEFT JOIN users u ON u.id=l.assigned_to LEFT JOIN customers cu ON cu.id=l.customer_id`;
+  FROM hub_leads l LEFT JOIN landing_pages p ON p.id=l.page_id
+  LEFT JOIN affiliate_profiles ap ON ap.id=l.affiliate_profile_id AND ap.tenant_id=l.tenant_id
+  LEFT JOIN referrals r ON r.lead_id=l.id LEFT JOIN users u ON u.id=l.assigned_to
+  LEFT JOIN customers cu ON cu.id=l.customer_id AND cu.tenant_id=l.tenant_id`;
 
 function leadFilters(f = {}) {
-  const args = []; const where = [f.deleted === '1' ? 'l.deleted_at IS NOT NULL'
+  const args = []; const where = [`l.tenant_id=${PLATFORM_TENANT}`, f.deleted === '1' ? 'l.deleted_at IS NOT NULL'
     : f.archived === '1' ? 'l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.archived_at IS NOT NULL'
     : 'l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.archived_at IS NULL'];
   if (f.priority && PRIORITIES.includes(f.priority)) { args.push(f.priority); where.push(`l.priority=$${args.length}`); }
@@ -454,10 +485,10 @@ function leadFilters(f = {}) {
   else if (f.assigned === 'none') where.push('l.assigned_to IS NULL');
   else if (f.assigned != null && /^\d+$/.test(String(f.assigned))) { args.push(Number(f.assigned)); where.push(`l.assigned_to=$${args.length}`); }
   if (f.affiliate === 'yes') where.push('l.affiliate_profile_id IS NOT NULL');
-  if (f.form && /^[a-z0-9-]{1,60}$/.test(String(f.form))) { args.push(String(f.form)); where.push(`EXISTS (SELECT 1 FROM form_submissions fs JOIN forms ff ON ff.id=fs.form_id WHERE fs.lead_id=l.id AND fs.deleted_at IS NULL AND ff.key=$${args.length})`); }
+  if (f.form && /^[a-z0-9-]{1,60}$/.test(String(f.form))) { args.push(String(f.form)); where.push(`EXISTS (SELECT 1 FROM form_submissions fs JOIN forms ff ON ff.id=fs.form_id WHERE fs.lead_id=l.id AND fs.tenant_id=l.tenant_id AND fs.deleted_at IS NULL AND ff.key=$${args.length})`); }
   if (f.code === 'yes') where.push('l.entered_code IS NOT NULL');
   else if (f.code && /^[a-z_]{3,20}$/.test(String(f.code))) { args.push(String(f.code)); where.push(`l.entered_code_result=$${args.length}`); }
-  if (f.service && /^[a-z0-9_-]{1,40}$/.test(String(f.service))) { args.push(String(f.service)); where.push(`EXISTS (SELECT 1 FROM form_submissions fs WHERE fs.lead_id=l.id AND fs.deleted_at IS NULL AND fs.data->>'service'=$${args.length})`); }
+  if (f.service && /^[a-z0-9_-]{1,40}$/.test(String(f.service))) { args.push(String(f.service)); where.push(`EXISTS (SELECT 1 FROM form_submissions fs WHERE fs.lead_id=l.id AND fs.tenant_id=l.tenant_id AND fs.deleted_at IS NULL AND fs.data->>'service'=$${args.length})`); }
   if (f.from && !isNaN(Date.parse(f.from))) { args.push(f.from); where.push(`l.created_at >= $${args.length}::timestamptz`); }
   if (f.to && !isNaN(Date.parse(f.to))) { args.push(f.to); where.push(`l.created_at < $${args.length}::timestamptz + interval '1 day'`); }
   if (f.q) { args.push(`%${String(f.q).slice(0, 80)}%`); const i = args.length; where.push(`(l.name ILIKE $${i} OR l.email ILIKE $${i} OR l.phone ILIKE $${i} OR l.company ILIKE $${i} OR l.ref_code ILIKE $${i})`); }
@@ -476,13 +507,13 @@ async function listLeads(actor, f = {}) {
     : LEAD_SELECT;
   const order = f.sort === 'priority' ? `CASE l.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, l.created_at DESC` : 'l.created_at DESC';
   const { rows } = await query(`${sel} ${where} ORDER BY ${order} LIMIT ${limit} OFFSET ${offset}`, args);
-  const counts = (await query(`SELECT status, count(*)::int AS n FROM hub_leads WHERE deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL GROUP BY status`)).rows;
-  const archivedCount = Number((await query(`SELECT count(*)::int AS n FROM hub_leads WHERE deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NOT NULL`)).rows[0].n);
+  const counts = (await query(`SELECT status, count(*)::int AS n FROM hub_leads WHERE tenant_id=${PLATFORM_TENANT} AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL GROUP BY status`)).rows;
+  const archivedCount = Number((await query(`SELECT count(*)::int AS n FROM hub_leads WHERE tenant_id=${PLATFORM_TENANT} AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NOT NULL`)).rows[0].n);
   return { items: rows.map(presentLead), total, archived_count: archivedCount,
     counts: { ...Object.fromEntries(counts.map(c => [c.status, c.n])), archived: archivedCount } };
 }
 async function getLeadRow(db, ref, { allowDeleted = false } = {}) {
-  const l = (await db.query(`${LEAD_SELECT} WHERE l.id::text=$1 OR l.ref_code=upper($1)`, [String(ref)])).rows[0];
+  const l = (await db.query(`${LEAD_SELECT} WHERE l.tenant_id=${PLATFORM_TENANT} AND (l.id::text=$1 OR l.ref_code=upper($1))`, [String(ref)])).rows[0];
   if (!l || ((l.deleted_at || l.merged_into_id) && !allowDeleted)) fail(404, 'lead not found', 'not_found');
   return l;
 }
@@ -517,17 +548,17 @@ async function getLead(actor, ref) {
   requirePerm(actor, 'leads.read');
   const l = await getLeadRow({ query }, ref, { allowDeleted: can(actor, 'settings.manage') });
   const acts = (await query('SELECT * FROM lead_activities WHERE lead_id=$1 ORDER BY at, id', [l.id])).rows;
-  const subs = (await query(`SELECT s.id, s.created_at, s.data, s.consent, f.key AS form_key, f.name AS form_name FROM form_submissions s JOIN forms f ON f.id=s.form_id WHERE s.lead_id=$1 AND s.deleted_at IS NULL ORDER BY s.created_at`, [l.id])).rows;
-  const refs = (await query('SELECT code, channel, created_at, linked_by, linked_at FROM interaction_refs WHERE lead_id=$1', [l.id])).rows;
+  const subs = (await query(`SELECT s.id, s.created_at, s.data, s.consent, f.key AS form_key, f.name AS form_name FROM form_submissions s JOIN forms f ON f.id=s.form_id WHERE s.lead_id=$1 AND s.tenant_id=$2 AND s.deleted_at IS NULL ORDER BY s.created_at`, [l.id, l.tenant_id])).rows;
+  const refs = (await query('SELECT code, channel, created_at, linked_by, linked_at FROM interaction_refs WHERE lead_id=$1 AND tenant_id=$2', [l.id, l.tenant_id])).rows;
   const referral = l.referral_id ? (await query(`SELECT r.*, ap.display_name FROM referrals r JOIN affiliate_profiles ap ON ap.id=r.profile_id WHERE r.id=$1`, [l.referral_id])).rows[0] : null;
-  const opps = (await query('SELECT * FROM opportunities WHERE lead_id=$1 ORDER BY id', [l.id])).rows;
+  const opps = (await query('SELECT * FROM opportunities WHERE lead_id=$1 AND tenant_id=$2 ORDER BY id', [l.id, l.tenant_id])).rows;
   const reminders = (await query('SELECT * FROM lead_reminders WHERE lead_id=$1 ORDER BY done_at NULLS FIRST, due_at, id', [l.id])).rows;
-  const dups = (await query(`SELECT id, ref_code, status, created_at FROM hub_leads WHERE duplicate_of=$1 OR id=$2 OR id=$3`, [l.id, l.duplicate_of || 0, l.merged_into_id || 0])).rows;
+  const dups = (await query(`SELECT id, ref_code, status, created_at FROM hub_leads WHERE tenant_id=$4 AND (duplicate_of=$1 OR id=$2 OR id=$3)`, [l.id, l.duplicate_of || 0, l.merged_into_id || 0, l.tenant_id])).rows;
   // merge candidates: live leads sharing this email or phone
   const candidates = (await query(`SELECT id, ref_code, status, created_at, email, phone FROM hub_leads
-    WHERE id<>$1 AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND status<>'spam'
+    WHERE tenant_id=$4 AND id<>$1 AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND status<>'spam'
       AND (($2::text IS NOT NULL AND lower(email)=lower($2)) OR ($3::text IS NOT NULL AND phone=$3))
-    ORDER BY created_at LIMIT 10`, [l.id, l.email, l.phone])).rows;
+    ORDER BY created_at LIMIT 10`, [l.id, l.email, l.phone, l.tenant_id])).rows;
   return { ...presentLead(l),
     activities: acts.map(a => ({ id: Number(a.id), at: a.at, actor: a.actor_label, kind: a.kind, body: a.body, data: a.data })),
     submissions: subs.map(s => ({ id: Number(s.id), at: s.created_at, form_key: s.form_key, form_name: s.form_name, data: s.data, consent: s.consent })),
@@ -640,24 +671,24 @@ async function convertLead(actor, ref, input = {}) {
     let customerId = l.customer_id;
     if (customerId && l.customer_deleted_at) customerId = null; // deleted customer: convert creates or matches a live one
     if (input.customer_id) {
-      const c = (await db.query('SELECT id FROM customers WHERE id=$1 AND deleted_at IS NULL', [Number(input.customer_id)])).rows[0];
+      const c = (await db.query('SELECT id FROM customers WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL', [Number(input.customer_id), l.tenant_id])).rows[0];
       if (!c) fail(404, 'customer not found', 'not_found');
       customerId = c.id;
     }
     if (!customerId) {
-      const match = await findCustomer(db, l.email, l.phone);
+      const match = await findCustomer(db, l.email, l.phone, l.tenant_id);
       if (match) customerId = match.id;
       else {
         const name = cleanText(input.customer_name, 160) || l.company || l.name || l.email || l.phone;
-        customerId = (await db.query(`INSERT INTO customers(kind, name, company_name, email, phone, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-          [l.company ? 'company' : 'person', name, l.company, l.email, l.phone, actor.label])).rows[0].id;
+        customerId = (await db.query(`INSERT INTO customers(tenant_id, kind, name, company_name, email, phone, created_by) VALUES ($7,$1,$2,$3,$4,$5,$6) RETURNING id`,
+          [l.company ? 'company' : 'person', name, l.company, l.email, l.phone, actor.label, l.tenant_id])).rows[0].id;
       }
     }
     const title = cleanText(input.title, 200) || `${l.interest || 'Opportunity'} · ${l.company || l.name || l.ref_code}`;
     const given = parseMoney(input.value !== undefined ? input.value : input.expected_value, 'value');
     const value = given !== undefined && given !== null ? given : moneyOrNull(l.expected_value);
-    const opp = (await db.query(`INSERT INTO opportunities(customer_id, lead_id, title, interest, value, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-      [customerId, l.id, title, l.interest, value, actor.label])).rows[0];
+    const opp = (await db.query(`INSERT INTO opportunities(tenant_id, customer_id, lead_id, title, interest, value, created_by) VALUES ($7,$1,$2,$3,$4,$5,$6) RETURNING id`,
+      [customerId, l.id, title, l.interest, value, actor.label, l.tenant_id])).rows[0];
     await db.query(`UPDATE hub_leads SET status='converted', customer_id=$2, expected_value=$3,
         stage_changed_at=now(), first_response_at=COALESCE(first_response_at, now()), updated_at=now() WHERE id=$1`, [l.id, customerId, value]);
     const r = (await db.query('SELECT * FROM referrals WHERE lead_id=$1', [l.id])).rows[0];
@@ -740,8 +771,10 @@ async function cancelLeadReminders(db, leadId) {
     WHERE lead_id=$1 AND done_at IS NULL RETURNING id`, [leadId])).rows.length;
   await db.query('UPDATE hub_leads SET next_follow_up_at=NULL WHERE id=$1', [leadId]);
   await db.query(`UPDATE notifications SET read_at=now() WHERE read_at IS NULL AND (
-    link=$1 OR link IN (SELECT '/admin/#/requests/' || id FROM form_submissions WHERE lead_id=$2))`,
-  [`/admin/#/leads/${leadId}`, leadId]);
+    link=$1 OR link=$3
+    OR link IN (SELECT '/admin/#/requests/' || id FROM form_submissions WHERE lead_id=$2)
+    OR link IN (SELECT '#/orders/' || id FROM form_submissions WHERE lead_id=$2))`,
+  [`/admin/#/leads/${leadId}`, leadId, `#/leads/${leadId}`]);
   return closed;
 }
 // Money attached to a lead (owner 6.126): invoices/payments through its
@@ -786,10 +819,10 @@ async function restoreLead(actor, ref) {
     if (l.purged_at) fail(409, 'this record was purged after 90 days in the trash and can no longer be restored', 'purged');
     // Restoring must not resurrect a duplicate beside the live record that
     // replaced it while it was deleted (owner 6.126).
-    const clash = (await db.query(`SELECT ref_code FROM hub_leads WHERE id<>$1 AND deleted_at IS NULL
+    const clash = (await db.query(`SELECT ref_code FROM hub_leads WHERE tenant_id=$4 AND id<>$1 AND deleted_at IS NULL
         AND merged_into_id IS NULL AND status <> 'spam' AND duplicate_of IS NULL
         AND (($2::text IS NOT NULL AND lower(email)=lower($2)) OR ($3::text IS NOT NULL AND phone=$3))
-      ORDER BY id LIMIT 1`, [l.id, l.email, l.phone])).rows[0];
+      ORDER BY id LIMIT 1`, [l.id, l.email, l.phone, l.tenant_id])).rows[0];
     if (clash) fail(409, `a live lead ${clash.ref_code} already carries this email/phone; merge or keep this record deleted`, 'duplicate');
     await db.query('UPDATE hub_leads SET deleted_at=NULL, deleted_by=NULL, delete_reason=NULL, updated_at=now() WHERE id=$1', [l.id]);
     await activity(db, l.id, actor.label, 'note', 'استُعيد السجل من المحذوفات.', { restored: true });
@@ -856,21 +889,21 @@ async function remindStaleLeads(now = new Date()) {
   const st = await RS.getReminderSettings();
   if (!st.enabled) return 0;
   const day = wall.toISOString().slice(0, 10);
-  const candidates = (await query(`SELECT id FROM hub_leads
+  const candidates = (await query(`SELECT id, tenant_id FROM hub_leads
     WHERE deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND status IN ('new','contacted','qualified','proposal','negotiation')
       AND ((next_follow_up_at IS NOT NULL AND next_follow_up_at <= $1) OR updated_at < $1::timestamptz - make_interval(days => $2))
     ORDER BY updated_at LIMIT 200`, [now, st.lead_idle_days])).rows;
   let sent = 0;
   for (const c of candidates) {
     const raised = await tx(async (db) => {
-      const l = (await db.query('SELECT id, status, next_follow_up_at, updated_at, deleted_at, merged_into_id, archived_at FROM hub_leads WHERE id=$1 FOR UPDATE', [c.id])).rows[0];
+      const l = (await db.query('SELECT id, tenant_id, status, next_follow_up_at, updated_at, deleted_at, merged_into_id, archived_at FROM hub_leads WHERE id=$1 FOR UPDATE', [c.id])).rows[0];
       const byDate = l && l.next_follow_up_at && new Date(l.next_follow_up_at) <= now;
       const byAge = l && (now.getTime() - new Date(l.updated_at).getTime()) > st.lead_idle_days * 86400e3;
       if (!l || l.deleted_at || l.merged_into_id || l.archived_at || !OPEN.includes(l.status) || (!byDate && !byAge)) return false;
       const anchor = byDate ? new Date(l.next_follow_up_at).toISOString() : new Date(l.updated_at).toISOString();
       if (!await RS.canRemind(db, 'lead.stale', l.id, anchor, now, st)) return false;
       const evId = await emit(db, 'lead.stale', { aggregateType: 'lead', aggregateId: l.id,
-        payload: { lead_id: Number(l.id), kind: byDate ? 'follow_up' : 'idle', anchor, idle_days: st.lead_idle_days },
+        payload: { lead_id: Number(l.id), tenant_id: Number(l.tenant_id), kind: byDate ? 'follow_up' : 'idle', anchor, idle_days: st.lead_idle_days },
         idempotencyKey: `lead.stale:${l.id}:${day}` });
       if (!evId) return false;
       await activity(db, l.id, 'system', 'note', byDate ? 'تذكير بالمتابعة: حان موعد المتابعة المحدد لهذا العميل المحتمل.' : `تذكير بالمتابعة: لا حركة على هذا العميل المحتمل منذ أكثر من ${st.lead_idle_days} أيام.`, { reminder: true });
@@ -897,7 +930,7 @@ async function createLead(actor, input = {}) {
   const out = await tx(async (db) => {
     let ref = null;
     if (input.ref_code) {
-      ref = (await db.query(`SELECT * FROM interaction_refs WHERE code=upper($1) FOR UPDATE`, [String(input.ref_code).trim()])).rows[0];
+      ref = (await db.query(`SELECT * FROM interaction_refs WHERE tenant_id=${PLATFORM_TENANT} AND code=upper($1) FOR UPDATE`, [String(input.ref_code).trim()])).rows[0];
       if (!ref) fail(404, 'reference code not found', 'not_found');
       if (ref.lead_id) fail(409, 'this reference code is already linked to a lead', 'conflict');
       if (Date.now() - new Date(ref.created_at).getTime() > st.whatsapp_ref_days * 864e5) fail(409, `reference code is older than ${st.whatsapp_ref_days} days`, 'conflict');
@@ -932,7 +965,7 @@ async function checkDuplicate(actor, input = {}) {
   if (input.phone && !phone) fail(400, 'invalid phone', 'bad_request');
   if (!email && !phone) fail(400, 'email or phone is required', 'bad_request');
   const { rows } = await query(`SELECT id, ref_code, name, status, email, phone, created_at FROM hub_leads
-    WHERE deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND status <> 'spam'
+    WHERE tenant_id=${PLATFORM_TENANT} AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND status <> 'spam'
       AND (($1::text IS NOT NULL AND lower(email)=lower($1)) OR ($2::text IS NOT NULL AND phone=$2))
     ORDER BY created_at DESC LIMIT 10`, [email, phone]);
   return { matches: rows.map(r => {
@@ -1018,11 +1051,11 @@ async function remindDueReminders(now = new Date()) {
   let sent = 0;
   for (const c of candidates) {
     const raised = await tx(async (db) => {
-      const r = (await db.query(`SELECT r.*, l.deleted_at, l.merged_into_id, l.archived_at FROM lead_reminders r JOIN hub_leads l ON l.id=r.lead_id
+      const r = (await db.query(`SELECT r.*, l.tenant_id, l.deleted_at, l.merged_into_id, l.archived_at FROM lead_reminders r JOIN hub_leads l ON l.id=r.lead_id
         WHERE r.id=$1 FOR UPDATE OF r`, [c.id])).rows[0];
       if (!r || r.done_at || r.notified_at || new Date(r.due_at) > now || r.deleted_at || r.merged_into_id || r.archived_at) return false;
       const evId = await emit(db, 'lead.reminder', { aggregateType: 'lead', aggregateId: r.lead_id,
-        payload: { lead_id: Number(r.lead_id), reminder_id: Number(r.id), due_at: new Date(r.due_at).toISOString(), body: r.body || null },
+        payload: { lead_id: Number(r.lead_id), tenant_id: Number(r.tenant_id), reminder_id: Number(r.id), due_at: new Date(r.due_at).toISOString(), body: r.body || null },
         idempotencyKey: `lead.reminder:${r.id}:${new Date(r.due_at).toISOString()}` });
       await db.query('UPDATE lead_reminders SET notified_at=$2 WHERE id=$1', [r.id, now]);
       if (!evId) return false;
@@ -1049,7 +1082,7 @@ async function board(actor, f = {}) {
       ORDER BY CASE l.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END, l.updated_at DESC LIMIT 100`, a);
     stages.push({ stage, count: agg.n, value: Number(agg.value), items: rows.map(presentLead) });
   }
-  const archivedCount = Number((await query(`SELECT count(*)::int AS n FROM hub_leads WHERE deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NOT NULL`)).rows[0].n);
+  const archivedCount = Number((await query(`SELECT count(*)::int AS n FROM hub_leads WHERE tenant_id=${PLATFORM_TENANT} AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NOT NULL`)).rows[0].n);
   return { stages, archived_count: archivedCount };
 }
 
@@ -1060,7 +1093,7 @@ async function metrics(actor, f = {}) {
   requirePerm(actor, 'leads.read');
   const days = Math.min(Math.max(parseInt(f.days, 10) || 30, 1), 365);
   const cohort = (await query(`SELECT id, status, source, created_at, first_response_at, expected_value FROM hub_leads
-    WHERE deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND status <> 'spam'
+    WHERE tenant_id=${PLATFORM_TENANT} AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND status <> 'spam'
       AND created_at > now() - make_interval(days => $1)`, [days])).rows;
   const ids = cohort.map(l => l.id);
   const reachedIdx = new Map();
@@ -1105,10 +1138,10 @@ async function metrics(actor, f = {}) {
     won.set(l.source, w);
   }
   const stale = (await query(`SELECT count(*)::int AS n FROM hub_leads
-    WHERE deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND status IN ${OPEN_SQL}
+    WHERE tenant_id=${PLATFORM_TENANT} AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND status IN ${OPEN_SQL}
       AND ((next_follow_up_at IS NOT NULL AND next_follow_up_at <= now()) OR updated_at < now() - interval '7 days')`)).rows[0].n;
   const open = (await query(`SELECT count(*)::int AS n, COALESCE(sum(expected_value), 0) AS value FROM hub_leads
-    WHERE deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND status IN ${OPEN_SQL}`)).rows[0];
+    WHERE tenant_id=${PLATFORM_TENANT} AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND status IN ${OPEN_SQL}`)).rows[0];
   return { days, funnel, conversions, first_response: firstResponse,
     won_by_source: [...won.values()].sort((a, b) => b.count - a.count),
     stale_count: stale, open_count: open.n, open_pipeline_value: Number(open.value) };
@@ -1135,8 +1168,8 @@ async function draftTemplates(actor, ref) {
 async function lookupRef(actor, code) {
   requirePerm(actor, 'leads.read');
   const r = (await query(`SELECT i.*, p.slug AS page_slug, ap.display_name AS affiliate_name, a.expires_at AS attribution_expires_at, a.status AS attribution_status
-    FROM interaction_refs i LEFT JOIN landing_pages p ON p.id=i.page_id LEFT JOIN affiliate_profiles ap ON ap.id=i.profile_id
-    LEFT JOIN affiliate_attributions a ON a.id=i.attribution_id WHERE i.code=upper($1)`, [String(code).trim()])).rows[0];
+    FROM interaction_refs i LEFT JOIN landing_pages p ON p.id=i.page_id LEFT JOIN affiliate_profiles ap ON ap.id=i.profile_id AND ap.tenant_id=i.tenant_id
+    LEFT JOIN affiliate_attributions a ON a.id=i.attribution_id WHERE i.tenant_id=${PLATFORM_TENANT} AND i.code=upper($1)`, [String(code).trim()])).rows[0];
   if (!r) fail(404, 'reference code not found', 'not_found');
   return { code: r.code, channel: r.channel, clicked_at: r.created_at, page_slug: r.page_slug, lead_id: r.lead_id && Number(r.lead_id),
     affiliate: r.profile_id ? { profile_id: Number(r.profile_id), name: r.affiliate_name, attribution_status: r.attribution_status,
@@ -1165,9 +1198,9 @@ async function leadStats(actor, { days = 30, page } = {}) {
   const d = Math.min(Math.max(parseInt(days, 10) || 30, 1), 365);
   const args = [d]; let pf = '';
   if (page) { const p = (await query(/^\d+$/.test(String(page)) ? 'SELECT id FROM landing_pages WHERE id=$1' : 'SELECT id FROM landing_pages WHERE slug=$1', [page])).rows[0]; if (!p) fail(404, 'page not found', 'not_found'); args.push(p.id); pf = ` AND page_id=$2`; }
-  const byStatus = (await query(`SELECT status, count(*)::int AS n FROM hub_leads WHERE deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND created_at > now() - make_interval(days => $1)${pf} GROUP BY status`, args)).rows;
-  const bySource = (await query(`SELECT source, count(*)::int AS n FROM hub_leads WHERE deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND created_at > now() - make_interval(days => $1) AND status<>'spam'${pf} GROUP BY source`, args)).rows;
-  const byPage = (await query(`SELECT p.slug, count(*)::int AS n FROM hub_leads l JOIN landing_pages p ON p.id=l.page_id WHERE l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.archived_at IS NULL AND l.created_at > now() - make_interval(days => $1) AND l.status<>'spam'${pf.replace('page_id', 'l.page_id')} GROUP BY p.slug ORDER BY n DESC LIMIT 20`, args)).rows;
+  const byStatus = (await query(`SELECT status, count(*)::int AS n FROM hub_leads WHERE tenant_id=${PLATFORM_TENANT} AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND created_at > now() - make_interval(days => $1)${pf} GROUP BY status`, args)).rows;
+  const bySource = (await query(`SELECT source, count(*)::int AS n FROM hub_leads WHERE tenant_id=${PLATFORM_TENANT} AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND created_at > now() - make_interval(days => $1) AND status<>'spam'${pf} GROUP BY source`, args)).rows;
+  const byPage = (await query(`SELECT p.slug, count(*)::int AS n FROM hub_leads l JOIN landing_pages p ON p.id=l.page_id WHERE l.tenant_id=${PLATFORM_TENANT} AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.archived_at IS NULL AND l.created_at > now() - make_interval(days => $1) AND l.status<>'spam'${pf.replace('page_id', 'l.page_id')} GROUP BY p.slug ORDER BY n DESC LIMIT 20`, args)).rows;
   const subs = (await query(`SELECT count(*) FILTER (WHERE NOT is_spam)::int AS valid, count(*) FILTER (WHERE is_spam)::int AS spam FROM form_submissions WHERE deleted_at IS NULL AND created_at > now() - make_interval(days => $1)${pf}`, args)).rows[0];
   const wa = (await query(`SELECT count(*)::int AS n FROM tracking_events WHERE type='whatsapp_click' AND NOT is_bot AND at > now() - make_interval(days => $1)${pf}`, args)).rows[0].n;
   const referrals = (await query(`SELECT count(*)::int AS n FROM referrals r JOIN hub_leads l ON l.id=r.lead_id WHERE r.created_at > now() - make_interval(days => $1)${pf.replace('page_id', 'l.page_id')}`, args)).rows[0].n;
@@ -1180,7 +1213,7 @@ async function leadStats(actor, { days = 30, page } = {}) {
 async function siteRequestStats(actor, { days = 30 } = {}) {
   requirePerm(actor, 'leads.read');
   const d = Math.min(Math.max(parseInt(days, 10) || 30, 1), 365);
-  const base = `FROM hub_leads l WHERE l.status<>'spam' AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.archived_at IS NULL AND l.created_at > now() - make_interval(days => $1)
+  const base = `FROM hub_leads l WHERE l.tenant_id=${PLATFORM_TENANT} AND l.status<>'spam' AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.archived_at IS NULL AND l.created_at > now() - make_interval(days => $1)
     AND EXISTS (SELECT 1 FROM form_submissions fs JOIN forms ff ON ff.id=fs.form_id WHERE fs.lead_id=l.id AND fs.deleted_at IS NULL AND ff.key='site-request')`;
   const t = (await query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE l.status='new')::int AS new,
       count(*) FILTER (WHERE l.status IN ('new','contacted','qualified','proposal','negotiation'))::int AS open,
@@ -1215,5 +1248,5 @@ async function updateLeadSettings(actor, input = {}) {
   return tx(async (db) => { await putSetting(db, 'hub_leads', next); await audit(db, actor, 'settings.hub_leads', { entityType: 'setting', entityId: 'hub_leads', before: cur, after: next }); return next; });
 }
 
-module.exports = { STATUSES, SOURCES, PRIORITIES, OPEN, PIPELINE, BOARD_STAGES, submitForm, whatsappClick, intake, lockReferral, listLeads, getLead, updateLead, addNote, convertLead, mergeLead, deleteLead, restoreLead, archiveLead, unarchiveLead, remindStaleLeads, createLead, checkDuplicate, logEvent, markContacted, createReminder, updateReminder, remindDueReminders, cancelLeadReminders, board, metrics, draftTemplates, prioritySuggestion, lookupRef, exportLeads, leadStats, siteRequestStats,
+module.exports = { STATUSES, SOURCES, PRIORITIES, OPEN, PIPELINE, BOARD_STAGES, presentLead, presentReminder, prioritySuggestion, resolveTenantId, PLATFORM_TENANT, cleanText, normPhone, parseMoney, moneyOrNull, activity, leadMoney, submitForm, whatsappClick, intake, lockReferral, listLeads, getLead, updateLead, addNote, convertLead, mergeLead, deleteLead, restoreLead, archiveLead, unarchiveLead, remindStaleLeads, createLead, checkDuplicate, logEvent, markContacted, createReminder, updateReminder, remindDueReminders, cancelLeadReminders, board, metrics, draftTemplates, prioritySuggestion, lookupRef, exportLeads, leadStats, siteRequestStats,
   listAssignees, getLeadSettings, updateLeadSettings, leadsSettings };

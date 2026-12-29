@@ -1,5 +1,47 @@
 # Changelog
 
+## [Unreleased] — 2026-12-29 (orders & leads panel parity: exact admin copy)
+
+- Orders/inquiries: the tenant page is now a near-verbatim copy of the
+  super-admin requests inbox (kind/status chips, search and filters,
+  bulk actions, CSV export, pagination) with the rich detail (visit
+  journey, convert inquiry to order from the tenant's own catalogue,
+  tenant Tap payment link with an honest unconfigured state, email reply
+  recorded `skipped` when mail is unconfigured). Backend
+  `backend/src/modules/saas/requests-panel.js` mirrors admin shapes
+  under `/api/app/requests*`, tenant-scoped (foreign id 404, joins only
+  inside the tenant); migration `075_requests_tenant_parity` adds
+  `assigned_tenant_user_id` (tenant team, never a platform hub user) and
+  the `skipped` request-message status. Tests: DB 11/11 + structural
+  9/9 on isolated PostgreSQL.
+- Leads CRM: the tenant page is now the admin pipeline — drag board
+  with the seven admin stages, funnel metrics, list with chips/search/
+  filters, rich detail (follow-up, reminders, duplicate merge, convert
+  to customer + opportunity and the linked customer detail). Backend
+  `backend/src/modules/saas/leads-panel.js` mirrors admin shapes under
+  `/api/app/leads*` and `/api/app/customers/:id`, tenant-scoped;
+  migration `076_leads_tenant_parity` adds the tenant assignee column
+  and `tenant_id` on opportunities/WhatsApp interaction references.
+  Intake isolation fixed: the same email at two tenants is two separate
+  leads, and platform admin reads only the platform tenant's leads.
+  Tests: DB 8/8 + structural 8/8 on isolated PostgreSQL.
+- Visual review fixes (same pass): the super-admin requests inbox now
+  reads the platform tenant only (list/stats/detail/bulk/attention/
+  reminders/inbound matching — tenant orders no longer appear in admin);
+  tenant leads/customer header actions restored (shell arity), orders
+  KPI card matches admin, order money no longer renders «ليس رقمًا»,
+  lead proposal/negotiation statuses are Arabic in the request hero,
+  and the tenant detail grid no longer blows out past 390px on mobile.
+- Honest remaining differences (named in `docs/PANEL-PARITY.md`): no
+  daily reminder engine for tenant requests; tenant orders CSV exports
+  the filtered set; visit-journey totals cover tenant orders only; the
+  WhatsApp reference is lookup-only (no one-click generation); the lead
+  marketer column usually reads «بدون مسوق» (no marketer); email/invoice
+  buttons open their pages without a deep link. Visual side-by-side
+  review: `screenshots/orders-leads-parity-2026-12-29/` (orders, leads
+  board, order/inquiry detail, lead detail and a main dialog from each
+  page; admin vs tenant, 1440 + 390, identical labelled demo data).
+
 ## [Unreleased] — 2026-12-29 (content parity frontend: exact admin copy)
 
 - Tenant calendar/blog/social/media/commands and the blog & social tab of

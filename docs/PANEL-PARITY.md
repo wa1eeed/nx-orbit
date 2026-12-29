@@ -1,6 +1,6 @@
 # Panel parity — admin panel vs client (tenant) panel
 
-Updated 2026-12-29 (content pass: calendar, blog, social, media). Owner
+Updated 2026-12-29 (orders & leads pass; content pass before it). Owner
 standard is exact match — same design, mechanism, workflow, button
 places, tabs and order, page layout and element order; the only allowed
 differences are tenant data/plan and named super-admin-only surfaces.
@@ -51,12 +51,12 @@ platform-wide; **gap** = known remaining difference, named honestly.
 | Blog | Blog | match | Header actions + executor chooser, countdown tiles, KPI strip, in-page tabs with counters (articles/share/guides/runs/settings), review cards, topic plan, share tab, guides with versions/diff, run log, stream settings, full article editor (blocks, both languages, cover picker, SEO preview, readiness, versions, publish dialog, withdraw). |
 | Social media | Social | match | Header actions, channel countdown tiles, KPI strip, in-page tabs with counters, topic plan + dialog, post dialog (media/thread/concept/sound), failed retry, channel/time filters. Tenant Buffer; no local publish claim. |
 | Media library | Media | match | Header upload/register dialogs (25MB, alt ar/en), displayed/orphan tabs, kind chips, usage tags, video preview, orphan select/delete/keep under tenant policy. |
-| Orders (requests) | Orders | adapted | How-it-works, KPI strip, orders + inquiries tables, fulfilment editor, status workflow, detail page. Admin CSV export + bulk actions not mirrored (gap). |
+| Orders (requests) | Orders | match | Near-verbatim copy of the admin requests inbox: kind/status chips, search/filters, bulk actions, CSV export, pagination, rich detail (visit journey, convert inquiry to order, tenant Tap payment link with honest unconfigured state, email reply recorded `skipped` when mail is unconfigured). Remaining named differences: no daily reminder engine for tenant requests; CSV exports the filtered set; visit-journey totals cover tenant orders only; email/invoice buttons open their pages without a deep link. |
 | Digital services | Services | match | `catalogueView` restored (it was missing — services/products/plans pages crashed). |
 | Products | Products | match | Same catalogue workflow. |
 | Subscriptions (plans sold) | Plans | match | Same catalogue workflow. |
 | Bookings | Bookings | adapted | Booking services + bookings. Card hold/deposit/auto-refund/WhatsApp reminders/multi-branch remain deferred by owner decision. |
-| Leads CRM | Leads | adapted | List/detail/convert/notes/archive. Admin pipeline/funnel depth not fully mirrored (gap). |
+| Leads CRM | Leads | match | Admin pipeline copied: drag board with the seven admin stages, funnel, list chips/search/filters, rich detail (follow-up/reminders, duplicate merge, convert to customer + opportunity, linked customer detail). Intake isolation: same email at two tenants = two leads; admin reads platform tenant only. Remaining named differences: WhatsApp reference lookup-only (no one-click generation); marketer column usually «بدون مسوق»; email/invoice buttons open their pages without a deep link. |
 | Emails | Emails | adapted | Compose to own contacts only, campaigns, honest skipped state when mailer unconfigured. Fixed `mailer.status().catch is not a function` 500. |
 | Customers | Customers | match | List + detail. |
 | Forms | Forms | match | Forms + submissions. |
@@ -110,8 +110,12 @@ settings mobile overflow (48px) pre-exists.
 
 ## Known remaining gaps (not claimed as parity)
 
-Orders CSV/bulk; leads
-pipeline depth; links destination picker/presets/marketer binding/
+No daily reminder engine for tenant requests; tenant
+orders CSV exports the filtered set; visit-journey totals cover tenant
+orders only; lead WhatsApp reference is lookup-only (no one-click
+generation); lead marketer column usually reads «بدون مسوق»; email/
+invoice buttons open their pages without a deep link; links destination
+picker/presets/marketer binding/
 preview/click split; campaigns pickers/ROI funnel; analytics
 drill-down/CSV/journey/heatmap; verification templates/plan preview/
 watchlists; marketer application pipeline/terms/groups; referral
@@ -149,3 +153,29 @@ storage/Claude status rows). Honest limits: blog-keys and Claude link
 are platform infrastructure; youtube/snapchat/whatsapp are social
 accounts, not Buffer publishing channels; no post is marked published
 without the tenant's own Buffer delivery.
+
+## Orders & leads pass (2026-12-29)
+
+Tenant orders/inquiries and leads CRM are near-verbatim copies of the
+admin requests inbox and CRM pipeline (chips, search/filters, bulk
+actions, CSV, pagination, drag board with the seven admin stages,
+funnel, rich order/inquiry and lead details, convert inquiry to order,
+convert lead to customer + opportunity, duplicate merge, reminders).
+Backend `requests-panel.js` / `leads-panel.js` mirror admin shapes
+under `/api/app/requests*`, `/api/app/leads*`, `/api/app/customers/:id`,
+tenant-scoped (foreign id 404); migrations `075_requests_tenant_parity`
+and `076_leads_tenant_parity` add tenant-team assignees (never platform
+hub users), the `skipped` request-message status, and `tenant_id` on
+opportunities/WhatsApp interaction references. Intake isolation: the
+same email at two tenants is two separate leads; platform admin reads
+only the platform tenant (leads and requests alike — admin list/stats/
+detail/bulk/attention/reminders/inbound are platform-scoped). Honest states: tenant Tap payment link shows
+unconfigured when Tap is not set up; email replies are recorded
+`skipped` when mail is unconfigured — nothing claims a send/payment
+that did not happen. Tests on isolated PostgreSQL: requests DB 11/11 +
+structural 9/9, leads DB 8/8 + structural 8/8. Screenshots:
+`screenshots/orders-leads-parity-2026-12-29/` (orders list, leads drag
+board, order/inquiry detail, lead detail, a main dialog from each page;
+admin vs tenant, 1440 + 390, identical labelled demo data, side-by-side
+sheets). Remaining named differences are listed in the inventory rows
+and Known remaining gaps above.

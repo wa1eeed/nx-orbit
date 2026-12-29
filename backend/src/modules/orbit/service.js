@@ -552,20 +552,18 @@ function requireContact(c) {
 }
 async function submitToInbox(formKey, data, meta, path) {
   const LD = require('../leads/service');
-  const out = await LD.submitForm({ key: formKey, body: data, ip: meta.ip, ua: meta.ua,
+  // The tenant travels INTO the intake (2026-12-29 leads parity): the
+  // submission and its lead are created inside this tenant, and the
+  // duplicate/customer match only ever sees this tenant's records. The
+  // old shape created both on the platform tenant and re-attributed
+  // them afterwards, which merged a repeat contact into whichever
+  // business they had contacted last.
+  const tenantId = meta.tenant_id || await tenantIdOf(meta);
+  const out = await LD.submitForm({ key: formKey, body: data, ip: meta.ip, ua: meta.ua, tenantId,
     acceptLanguage: meta.acceptLanguage, path, query: meta.query || {}, referrer: meta.referrer, ownHost: meta.ownHost });
   if (!out.ref) fail(400, 'the submission was not accepted');
-  const sub = (await query('SELECT id, ref_code, lead_id, data FROM form_submissions WHERE ref_code=$1', [out.ref])).rows[0];
+  const sub = (await query('SELECT id, ref_code, lead_id, data, tenant_id FROM form_submissions WHERE ref_code=$1 AND tenant_id=$2', [out.ref, tenantId])).rows[0];
   if (!sub) fail(500, 'submission stored without a reference', 'internal');
-  if (meta.tenant_id) {
-    await query('UPDATE form_submissions SET tenant_id=$2 WHERE id=$1', [sub.id, meta.tenant_id]);
-    sub.tenant_id = meta.tenant_id;
-    // The lead created from this submission belongs to the same tenant.
-    if (sub.lead_id) {
-      await query('UPDATE hub_leads SET tenant_id=$2 WHERE id=$1', [sub.lead_id, meta.tenant_id])
-        .catch(() => {});
-    }
-  }
   return sub;
 }
 /** Tenant affiliate referral: a partner code (?ref=CODE) on a tenant order
@@ -1203,4 +1201,6 @@ module.exports = { FULFILLMENT, FULFILLMENT_AR, FULFILLMENT_AR_PHYSICAL, THEMES,
   createBooking, listBookings, updateBookingStatus,
   inquiry, checkout, subscribe, createCharge, applyCharge, orderByToken, payWithToken, convertInquiry, newPaymentLink,
   updateOrder, orderBundle, orderSummaries, totalsFor, siteUrl, blogUrl,
+  // shared with the tenant requests panel (same convert/link/fulfilment core)
+  buildLines, insertOrder, decrementStock, activateSubscription, newToken, hashToken,
   tenantBlog, tenantBlogArticle, recordVisit, recordReferral, tapState };

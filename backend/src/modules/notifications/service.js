@@ -65,7 +65,23 @@ async function requestGone(submissionId) {
   return !r || !!r.deleted_at || !!r.lead_deleted_at || !!r.lead_archived_at || !!r.merged_into_id;
 }
 
+// A tenant's lead notices go to that tenant (bell + email), never to the
+// platform team: the payload/row tenant decides, and the link opens the
+// tenant panel. Platform leads keep the admin link and rules exactly.
+let platformTenantCache = null;
+async function platformTenantId() {
+  if (!platformTenantCache) {
+    const r = (await query("SELECT id FROM saas_tenants WHERE slug='orbit'")).rows[0];
+    platformTenantCache = r ? Number(r.id) : null;
+  }
+  return platformTenantCache;
+}
+const isTenantLead = (l) => !!(l && l.tenant_id
+  && platformTenantCache && Number(l.tenant_id) !== platformTenantCache);
+const leadLink = (l, id) => (isTenantLead(l) ? `#/leads/${id}` : `/admin/#/leads/${id}`);
+
 async function describe(ev) {
+  await platformTenantId();
   const p = ev.payload || {};
   if (ev.type === 'request.received') {
     const R = require('../requests/service');
@@ -129,13 +145,14 @@ async function describe(ev) {
       badge: 'تنبيه وسائط', subject: 'ملف يتيم سيُحذف تلقائيًا من R2 قريبًا' };
   }
   if (ev.type === 'lead.stale') {
-    const l = (await query(`SELECT ref_code, name, company, interest, status, assigned_to, next_follow_up_at, deleted_at, archived_at, merged_into_id FROM hub_leads WHERE id=$1`, [p.lead_id])).rows[0];
+    const l = (await query(`SELECT ref_code, name, company, interest, status, assigned_to, assigned_tenant_user_id, tenant_id, next_follow_up_at, deleted_at, archived_at, merged_into_id FROM hub_leads WHERE id=$1`, [p.lead_id])).rows[0];
     if (leadGone(l) || !['new', 'contacted', 'qualified', 'proposal', 'negotiation'].includes(l.status)) return null;
     const byDate = p.kind === 'follow_up';
     return { title: `تذكير بمتابعة العميل المحتمل ${l.ref_code}`, mailTitle: 'عميل محتمل يحتاج متابعة',
       body: byDate ? `حان موعد متابعة ${l.name || 'عميل محتمل'}${l.company ? ` من ${l.company}` : ''}. افتح ملفه وحدّث حالته أو موعد المتابعة.`
         : `لا حركة على ${l.name || 'عميل محتمل'}${l.company ? ` من ${l.company}` : ''} منذ أكثر من ${p.idle_days || 7} أيام. افتح ملفه وتابعه أو أغلقه.`,
-      link: `/admin/#/leads/${p.lead_id}`, assigned: l.assigned_to, extraEmails: [],
+      link: leadLink(l, p.lead_id), assigned: l.assigned_to, tenantId: Number(l.tenant_id),
+      tenantUserId: l.assigned_tenant_user_id && Number(l.assigned_tenant_user_id), extraEmails: [],
       sections: [{ title: 'العميل المحتمل', rows: [['المرجع', l.ref_code], ['الاسم', l.name], ['المنشأة', l.company], ['مهتم بـ', l.interest]] }],
       badge: `تذكير متابعة · ${l.ref_code}`, subject: `تذكير: متابعة العميل المحتمل ${l.ref_code}` };
   }
@@ -161,13 +178,14 @@ async function describe(ev) {
       badge: `تنبيه بريد · ${l.ref_code}`, subject: `${what}: ${l.ref_code}` };
   }
   if (ev.type === 'lead.reminder') {
-    const r = (await query(`SELECT r.body AS reminder_body, r.due_at, r.done_at, l.ref_code, l.name, l.company, l.interest, l.assigned_to, l.deleted_at, l.archived_at, l.merged_into_id
+    const r = (await query(`SELECT r.body AS reminder_body, r.due_at, r.done_at, l.ref_code, l.name, l.company, l.interest, l.assigned_to, l.assigned_tenant_user_id, l.tenant_id, l.deleted_at, l.archived_at, l.merged_into_id
       FROM lead_reminders r JOIN hub_leads l ON l.id=r.lead_id WHERE r.id=$1`, [p.reminder_id])).rows[0];
     if (!r || r.done_at || leadGone(r)) return null;
     const due = new Date(r.due_at).toLocaleString('ar-SA-u-nu-latn', { timeZone: 'Asia/Riyadh', dateStyle: 'medium', timeStyle: 'short' });
     return { title: `تذكير بمتابعة العميل المحتمل ${r.ref_code}`, mailTitle: 'حان موعد تذكير متابعة',
       body: `حان موعد التذكير الخاص بـ${r.name || 'عميل محتمل'}${r.company ? ` من ${r.company}` : ''}${r.reminder_body ? `: ${r.reminder_body}` : ''}. افتح ملفه وتابعه أو حدّث التذكير.`,
-      link: `/admin/#/leads/${p.lead_id}`, assigned: r.assigned_to, extraEmails: [],
+      link: leadLink(r, p.lead_id), assigned: r.assigned_to, tenantId: Number(r.tenant_id),
+      tenantUserId: r.assigned_tenant_user_id && Number(r.assigned_tenant_user_id), extraEmails: [],
       sections: [{ title: 'العميل المحتمل', rows: [['المرجع', r.ref_code], ['الاسم', r.name], ['المنشأة', r.company], ['مهتم بـ', r.interest], ['موعد التذكير', due], ['نص التذكير', r.reminder_body]] }],
       badge: `تذكير متابعة · ${r.ref_code}`, subject: `تذكير: متابعة العميل المحتمل ${r.ref_code}` };
   }
@@ -184,12 +202,16 @@ async function describe(ev) {
       badge: `تذكير متابعة · ${q.ref_code}`, subject: `تذكير: الطلب ${q.ref_code} ما زال بلا رد${c.name ? ` · ${c.name}` : ''}` };
   }
   if (ev.type === 'lead.created') {
-    const l = (await query(`SELECT l.ref_code, l.source, l.interest, l.assigned_to, l.deleted_at, l.archived_at, l.merged_into_id, p.slug, (SELECT f.settings FROM form_submissions s JOIN forms f ON f.id=s.form_id WHERE s.lead_id=l.id ORDER BY s.id LIMIT 1) AS form_settings
+    const l = (await query(`SELECT l.ref_code, l.source, l.interest, l.assigned_to, l.assigned_tenant_user_id, l.tenant_id, l.deleted_at, l.archived_at, l.merged_into_id, p.slug, (SELECT f.settings FROM form_submissions s JOIN forms f ON f.id=s.form_id WHERE s.lead_id=l.id AND s.tenant_id=l.tenant_id ORDER BY s.id LIMIT 1) AS form_settings
       FROM hub_leads l LEFT JOIN landing_pages p ON p.id=l.page_id WHERE l.id=$1`, [p.lead_id])).rows[0];
     if (leadGone(l)) return null;
     const where = l.slug ? ` · /landing/${l.slug}/` : '';
     return { title: `عميل محتمل جديد ${l.ref_code}`, body: `المصدر: ${l.source}${where}${l.interest ? ` · ${l.interest}` : ''}${p.referral ? ' · عن طريق مسوق' : ''}`,
-      link: `/admin/#/leads/${p.lead_id}`, assigned: l.assigned_to, extraEmails: ((l.form_settings || {}).notify_emails || []) };
+      link: leadLink(l, p.lead_id), assigned: l.assigned_to, tenantId: Number(l.tenant_id),
+      tenantUserId: l.assigned_tenant_user_id && Number(l.assigned_tenant_user_id),
+      // form notify_emails are a platform-form setting; never mail a
+      // tenant's lead details to platform addresses
+      extraEmails: isTenantLead(l) ? [] : ((l.form_settings || {}).notify_emails || []) };
   }
   if (ev.type === 'referral.registered') {
     const r = (await query(`SELECT r.status, ap.display_name, l.ref_code, l.deleted_at, l.archived_at, l.merged_into_id FROM referrals r JOIN affiliate_profiles ap ON ap.id=r.profile_id JOIN hub_leads l ON l.id=r.lead_id WHERE r.id=$1`, [p.referral_id])).rows[0];
@@ -278,11 +300,12 @@ async function recipients(rule, info) {
   return users;
 }
 
-const TENANT_EVENTS = ['content.problem', 'content.review', 'command.done', 'executor.changed', 'media.orphan_expiring'];
+const TENANT_EVENTS = ['content.problem', 'content.review', 'command.done', 'executor.changed', 'media.orphan_expiring', 'lead.created', 'lead.stale', 'lead.reminder'];
 async function handleTenant(ev, info, tid) {
   const users = (await query(
     `SELECT id, email FROM saas_tenant_users
-      WHERE tenant_id=$1 AND role IN ('owner','admin') AND status='active'`, [tid])).rows;
+      WHERE tenant_id=$1 AND status='active'
+        AND (role IN ('owner','admin') OR id=$2)`, [tid, info.tenantUserId || 0])).rows;
   let failed = null;
   for (const u of users) {
     const recipient = `tenant:${tid}:${u.id}`;
@@ -308,6 +331,23 @@ async function handleTenant(ev, info, tid) {
           { timeZone: 'Asia/Riyadh', dateStyle: 'medium', timeStyle: 'short' }) };
       const r = await mailer.send({ to: u.email, subject: info.subject || info.title,
         text: mailer.textOf(mail), html: mailer.noticeLayout(mail) }).catch(e => ({ ok: false, error: e.message }));
+      // Honest delivery record, mirroring the platform email channel:
+      // 'skipped' when mail is unconfigured, never claimed sent.
+      const status = r.ok ? 'sent' : r.skipped ? 'skipped' : 'failed';
+      const recip = `tenant:${tid}:${u.email}`;
+      const err = r.ok ? null
+        : String(r.error || r.status || (r.skipped ? 'mail not configured' : 'failed')).slice(0, 300);
+      const upd = await query(
+        `UPDATE notification_deliveries SET status=$3, attempts=attempts+1,
+           last_error=$4, sent_at=CASE WHEN $3='sent' THEN now() ELSE sent_at END
+          WHERE event_id=$1 AND channel='email' AND recipient=$2 RETURNING id`,
+        [ev.id, recip, status, err]).catch(() => ({ rows: [] }));
+      if (!upd.rows[0]) {
+        await query(
+          `INSERT INTO notification_deliveries(event_id, rule_id, channel, recipient, status, attempts, last_error, sent_at)
+           VALUES ($1, NULL, 'email', $2, $3, 1, $4, CASE WHEN $3='sent' THEN now() END)`,
+          [ev.id, recip, status, err]).catch(() => {});
+      }
       if (!r.ok && !r.skipped) failed = new Error(`tenant email to ${u.email} failed`);
     }
   }
@@ -317,9 +357,10 @@ async function handle(ev) {
   const info = await describe(ev);
   if (!info) return;
   const p = ev.payload || {};
-  if (TENANT_EVENTS.includes(ev.type) && p.tenant_id) {
+  if (TENANT_EVENTS.includes(ev.type) && (p.tenant_id || info.tenantId)) {
     const platform = await require('../content/scope').platformTenantId();
-    if (Number(p.tenant_id) !== platform) return handleTenant(ev, info, Number(p.tenant_id));
+    const tid = Number(p.tenant_id || info.tenantId);
+    if (tid !== platform) return handleTenant(ev, info, tid);
   }
   const rules = (await query(`SELECT * FROM notification_rules WHERE event_type=$1 AND active`, [ev.type])).rows;
   let failed = null;

@@ -172,8 +172,8 @@ router.get('/overview', A(async (a) => {
   }
   if (a.permissions.has('leads.read')) {
     out.leads = (await query(`SELECT count(*) FILTER (WHERE status='new')::int AS new, count(*) FILTER (WHERE created_at > now() - interval '7 days' AND status<>'spam')::int AS week,
-      count(*) FILTER (WHERE status='new' AND assigned_to IS NULL)::int AS unassigned FROM hub_leads WHERE deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL`)).rows[0];
-    out.recent_leads = (await query(`SELECT id, ref_code, name, company, interest, source, status, created_at FROM hub_leads WHERE status<>'spam' AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL ORDER BY created_at DESC LIMIT 6`)).rows;
+      count(*) FILTER (WHERE status='new' AND assigned_to IS NULL)::int AS unassigned FROM hub_leads WHERE tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit') AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL`)).rows[0];
+    out.recent_leads = (await query(`SELECT id, ref_code, name, company, interest, source, status, created_at FROM hub_leads WHERE tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit') AND status<>'spam' AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL ORDER BY created_at DESC LIMIT 6`)).rows;
   }
   if (a.permissions.has('affiliates.read')) out.affiliates = (await query(`SELECT count(*) FILTER (WHERE status='pending_approval')::int AS pending, count(*) FILTER (WHERE status='active')::int AS active FROM affiliate_profiles`)).rows[0];
   if (a.permissions.has('payments.read')) out.finance = await FN.financeOverview(a);
@@ -188,7 +188,7 @@ router.get('/overview', A(async (a) => {
       FROM visits WHERE NOT is_bot AND started_at >= now() - interval '60 days'`)).rows[0];
     out.series = (await query(`SELECT to_char(d, 'YYYY-MM-DD') AS day,
         (SELECT count(*)::int FROM visits v WHERE NOT v.is_bot AND v.started_at >= d AND v.started_at < d + interval '1 day') AS visits,
-        (SELECT count(*)::int FROM hub_leads l WHERE l.status <> 'spam' AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.created_at >= d AND l.created_at < d + interval '1 day') AS leads
+        (SELECT count(*)::int FROM hub_leads l WHERE l.tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit') AND l.status <> 'spam' AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.created_at >= d AND l.created_at < d + interval '1 day') AS leads
       FROM generate_series(date_trunc('day', now() AT TIME ZONE 'Asia/Riyadh') - interval '13 days',
         date_trunc('day', now() AT TIME ZONE 'Asia/Riyadh'), interval '1 day') d0,
         LATERAL (SELECT (d0 AT TIME ZONE 'Asia/Riyadh') AS d) x ORDER BY d`)).rows;
@@ -197,7 +197,7 @@ router.get('/overview', A(async (a) => {
       count(*) FILTER (WHERE created_at >= now() - interval '60 days' AND created_at < now() - interval '30 days')::int AS prev,
       count(*) FILTER (WHERE status='qualified')::int AS qualified, count(*) FILTER (WHERE status='converted')::int AS converted,
       count(*) FILTER (WHERE status='contacted')::int AS contacted
-    FROM hub_leads WHERE status <> 'spam' AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL`)).rows[0]);
+    FROM hub_leads WHERE tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit') AND status <> 'spam' AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL`)).rows[0]);
   if (out.finance) {
     const m = (await query(`SELECT currency, count(*)::int AS n, sum(amount)::text AS gross,
         (sum(amount) - coalesce(sum((SELECT sum(r.amount) FROM refund_records r WHERE r.payment_id = p.id)), 0))::text AS collected
@@ -218,7 +218,7 @@ router.get('/overview', A(async (a) => {
       (SELECT count(*)::int FROM orbit_orders WHERE created_at >= now() - interval '30 days') AS orders_30d,
       (SELECT count(*)::int FROM orbit_orders WHERE fulfillment_status='awaiting_payment') AS orders_awaiting,
       (SELECT coalesce(sum(total),0)::text FROM orbit_orders WHERE paid_at >= (date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh')) AS collected_month,
-      (SELECT count(*)::int FROM form_submissions s JOIN forms f ON f.id=s.form_id WHERE f.key='orbit-inquiry' AND s.created_at >= now() - interval '30 days') AS inquiries_30d,
+      (SELECT count(*)::int FROM form_submissions s JOIN forms f ON f.id=s.form_id WHERE f.key='orbit-inquiry' AND s.tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit') AND s.created_at >= now() - interval '30 days') AS inquiries_30d,
       (SELECT count(*)::int FROM orbit_bookings WHERE status='confirmed' AND starts_at >= now()) AS bookings_upcoming,
       (SELECT count(*)::int FROM orbit_client_subscriptions WHERE status='active') AS subscriptions_active,
       (SELECT count(*)::int FROM orbit_products WHERE status='published') AS catalogue_published,

@@ -27,6 +27,8 @@ const B = require('./billing');
 const ACC = require('./accounts');
 const PANEL = require('./panel');
 const CONTENT_PANEL = require('./content-panel');
+const REQUESTS_PANEL = require('./requests-panel');
+const LEADS_PANEL = require('./leads-panel');
 const DESIGN = require('./design');
 
 const COOKIE = 'orbit_tenant';
@@ -174,6 +176,12 @@ const notFound = (what) => S.fail(404, `${what} not found`, 'not_found');
 // Admin-shape content API first, so /content/overview etc. win over the
 // legacy /content/:id below and the thin panel surfaces.
 CONTENT_PANEL.mount(app, A);
+// Admin-shape requests inbox (orders + inquiries) next, so it wins over the
+// legacy thin request/order handlers in panel/panel-parity below.
+REQUESTS_PANEL.mount(app, A);
+// Admin-shape leads pipeline + linked customer detail next, so it wins
+// over the legacy thin lead/customer handlers in panel/panel-parity.
+LEADS_PANEL.mount(app, A);
 
 app.get('/dashboard', A(async (req) => PANEL.overview(req)));
 app.get('/entitlements', A(async (req) => ({ ok: true, plan: req.ent.plan,

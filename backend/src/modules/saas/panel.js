@@ -399,57 +399,7 @@ function mount(app, A) {
        S.clean(b.message, 4000), `tenant:${req.tenantUser.email}`])).rows[0];
     return { ok: true, item: presentLead(row) };
   }));
-  app.put('/requests/:id/status', A(async (req) => {
-    const status = ['new', 'in_progress', 'waiting_customer', 'done', 'closed', 'spam']
-      .includes((req.body || {}).status) ? req.body.status : null;
-    if (!status) S.fail(400, 'valid status is required');
-    const row = (await query(
-      `UPDATE form_submissions SET status=$3, updated_at=now()
-        WHERE tenant_id=$1 AND id=$2 AND deleted_at IS NULL RETURNING id, ref_code, status`,
-      [req.tenant.id, idOf(req.params.id) || 0, status])).rows[0];
-    if (!row) notFound('request');
-    return { ok: true, item: { id: Number(row.id), ref_code: row.ref_code, status: row.status } };
-  }));
-  // Order fulfilment from the panel (same rules as the super-admin inbox).
-  app.put('/orders/:id', A(async (req) => {
-    const b = req.body || {};
-    const next = b.fulfillment_status;
-    if (!['awaiting_payment', 'in_progress', 'waiting_customer', 'shipped',
-          'delivered', 'cancelled', 'refunded'].includes(next)) {
-      S.fail(400, 'valid fulfillment_status is required');
-    }
-    const order = (await query(
-      'SELECT * FROM orbit_orders WHERE tenant_id=$1 AND submission_id=$2',
-      [req.tenant.id, idOf(req.params.id) || 0])).rows[0];
-    if (!order) notFound('order');
-    if (next === 'refunded' && !order.paid_at) S.fail(400, 'only a paid order can be marked refunded');
-    if (['in_progress', 'shipped', 'delivered'].includes(next) && !order.paid_at
-        && order.fulfillment_status === 'awaiting_payment' && !b.allow_unpaid) {
-      S.fail(400, 'this order is not paid yet; confirm payment first or pass allow_unpaid');
-    }
-    await tx(async (db) => {
-      await db.query(
-        `UPDATE orbit_orders SET fulfillment_status=$3,
-           delivery_note=CASE WHEN $4::text IS NULL THEN delivery_note ELSE $4 END,
-           delivery_url=CASE WHEN $5::text IS NULL THEN delivery_url ELSE $5 END,
-           updated_at=now() WHERE tenant_id=$1 AND submission_id=$2`,
-        [req.tenant.id, order.submission_id, next,
-         b.delivery_note === undefined ? null : S.clean(b.delivery_note, 2000) || '',
-         b.delivery_url === undefined ? null : httpsUrl(b.delivery_url) || '']);
-      await db.query(
-        `INSERT INTO request_events(submission_id, actor_label, kind, body, data)
-         VALUES ($1,$2,'order',$3,$4)`,
-        [order.submission_id, `tenant:${req.tenantUser.email}`,
-         `حالة تنفيذ الطلب: ${next}.`, { from: order.fulfillment_status, to: next }]);
-      if (['cancelled', 'refunded'].includes(next)) {
-        await db.query(
-          `UPDATE orbit_client_subscriptions SET status='cancelled', updated_at=now()
-            WHERE tenant_id=$1 AND submission_id=$2 AND status <> 'cancelled'`,
-          [req.tenant.id, order.submission_id]);
-      }
-    });
-    return { ok: true, id: Number(order.submission_id), fulfillment_status: next };
-  }));
+  // Request status + order fulfilment live in ./requests-panel (admin inbox parity).
   app.put('/bookings/:id/status', A(async (req) => {
     gate(req, 'bookings');
     const status = ['confirmed', 'cancelled', 'attended', 'no_show']
