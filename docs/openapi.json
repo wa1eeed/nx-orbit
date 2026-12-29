@@ -9925,6 +9925,80 @@
           }
         }
       }
+    },
+    "/api/app/analytics/overview": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Analytics 360 overview (tenant-scoped): KPIs, channels, pages, sources & campaigns, recent visits, and attribution_reading — first referral (commission, unchanged) beside last source before purchase (analytical only, owner 2026-12-30) [analytics]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/app/tracking/policy": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "New attribution policy version (window). model=last_touch is analytical only: returns the current first-touch policy unchanged with analytical_only=true and creates no version; commission stays with the first referral [tracking]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {

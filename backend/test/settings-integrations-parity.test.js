@@ -405,7 +405,9 @@ test('tracking: merge writer, policy versions, tenant consumption', async () => 
   assert.equal(policies.find(p => p.is_current).window_days, 60);
   const last = await call('/api/app/tracking/policy', { method: 'POST', cookie: A.cookie,
     body: { model: 'last_touch', window_days: 30 } });
-  assert.equal(last.status, 400, 'unsupported model refused honestly');
+  assert.equal(last.status, 200, JSON.stringify(last.json));
+  assert.equal(last.json.analytical_only, true, 'last_touch is analytical only');
+  assert.equal(last.json.policy.window_days, 60, 'policy/window unchanged');
 });
 
 test('secret reveal: tap/buffer/blog/instant, password, audit, attempt limit', async () => {

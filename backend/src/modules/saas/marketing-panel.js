@@ -828,7 +828,11 @@ function mountAnalytics(app, A) {
       pages: pages.rows.map(p => ({ ...p, label: p.title || p.path })),
       entry_pages: entries.rows.map(p => ({ ...p, label: p.path,
         bounce_rate: pct(p.bounces, p.visits) })),
-      sources: sources.rows, referrers: referrers.rows, devices: devices.rows,
+      sources: sources.rows,
+      attribution_reading: await require('../analytics/attribution-reading')
+        .attributionReading({ tenantId: tidOf(req), platform: false,
+          from: r.from, to: r.to, showCommission: true }),
+      referrers: referrers.rows, devices: devices.rows,
       browsers: browsers.rows, os: os.rows, countries: countries.rows,
       cities: cities.rows, languages: langs.rows, heatmap: heat.rows,
       truncated: { pages: pages.rows.length >= 200, entry_pages: entries.rows.length >= 100, sources: sources.rows.length >= 300, referrers: referrers.rows.length >= 50 },
@@ -965,7 +969,8 @@ function mountAnalytics(app, A) {
       note_codes: ['exclusions', 'collected_money', 'attribution_models'],
       notes: ['البوتات والعملاء المكررون والمزعجون مستبعدون، وكل عميل محتمل يُحسب مرة واحدة.',
         'المحصّل طلبات متجر مدفوعة بتاريخ الدفع؛ مع حملة أو فلتر تُحسب فقط الطلبات المثبت انتماؤها لها.',
-        'زيارات الحملة تطابق utm_campaign مع معرّف الحملة.'] };
+        'زيارات الحملة تطابق utm_campaign مع معرّف الحملة.',
+        'العمولة لأول إحالة كما هي؛ «آخر مصدر قبل الشراء» في المصادر والحملات تحليلي فقط ولا يغيّر عمولة أحد.'] };
   }));
   app.get('/analytics/breakdown', A(async (req) => {
     gate(req, 'analytics');

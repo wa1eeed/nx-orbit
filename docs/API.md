@@ -180,6 +180,15 @@ Full list with summaries in [openapi.json](openapi.json):
   merge read-only with `o{id}` detail ids. All tenant-scoped
   (foreign id = 404), module-gated (`403 upgrade_required`), writes
   manager-only.
+  Analytics overview (`GET /api/app/analytics/overview`, admin mirror
+  `GET /api/hub/analytics/overview`) carries `attribution_reading`
+  (2026-12-30): first referral (commission model
+  `first_valid_touch`, unchanged) beside last source before purchase
+  (`last_touch_analytical_only: true`) — purchases/collected SAR per
+  first marketer and per last recorded source/campaign, recorded rows
+  only, period-only. `POST .../tracking/policy` with
+  `model: 'last_touch'` returns the current policy unchanged with
+  `analytical_only: true` and creates no version.
 - **Super admin** `/api/hub/saas/*` — tenants, suspend/activate, plan,
   overrides, plans, billing (+ run-cycle, mark-paid, void), audit. The
   wider hub API is generated in `docs/admin/reference/HTTP_ROUTES.md`.

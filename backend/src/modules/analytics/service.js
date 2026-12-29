@@ -8,7 +8,9 @@
  *  - money is collected money only (confirmed payments minus refunds); there is no
  *    contract-value field, so "contracted" is not mixed in;
  *  - two attribution views are labelled separately: page/source = where the lead
- *    converted (lead-source model); affiliate = the locked referral (first valid touch).
+ *    converted (lead-source model); affiliate = the locked referral (first valid
+ *    touch, commission). Last source before purchase (analytics overview,
+ *    attribution_reading) is analytical only (owner 2026-12-30).
  *  - conversion rates are computed from real counts; nothing is assumed (§12). */
 const { query } = require('../../db/pool');
 const { requirePerm, can } = require('../../core/actor');
@@ -127,7 +129,7 @@ async function funnel(actor, f = {}) {
     notes: [
       'Bots, spam and duplicate leads are excluded. Each lead counts once.',
       'Money is collected money: confirmed payments minus refunds, by payment date. There is no contract value in the Hub, so nothing contracted is mixed in.',
-      'Page and source views use the lead-source model (where the lead converted). Affiliate views use the locked referral (first valid touch, 90-day policy).',
+      'Page and source views use the lead-source model (where the lead converted). Commission stays with the locked first referral (first valid touch, 90-day policy); last source before purchase in sources & campaigns is analytical only and changes no commission.',
       ...(sc.productId ? ['The product filter applies to payments only: leads and traffic are not linked to a product.'] : []),
     ],
   };

@@ -245,7 +245,7 @@ leads intake, tracking, security, notifications) are consumed for real.
 Named remaining differences: tenant 2FA unavailable; storage adapted
 (no R2 keys); platform Resend key and Claude API/public-assistant tabs
 super-admin; blog keys platform-only with honest local-blog card;
-`last_touch` attribution model not implemented (refused honestly);
+`last_touch` was refused honestly then; superseded 2026-12-30 (analytical reading, see below);
 campaign webhook events not in the tenant event list yet.
 Tests: settings-integrations 14/14, mcp-audit-notifications 7/7,
 structural 12/12, related suites 195 pass on isolated PostgreSQL.
@@ -265,8 +265,7 @@ names — fixed. Tenant 2FA matched to admin (migration 093); admin MFA
 attempt counting fixed to commit on failure. Sales gaps closed:
 per-tenant request reminders incl. lead-less requests, deep links,
 WhatsApp reference generation, admin-identical leads CSV, visit-journey
-totals, campaign webhook events; `last_touch` refused identically to
-admin. Marketing/finance gaps closed: tenant public affiliate page
+totals, campaign webhook events; `last_touch` refused identically to admin then; superseded 2026-12-30 (analytical reading, see below). Marketing/finance gaps closed: tenant public affiliate page
 `/{username}/affiliate` (migration 094), group rate in commission math
 (rule > group > program), unified net base, honest legacy paid display,
 real marketer attribution, campaign ROI on proven attribution,
@@ -292,3 +291,29 @@ Known honest limits: language is only known from an `/ar` or `/en` path;
 country/city only when local geo recorded them; historical legacy rows are merged by migration 095 (rows referenced by
 append-only attribution touchpoints stay as their own session); sender address remains the platform
 verified address with the tenant name until the tenant domain is verified.
+
+## Last source before purchase + journey prominence (2026-12-30)
+
+Owner decision: commission stays with the first referral exactly as
+before (first valid touch, 90-day window); «آخر مصدر قبل الشراء» is an
+analytical reading only. Both panels show the identical card in the
+identical place (analytics → sources & campaigns, between
+channels/referrers and the detailed source tree): first-referral
+purchases/collected/recorded commission beside last-source
+(source/campaign/last marketer touch) purchases/collected, plain
+Arabic explanation that the last source changes no one's commission.
+One shared read model (`modules/analytics/attribution-reading.js`)
+serves `attribution_reading` on both overview endpoints; recorded
+rows only, explicit not-recorded bucket, period-only, strict tenant
+isolation (foreign visitor 404, platform admin platform-only).
+`model: 'last_touch'` on both policy endpoints no longer refuses: it
+returns the current first-touch policy unchanged
+(`analytical_only: true`), creates no version, changes no window; the
+tracking-policy page in both panels explains and links to the
+reading. The «رحلة الزائر» button on every visit card with a visitor
+id is primary-styled in both panels (overview «آخر الزيارات» with a
+hint line, live visits tab), opening the same journey dialog.
+Tests: `attribution-last-touch` 4/4 isolated PostgreSQL. Screenshots:
+`screenshots/last-touch-analytical-2026-12-30/` (admin vs tenant,
+overview/sources/visits, 1440 + 390, labelled demo data, zero
+horizontal overflow).

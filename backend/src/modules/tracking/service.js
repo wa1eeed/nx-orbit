@@ -486,13 +486,25 @@ async function getTrackingConfig(actor) {
     standard_parameters: { utm: UTM, click_ids: CLICK_IDS, affiliate: ['ref'] },
   };
 }
-/** A new window/model is a NEW policy version; existing attributions keep theirs (D-13). */
+/** A new window is a NEW policy version; existing attributions keep theirs
+ * (D-13). model:'last_touch' never creates a version: it is the analytical
+ * reading only (owner 2026-12-30), commission stays first_valid_touch. */
 async function setPolicy(actor, { window_days, model = 'first_valid_touch', note } = {}) {
   requirePerm(actor, 'settings.manage');
   const w = parseInt(window_days, 10);
-  if (!Number.isInteger(w) || w < 1 || w > 365) fail(400, 'window_days must be 1..365', 'bad_request');
+  if (model !== 'last_touch'
+      && (!Number.isInteger(w) || w < 1 || w > 365)) fail(400, 'window_days must be 1..365', 'bad_request');
   if (!['first_valid_touch', 'last_touch'].includes(model)) fail(400, 'model must be first_valid_touch or last_touch', 'bad_request');
-  if (model !== 'first_valid_touch') fail(400, 'only first_valid_touch is enforced in Phase 1 (Spec §42 default); other models are prepared for later', 'not_supported');
+  if (model === 'last_touch') {
+    // Owner decision 2026-12-30: commission stays with the first referral,
+    // exactly as before. "Last source before purchase" is an analytical
+    // reading only (analytics -> sources & campaigns); asking for the
+    // last_touch model therefore changes NO policy, window or attribution.
+    const cur = await currentPolicy();
+    return { ...cur, requested_model: 'last_touch', analytical_only: true,
+      commission_model: 'first_valid_touch',
+      message: 'العمولة تبقى لأول إحالة كما هي. «آخر مصدر قبل الشراء» قراءة تحليلية فقط في التحليلات ← المصادر والحملات، ولا يغيّر الإسناد ولا مدته.' };
+  }
   return tx(async (db) => {
     await db.query('LOCK TABLE attribution_policies IN EXCLUSIVE MODE');
     const cur = (await db.query('SELECT * FROM attribution_policies WHERE is_current')).rows[0];

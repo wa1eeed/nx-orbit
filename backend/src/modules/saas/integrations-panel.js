@@ -26,7 +26,10 @@
  *          suspicious_clicks_per_hour?,visitor_cookie_days?,
  *          attribution_days?} -> {ok,settings} (merge writer)
  *   POST   /api/app/tracking/policy         {window_days,model?,note?}
- *     -> {ok,policy,policies} (new saved version; old versions kept)
+ *     -> {ok,policy,policies} (new saved version; old versions kept).
+ *        model:'last_touch' is analytical only (owner 2026-12-30): it
+ *        returns the current first-touch policy unchanged with
+ *        analytical_only:true and creates no version.
  * Foreign ids answer 404; locked module 403 upgrade_required. */
 const crypto = require('crypto');
 const { query, tx } = require('../../db/pool');
@@ -261,14 +264,28 @@ function mount(app, A) {
     gate(req, 'tracking'); manager(req);
     const b = req.body || {};
     const w = parseInt(b.window_days, 10);
-    if (!Number.isInteger(w) || w < 1 || w > 365) S.fail(400, 'window_days must be 1..365');
     const model = b.model || 'first_valid_touch';
+    if (model !== 'last_touch'
+        && (!Number.isInteger(w) || w < 1 || w > 365)) {
+      S.fail(400, 'window_days must be 1..365');
+    }
     if (!['first_valid_touch', 'last_touch'].includes(model)) {
       S.fail(400, 'model must be first_valid_touch or last_touch');
     }
-    if (model !== 'first_valid_touch') {
-      S.fail(400, 'only first_valid_touch is enforced; other models are prepared for later',
-        'not_supported');
+    if (model === 'last_touch') {
+      // Owner decision 2026-12-30, identical to admin: commission stays
+      // with the first referral. "Last source before purchase" is an
+      // analytical reading only (analytics -> sources & campaigns); this
+      // request changes NO policy, window or attribution.
+      const t0 = settingsOf(req).tracking || {};
+      const policies0 = Array.isArray(t0.policies) ? t0.policies : [];
+      const cur = policies0.find(x => x && x.is_current) || policies0[policies0.length - 1]
+        || { version: 1, model: 'first_valid_touch',
+             window_days: t0.attribution_days || 90, is_current: true };
+      return { ok: true, policy: cur, policies: policies0,
+        requested_model: 'last_touch', analytical_only: true,
+        commission_model: 'first_valid_touch',
+        message: 'العمولة تبقى لأول إحالة كما هي. «آخر مصدر قبل الشراء» قراءة تحليلية فقط في التحليلات ← المصادر والحملات، ولا يغيّر الإسناد ولا مدته.' };
     }
     const t = settingsOf(req).tracking || {};
     const policies = Array.isArray(t.policies) ? [...t.policies] : [];

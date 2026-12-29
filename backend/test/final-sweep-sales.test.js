@@ -4,7 +4,7 @@
  * rules/settings, honest skipped mail), deep-link data (message key,
  * order invoice id shape), one-click WhatsApp reference, orders CSV =
  * admin behaviour (all leads, unfiltered), visit-journey totals over the
- * tenant's own visits + events, last_touch refused like admin, campaign
+ * tenant's own visits + events, last_touch analytical only like admin, campaign
  * webhook events listed and actually delivered tenant-scoped, and the
  * named visual diffs (no password eyes, blog card after Buffer, Arabic
  * webhook labels with the raw key beside them).
@@ -240,11 +240,13 @@ test('visit journey: tenant visit totals + events, other tenant excluded', async
   assert.ok(v1 && j.visit, 'exact visit present');
 });
 
-test('last_touch: refused exactly like admin', async () => {
+test('last_touch: analytical only, exactly like admin (owner 2026-12-30)', async () => {
   const r = await call('/api/app/tracking/policy', { method: 'POST',
     cookie: A.cookie, body: { window_days: 30, model: 'last_touch' } });
-  assert.equal(r.status, 400, JSON.stringify(r.json));
-  assert.equal(r.json.error && r.json.error.code || r.json.code, 'not_supported');
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.analytical_only, true);
+  assert.equal(r.json.commission_model, 'first_valid_touch');
+  assert.notEqual(r.json.policy.window_days, 30, 'window unchanged');
 });
 
 test('campaign webhook events: listed, delivered tenant-scoped', async () => {

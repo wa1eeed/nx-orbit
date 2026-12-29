@@ -1,0 +1,122 @@
+[
+  {
+    "name": "admin",
+    "view": "overview",
+    "width": 1440,
+    "found": true,
+    "overflow": 0,
+    "journeyButtons": 2,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/last-touch-analytical-2026-12-30/admin-overview-1440.png"
+  },
+  {
+    "name": "admin",
+    "view": "sources",
+    "width": 1440,
+    "found": true,
+    "overflow": 0,
+    "journeyButtons": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/last-touch-analytical-2026-12-30/admin-sources-1440.png"
+  },
+  {
+    "name": "admin",
+    "view": "visits",
+    "width": 1440,
+    "found": true,
+    "overflow": 0,
+    "journeyButtons": 2,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/last-touch-analytical-2026-12-30/admin-visits-1440.png"
+  },
+  {
+    "name": "admin",
+    "view": "overview",
+    "width": 390,
+    "found": true,
+    "overflow": 0,
+    "journeyButtons": 2,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/last-touch-analytical-2026-12-30/admin-overview-390.png"
+  },
+  {
+    "name": "admin",
+    "view": "sources",
+    "width": 390,
+    "found": true,
+    "overflow": 0,
+    "journeyButtons": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/last-touch-analytical-2026-12-30/admin-sources-390.png"
+  },
+  {
+    "name": "admin",
+    "view": "visits",
+    "width": 390,
+    "found": true,
+    "overflow": 0,
+    "journeyButtons": 2,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/last-touch-analytical-2026-12-30/admin-visits-390.png"
+  },
+  {
+    "name": "tenant",
+    "view": "overview",
+    "width": 1440,
+    "found": true,
+    "overflow": 0,
+    "journeyButtons": 2,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/last-touch-analytical-2026-12-30/tenant-overview-1440.png"
+  },
+  {
+    "name": "tenant",
+    "view": "sources",
+    "width": 1440,
+    "found": true,
+    "overflow": 0,
+    "journeyButtons": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/last-touch-analytical-2026-12-30/tenant-sources-1440.png"
+  },
+  {
+    "name": "tenant",
+    "view": "visits",
+    "width": 1440,
+    "found": true,
+    "overflow": 0,
+    "journeyButtons": 2,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/last-touch-analytical-2026-12-30/tenant-visits-1440.png"
+  },
+  {
+    "name": "tenant",
+    "view": "overview",
+    "width": 390,
+    "found": true,
+    "overflow": 0,
+    "journeyButtons": 2,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/last-touch-analytical-2026-12-30/tenant-overview-390.png"
+  },
+  {
+    "name": "tenant",
+    "view": "sources",
+    "width": 390,
+    "found": true,
+    "overflow": 0,
+    "journeyButtons": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/last-touch-analytical-2026-12-30/tenant-sources-390.png"
+  },
+  {
+    "name": "tenant",
+    "view": "visits",
+    "width": 390,
+    "found": true,
+    "overflow": 0,
+    "journeyButtons": 2,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/last-touch-analytical-2026-12-30/tenant-visits-390.png"
+  }
+]

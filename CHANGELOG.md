@@ -1,5 +1,45 @@
 # Changelog
 
+## [Unreleased] — 2026-12-30 (last source before purchase, analytical only)
+
+- Owner decision: commission stays with the first referral exactly as
+  before (first valid touch, 90-day window, no logic/window/attribution
+  change). Analytics → sources & campaigns in BOTH panels (/admin and
+  /app, same card, same place) now additionally reads «آخر مصدر قبل
+  الشراء» beside «أول إحالة — عليها العمولة»: purchases and collected
+  SAR value per first marketer (with recorded commission) and per last
+  recorded source/campaign/marketer touch before the purchase, from
+  recorded rows only; purchases with no recorded visit/referral sit in
+  an explicit not-recorded bucket. Shared read model
+  `backend/src/modules/analytics/attribution-reading.js`, served as
+  `attribution_reading` on both analytics overview endpoints,
+  period-only (`filters_applied: false`), strict tenant isolation
+  (tenant reads own data, platform admin platform data, foreign
+  visitor 404).
+- `model: 'last_touch'` on the attribution policy endpoint (admin and
+  tenant, previously refused `not_supported` on both) is now the
+  analytical reading: it returns the current first-touch policy
+  unchanged with `analytical_only: true`, creates no policy version and
+  changes no window. The tracking-policy page in both panels explains
+  this in plain Arabic and links to the reading.
+- Visitor journey prominence (owner 2026-12-30): the «رحلة الزائر»
+  button on every visit card with a visitor id is now primary-styled in
+  both panels — overview tab «آخر الزيارات» (with a one-line hint),
+  live visits tab, same place/shape, opening the same journey dialog.
+- Tests: `attribution-last-touch` 4/4 on isolated PostgreSQL (first
+  marketer → return via second source/marketer → purchase: attribution
+  and commission stay with the first, 90-day window intact, analytical
+  reading shows both, isolation, policy request changes nothing,
+  platform reading platform-only, commission withheld without
+  `commissions.read`). Related suites: visitor-journey 5/5,
+  marketing-panel-parity 10/10, final-sweep-sales 8/8,
+  settings-integrations-parity 14/14; pre-existing failures unchanged
+  (hub-analytics 5/7 pixels/launch-title, hub-tracking 1/12 stale
+  nx.sa landing assumptions). Screenshots:
+  `screenshots/last-touch-analytical-2026-12-30/` (admin vs tenant,
+  overview/sources/visits, 1440 + 390, labelled demo data, zero
+  horizontal overflow).
+
 ## [Unreleased] — 2026-12-29 (visitor journey + analytics tabs audit)
 
 - Root cause of the duplicated journey rows: tenant storefront recording

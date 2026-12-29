@@ -4625,7 +4625,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
   // person behind one or more requests, a customer exists only after conversion.
   const NOTE_AR = { exclusions: 'الزيارات الآلية والطلبات المزعجة والمكررة مستبعدة، وكل عميل محتمل يُحسب مرة واحدة.',
     collected_money: 'المبالغ هي المحصّل فعلا: الدفعات المؤكدة ناقص المسترد، حسب تاريخ الدفع. لا تُخلط بقيمة عقود.',
-    attribution_models: 'تقارير الصفحة والمصدر تنسب العميل المحتمل لمكان تحويله. تقارير المسوقين تعتمد الإحالة المقفلة (أول لمسة صحيحة خلال 90 يوما).',
+    attribution_models: 'تقارير الصفحة والمصدر تنسب العميل المحتمل لمكان تحويله. العمولة لأول إحالة صحيحة خلال مدة الإسناد كما هي، و«آخر مصدر قبل الشراء» في المصادر والحملات قراءة تحليلية فقط لا تغيّر عمولة أحد.',
     product_payments_only: 'فلتر المنتج يطبَّق على المدفوعات فقط، لأن الزيارات والعملاء المحتملين غير مرتبطين بمنتج.' };
   const pctTxt = (v) => (v == null ? '—' : `${v}%`);
   const BY = { page: 'الصفحة', source: 'المصدر', device: 'الجهاز', affiliate: 'المسوق', campaign: 'الحملة', day: 'اليوم' };
@@ -4854,7 +4854,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
           h('span', { class: v.returning ? 'ret' : 'new' }, v.returning ? 'زائر عائد' : 'زائر جديد'),
           actions.map(([k, n]) => h('span', { class: 'act' }, icon('hand-click'), `${ACT[k]} ×${n}`)),
           (v.leads || []).map(l => l.id ? h('a', { class: 'lead', href: `#/leads/${l.id}` }, icon('user-check'), `عميل محتمل #${l.id}`) : h('span', { class: 'lead' }, icon('user-check'), 'أصبح عميلاً محتملاً')))),
-      v.visitor_id ? h('button', { class: 'btn sm an-v-btn', type: 'button', onclick: () => journeyDialog(v.visitor_id) }, icon('route-2'), 'رحلة الزائر') : null);
+      v.visitor_id ? h('button', { class: 'btn sm primary an-v-btn', type: 'button', title: 'كل زيارات هذا الزائر وجلساته', onclick: () => journeyDialog(v.visitor_id) }, icon('route-2'), 'رحلة الزائر') : null);
   }
   async function journeyDialog(id) {
     const body = h('div', { class: 'an-journey' }, h('p', { class: 'muted' }, 'جار التحميل…'));
@@ -4957,6 +4957,43 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
         h('td', { class: 'num' }, num(p.visits)), h('td', null, pctTxt(p.bounce_rate)), h('td', null, fmtDur(p.avg_duration)), h('td', { class: 'num' }, num(p.leads)))))),
     csvButton('entry-pages', ['الرابط', 'زيارات بدأت منها', 'معدل الارتداد %', 'متوسط مدة الجلسة المقاسة (ث)', 'عملاء من زياراتها في الفترة'], ent.map(p => [p.path, p.visits, p.bounce_rate, p.avg_duration, p.leads])))];
   }
+  // First referral (commission) beside last source before purchase
+  // (analytical only, owner 2026-12-30). Identical card/place both panels.
+  function attributionReadingCard(d) {
+    const r = d.attribution_reading;
+    if (!r) return null;
+    const t = r.totals || {};
+    const hasCom = (r.first_referral || []).some(x => x.commissions != null);
+    const firstRows = (r.first_referral || []).map(x => h('tr', null,
+      h('td', null, x.label || h('span', { class: 'muted' }, 'بدون إحالة مسوّق مسجلة')),
+      h('td', { class: 'num' }, num(x.purchases)),
+      h('td', null, moneyEl(x.collected, r.currency)),
+      hasCom ? h('td', null, x.commissions == null ? '—' : moneyEl(x.commissions, r.currency)) : null));
+    const lastRows = (r.last_touch || []).map(x => h('tr', null,
+      h('td', null, x.source ? h('bdi', null, srcTxt(x.source)) : h('span', { class: 'muted' }, 'غير مسجل')),
+      h('td', null, h('bdi', null, noneTxt(x.campaign))),
+      h('td', null, x.last_marketer || '—'),
+      h('td', { class: 'num' }, num(x.purchases)),
+      h('td', null, moneyEl(x.collected, r.currency))));
+    const tbl = (heads, rows) => h('table', null,
+      h('thead', null, h('tr', null, heads.map(x => h('th', null, x)))),
+      h('tbody', null, rows.length ? rows
+        : h('tr', null, h('td', { colspan: heads.length, class: 'muted' }, 'لا مشتريات مدفوعة في هذه الفترة.'))));
+    return card('أول إحالة وآخر مصدر قبل الشراء', 'route', [
+      h('p', { class: 'small muted' },
+        'العمولة تُحسب لأول إحالة صحيحة خلال مدة الإسناد، كما هي تمامًا. «آخر مصدر قبل الشراء» قراءة للتحليل فقط: يوضح من أين رجع العميل آخر مرة قبل ما يشتري، ولا يغيّر عمولة أحد ولا ينقل الإسناد لمسوّق ثانٍ.'),
+      h('p', { class: 'small muted' },
+        `مشتريات مدفوعة في الفترة: ${num(t.purchases)} بقيمة `, moneyEl(t.collected || 0, r.currency),
+        ` · منها ${num(t.with_first_referral)} بإحالة مسوّق أولى، و${num(t.with_last_source)} لها مصدر أخير مسجل قبل الشراء`,
+        t.last_marketer_differs ? `، وفي ${num(t.last_marketer_differs)} منها كان آخر مسوّق لمس العميل غير صاحب الإحالة الأولى (العمولة تبقى للأول).` : '.',
+        ' هذه القراءة للفترة كاملة ولا تتأثر بفلاتر الزيارات.'),
+      h('div', { class: 'nx-grid2' },
+        h('div', null, h('h4', null, 'أول إحالة — عليها العمولة'),
+          tbl(['المسوّق', 'مشتريات', 'قيمة المشتريات', ...(hasCom ? ['العمولة المسجلة'] : [])], firstRows)),
+        h('div', null, h('h4', null, 'آخر مصدر قبل الشراء — للتحليل فقط'),
+          tbl(['المصدر', 'الحملة', 'آخر مسوّق لمس العميل', 'مشتريات', 'قيمة المشتريات'], lastRows))),
+    ]);
+  }
   function sourcesTab(qs, d) {
     // tree: source → medium → campaign → content (utm_term shown on the leaf)
     const tree = new Map();
@@ -4984,6 +5021,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
       h('tbody', null, d.channels.map(c => h('tr', null, h('td', null, drill(qs, 'channel', c.key, chBadge(c.key))), h('td', { class: 'num' }, num(c.visits)), h('td', null, pctTxt(totalCh ? Math.round(c.visits / totalCh * 1000) / 10 : null)),
         h('td', { class: 'num' }, num(c.visitors)), h('td', { class: 'num' }, num(c.leads)), h('td', null, pctTxt(c.visitors ? Math.round(c.leads / c.visitors * 1000) / 10 : null))))))),
     card('المواقع المحيلة', 'link', [barList(d.referrers.slice(0, 15), { total: d.referrers.reduce((a, r) => a + r.visits, 0) || undefined, label: (r) => h('bdi', null, r.host), sub: (r) => `${num(r.visitors)} زائر` }), h('p', { class: 'small muted' }, 'الموقع الذي جاء منه الزائر فعليًا؛ قد يختلف عن مصدر الحملة، لذلك لا يُستخدم كفلتر مصدر.')])),
+    attributionReadingCard(d),
     card('المصادر والحملات بالتفصيل', 'target', [h('p', { class: 'small muted' }, 'افتح أي مصدر لترى الوسيط ثم الحملة ثم المحتوى، مع صفحة الدخول وعدد الزيارات والعملاء المحتملين في كل مستوى.' + (d.truncated && d.truncated.sources ? ' تظهر أعلى 300 صيغة تتبع فقط.' : '')),
       d.sources.length ? h('div', { class: 'an-tree-root' }, render(tree, 0, {})) : h('div', { class: 'empty an-empty' }, icon('database'), h('span', null, 'لا مصادر في هذه الفترة'))],
     csvButton('sources', ['المصدر', 'الوسيط', 'الحملة', 'المحتوى', 'الكلمة', 'زيارات', 'زوار', 'مشاهدات', 'عملاء محتملون في الفترة', 'أهم صفحة دخول'], d.sources.map(s => [srcTxt(s.source), noneTxt(s.medium), noneTxt(s.campaign), noneTxt(s.content), noneTxt(s.term), s.visits, s.visitors, s.page_views, s.leads, s.top_entry])))];
@@ -5029,7 +5067,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     else if (tab === 'overview') body.append(
       h('div', { class: 'an-split' }, anTrend(d), anChannels(qs, d, 9)),
       h('div', { class: 'nx-grid2' }, anTopPages(qs, d, 8), anTopSources(qs, d, 8)),
-      h('div', { class: 'an-split rev' }, card('آخر الزيارات', 'route', await visitsFeed(qs, d, d.recent.slice(0, 6)), h('a', { class: 'btn sm', href: anHash(qs, { tab: 'visits' }) }, 'كل الزيارات', icon('chevron-left'))),
+      h('div', { class: 'an-split rev' }, card('آخر الزيارات', 'route', [h('p', { class: 'small muted' }, 'زر «رحلة الزائر» بجانب كل زيارة لها معرّف زائر يفتح كل زياراته وجلساته في نافذة واحدة.'), await visitsFeed(qs, d, d.recent.slice(0, 6))], h('a', { class: 'btn sm', href: anHash(qs, { tab: 'visits' }) }, 'كل الزيارات', icon('chevron-left'))),
         h('div', null, card('الأجهزة (زيارات)', 'device-mobile', barList(d.devices, { label: (x) => drill(qs, 'device', x.key, DEV[x.key] || x.key) })),
           card('الدول (زيارات)', 'flag-3', barList(d.countries.slice(0, 6), { total: d.kpis.visits || undefined, label: (x) => drill(qs, 'country', x.key, flag(x.key) + countryName(x.key)) })))));
     else if (tab === 'pages') body.append(...pagesTab(qs, d));
@@ -8694,6 +8732,8 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     main.appendChild(h('div', { class: 'card' }, h('h2', null, 'سياسة إسناد المسوقين'), out,
       h('p', null, `السياسة الحالية: الإصدار ${cur.version} · أول لمسة صحيحة (First Valid Touch) · ${cur.window_days} يوم.`),
       h('p', { class: 'small muted' }, 'تغيير المدة يُنشئ إصداراً جديداً يطبق على الإحالات الجديدة فقط. الإحالات القائمة تحتفظ بسياستها (لا أثر رجعي).'),
+      h('p', { class: 'small muted' }, 'العمولة تبقى لأول إحالة كما هي تمامًا. «آخر مصدر قبل الشراء» قراءة تحليلية فقط تراها في التحليلات ← المصادر والحملات، ولا يغيّر الإسناد ولا مدته ولا عمولة أحد.'),
+      h('a', { class: 'btn sm', href: '#/analytics?tab=sources' }, 'عرض قراءة آخر مصدر قبل الشراء'),
       can('settings.manage') ? h('div', { class: 'row' }, h('label', { class: 'f' }, h('span', null, 'مدة الإسناد بالأيام'), days), h('label', { class: 'f spacer' }, h('span', null, 'السبب'), note),
         h('button', { class: 'btn', type: 'button', onclick: async () => { if (Number(days.value) === cur.window_days) return toast('نفس المدة الحالية'); if (confirm(`إنشاء سياسة جديدة بمدة ${days.value} يوم للإحالات الجديدة؟`) && await act(() => api('POST', '/api/app/tracking/policy', { window_days: Number(days.value), note: note.value }), 'أُنشئت سياسة جديدة', out)) route(); } }, 'حفظ كإصدار جديد')) : null,
       h('table', null, h('thead', null, h('tr', null, ['الإصدار', 'المدة', 'بواسطة', 'التاريخ', 'ملاحظة'].map(t => h('th', null, t)))),

@@ -17,6 +17,7 @@ const { requirePerm, can } = require('../../core/actor');
 const { HttpError } = require('../../lib/http');
 const { CATALOG } = require('../site/catalog');
 const { visitorJourney } = require('./journey');
+const { attributionReading } = require('./attribution-reading');
 
 const TZ = 'Asia/Riyadh';
 const PLATFORM = "(SELECT id FROM saas_tenants WHERE slug='orbit')"; // admin reads platform data only
@@ -218,6 +219,10 @@ async function overview(actor, f = {}) {
     pages: pages.rows.map(p => ({ ...p, label: label(p.path, p.title) })),
     entry_pages: entries.rows.map(p => ({ ...p, label: label(p.path), bounce_rate: pct(p.bounces, p.visits) })),
     sources: sources.rows,
+    attribution_reading: await attributionReading({
+      tenantId: (await query("SELECT id FROM saas_tenants WHERE slug='orbit'")).rows[0].id,
+      platform: true, from: r.from, to: r.to,
+      showCommission: can(actor, 'commissions.read') }),
     referrers: referrers.rows, devices: devices.rows, browsers: browsers.rows, os: os.rows, countries: countries.rows, cities: cities.rows, languages: langs.rows,
     heatmap: heat.rows,
     truncated: { pages: pages.rows.length >= 200, entry_pages: entries.rows.length >= 100, sources: sources.rows.length >= 300, referrers: referrers.rows.length >= 50 },
