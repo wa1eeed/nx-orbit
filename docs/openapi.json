@@ -3257,7 +3257,7 @@
         "tags": [
           "Tenant panel"
         ],
-        "summary": "Totals, order invoices, payments, manual invoices, store Tap state [finance]",
+        "summary": "Finance summary: overview, recent invoices/payments/commissions, Tap state [finance]",
         "security": [
           {
             "tenantCookie": []
@@ -3290,11 +3290,11 @@
       }
     },
     "/api/app/finance/invoices": {
-      "put": {
+      "get": {
         "tags": [
           "Tenant panel"
         ],
-        "summary": "Issue manual invoice [finance, manager]",
+        "summary": "Invoices, manual + store orders merged read-only (o{id}) [finance]",
         "security": [
           {
             "tenantCookie": []
@@ -3322,41 +3322,14 @@
           },
           "404": {
             "$ref": "#/components/responses/Error"
-          }
-        },
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            }
           }
         }
       },
-      "get": {
-        "summary": "Tenant panel parity: GET /api/app/finance/invoices",
-        "responses": {
-          "200": {
-            "description": "OK"
-          },
-          "403": {
-            "description": "Upgrade required or forbidden role"
-          },
-          "404": {
-            "description": "Not found (including foreign tenant id)"
-          }
-        }
-      }
-    },
-    "/api/app/finance/invoices/{id}/status": {
-      "put": {
+      "post": {
         "tags": [
           "Tenant panel"
         ],
-        "summary": "Mark manual invoice paid/void [finance, manager]",
+        "summary": "Issue invoice [finance, manager]",
         "security": [
           {
             "tenantCookie": []
@@ -3396,17 +3369,7 @@
               }
             }
           }
-        },
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ]
+        }
       }
     },
     "/api/app/affiliates": {
@@ -6106,112 +6069,360 @@
     },
     "/api/app/finance/invoices/{id}": {
       "get": {
-        "summary": "Tenant panel parity: GET /api/app/finance/invoices/{id}",
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Invoice detail with payments, commissions, entries [finance]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
           },
           "403": {
-            "description": "Upgrade required or forbidden role"
+            "$ref": "#/components/responses/Error"
           },
           "404": {
-            "description": "Not found (including foreign tenant id)"
+            "$ref": "#/components/responses/Error"
           }
         }
       }
     },
     "/api/app/finance/payments": {
       "get": {
-        "summary": "Tenant panel parity: GET /api/app/finance/payments",
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Payments, manual + order payments merged read-only (o{id}) [finance]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
           },
           "403": {
-            "description": "Upgrade required or forbidden role"
+            "$ref": "#/components/responses/Error"
           },
           "404": {
-            "description": "Not found (including foreign tenant id)"
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Record manual payment [finance, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
           }
         }
       }
     },
     "/api/app/finance/payments/{id}": {
       "get": {
-        "summary": "Tenant panel parity: GET /api/app/finance/payments/{id}",
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Payment detail with history, commission, Tap attempts [finance]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
           },
           "403": {
-            "description": "Upgrade required or forbidden role"
+            "$ref": "#/components/responses/Error"
           },
           "404": {
-            "description": "Not found (including foreign tenant id)"
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Edit pending payment [finance, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
           }
         }
       }
     },
     "/api/app/finance/commissions": {
       "get": {
-        "summary": "Tenant panel parity: GET /api/app/finance/commissions",
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Commissions [affiliate]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
           },
           "403": {
-            "description": "Upgrade required or forbidden role"
+            "$ref": "#/components/responses/Error"
           },
           "404": {
-            "description": "Not found (including foreign tenant id)"
+            "$ref": "#/components/responses/Error"
           }
         }
       }
     },
     "/api/app/finance/commissions/{id}": {
       "get": {
-        "summary": "Tenant panel parity: GET /api/app/finance/commissions/{id}",
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Commission detail with frozen rule snapshot and ledger [affiliate]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
           },
           "403": {
-            "description": "Upgrade required or forbidden role"
+            "$ref": "#/components/responses/Error"
           },
           "404": {
-            "description": "Not found (including foreign tenant id)"
+            "$ref": "#/components/responses/Error"
           }
         }
       }
     },
     "/api/app/finance/payouts": {
       "get": {
-        "summary": "Tenant panel parity: GET /api/app/finance/payouts",
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Payouts [affiliate]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
           },
           "403": {
-            "description": "Upgrade required or forbidden role"
+            "$ref": "#/components/responses/Error"
           },
           "404": {
-            "description": "Not found (including foreign tenant id)"
+            "$ref": "#/components/responses/Error"
           }
         }
-      }
-    },
-    "/api/app/finance/payouts/{profileId}/pay": {
+      },
       "post": {
-        "summary": "Tenant panel parity: POST /api/app/finance/payouts/{profileId}/pay",
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Create payout [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
           },
           "403": {
-            "description": "Upgrade required or forbidden role"
+            "$ref": "#/components/responses/Error"
           },
           "404": {
-            "description": "Not found (including foreign tenant id)"
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
           }
         }
       }
@@ -6566,16 +6777,48 @@
     },
     "/api/app/finance/invoices/{id}/payments": {
       "post": {
-        "summary": "Tenant panel parity: POST /api/app/finance/invoices/{id}/payments",
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Record instalment payment [finance, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
           },
           "403": {
-            "description": "Upgrade required or forbidden role"
+            "$ref": "#/components/responses/Error"
           },
           "404": {
-            "description": "Not found (including foreign tenant id)"
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
           }
         }
       }
@@ -8124,6 +8367,1561 @@
                 "additionalProperties": true
               }
             }
+          }
+        }
+      }
+    },
+    "/api/app/finance/overview": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Finance overview totals [finance]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/app/finance/settings": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Finance settings [finance]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Save finance settings [finance, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/tap": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Tenant Tap configuration state, secrets never returned [finance]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Save tenant Tap keys [finance, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/invoices/{id}/void": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Void invoice with reason [finance, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/accounting-entries": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Accounting entries [finance]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/app/finance/payments/customer-lookup": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Customer/opportunity lookup for payment form [finance]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/app/finance/payments/{id}/confirm": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Confirm collected payment; earns commission [finance, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/payments/{id}/fail": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Mark payment failed [finance, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/payments/{id}/refund": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Refund confirmed payment [finance, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/payments/{id}/gateway-charges": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Tap gateway attempts [finance]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/app/finance/payments/{id}/tap-charge": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Create Tap payment link from tenant keys; 409 tap_not_configured [finance, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/commission-rules": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Commission rules [affiliate]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Create commission rule [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/commission-rules/context": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Rule form context: marketers, groups, catalogue, campaigns [affiliate]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/app/finance/commission-rules/{id}": {
+      "patch": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Edit rule; active terms immutable [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/commission-rules/{id}/status": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Activate/archive rule [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/commissions/{id}/approve": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Approve commission [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/commissions/{id}/reverse": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Reverse commission with reason [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/commissions/{id}/adjust": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Adjust commission amount [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/commissions/{id}/recalculate": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Recalculate under-review commission [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/commissions/{id}/hold": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Hold payout [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/commissions/{id}/release": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Release payout hold [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/withdrawals": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Withdrawal requests [affiliate]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/app/finance/withdrawals/{id}": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Withdrawal detail [affiliate]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/app/finance/withdrawals/{id}/approve": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Approve withdrawal [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/withdrawals/{id}/reject": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Reject withdrawal [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/withdrawals/{id}/pay": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Record payout execution with bank reference and date [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/affiliates/{id}/withdrawals": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Create withdrawal request for a marketer [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/affiliates/{id}/payout-details": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Marketer payout details, IBAN masked [affiliate]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Save marketer payout details [affiliate, manager]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/app/finance/affiliates/{id}/finance": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Marketer finance balances [affiliate]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/app/finance/affiliate-statements": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Marketer statements [affiliate]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/app/finance/payouts/{id}": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Payout detail [affiliate]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/app/finance/products": {
+      "get": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Tenant catalogue for finance forms [finance]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
           }
         }
       }

@@ -360,78 +360,8 @@ function mount(app, A) {
     return { ok: true, id: Number(row.id), status: row.status };
   }));
 
-  // ---------- finance: store invoices, payments, manual invoices ----------
-  app.get('/finance', A(async (req) => {
-    gate(req, 'finance');
-    const tid = req.tenant.id;
-    const totals = (await query(`SELECT
-      (SELECT coalesce(sum(total),0)::float FROM orbit_orders WHERE tenant_id=$1 AND paid_at IS NOT NULL) AS collected_total,
-      (SELECT coalesce(sum(total),0)::float FROM orbit_orders WHERE tenant_id=$1
-         AND paid_at >= date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh') AS collected_month,
-      (SELECT coalesce(sum(total),0)::float FROM orbit_orders WHERE tenant_id=$1
-         AND paid_at IS NULL AND fulfillment_status='awaiting_payment') AS awaiting_total,
-      (SELECT count(*)::int FROM orbit_orders WHERE tenant_id=$1 AND paid_at IS NOT NULL) AS paid_orders,
-      (SELECT coalesce(sum(vat_amount),0)::float FROM orbit_orders WHERE tenant_id=$1 AND paid_at IS NOT NULL) AS vat_collected`,
-    [tid])).rows[0];
-    const orderInvoices = (await query(
-      `SELECT o.submission_id AS id, s.ref_code, o.invoice_ref, o.subtotal::float AS subtotal,
-         o.vat_amount::float AS vat_amount, o.total::float AS total, o.currency,
-         o.paid_at, o.invoice_issued_at, o.fulfillment_status, o.created_at,
-         s.data->>'name' AS customer_name
-       FROM orbit_orders o JOIN form_submissions s ON s.id=o.submission_id
-       WHERE o.tenant_id=$1 ORDER BY o.created_at DESC LIMIT 200`, [tid])).rows;
-    const payments = (await query(
-      `SELECT p.id, p.mode, p.charge_id, p.status, p.amount::float AS amount, p.currency,
-         p.created_at, s.ref_code
-       FROM orbit_order_payments p
-       JOIN orbit_orders o ON o.submission_id=p.submission_id
-       JOIN form_submissions s ON s.id=o.submission_id
-       WHERE o.tenant_id=$1 ORDER BY p.created_at DESC LIMIT 200`, [tid])).rows;
-    const manual = (await query(
-      `SELECT i.*, c.name AS customer_name FROM invoices i
-         JOIN customers c ON c.id=i.customer_id
-        WHERE i.tenant_id=$1 ORDER BY i.created_at DESC LIMIT 200`, [tid])).rows;
-    const tapRow = await S.tenantById(tid);
-    return { ok: true, totals, order_invoices: orderInvoices,
-      payments: payments.map(p => ({ ...p, id: Number(p.id) })),
-      manual_invoices: manual.map(presentManualInvoice),
-      store_tap: B.presentTenantTap(tapRow) };
-  }));
-  app.put('/finance/invoices', A(async (req) => {
-    gate(req, 'finance'); requireManager(req);
-    const b = req.body || {};
-    const customerId = idOf(b.customer_id);
-    const customer = customerId && (await query(
-      'SELECT * FROM customers WHERE tenant_id=$1 AND id=$2', [req.tenant.id, customerId])).rows[0];
-    if (!customer) notFound('customer');
-    const subtotal = S.money(b.subtotal);
-    if (!(subtotal > 0)) S.fail(400, 'subtotal must be above zero');
-    const vat = b.vat_amount === undefined ? S.money(subtotal * 0.15) : S.money(b.vat_amount);
-    const total = S.money(subtotal + vat);
-    const ref = 'INV-' + crypto.randomBytes(3).toString('hex').toUpperCase();
-    const row = (await query(
-      `INSERT INTO invoices(tenant_id, ref, number, customer_id, subtotal, vat_amount, total,
-         currency, due_at, notes, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'SAR',$8,$9,$10) RETURNING *`,
-      [req.tenant.id, ref, S.clean(b.number, 60), customer.id, subtotal, vat, total,
-       /^\d{4}-\d{2}-\d{2}$/.test(String(b.due_at || '')) ? b.due_at : null,
-       S.clean(b.notes, 1000), `tenant:${req.tenantUser.email}`])).rows[0];
-    return { ok: true, item: presentManualInvoice({ ...row, customer_name: customer.name }) };
-  }));
-  app.put('/finance/invoices/:id/status', A(async (req) => {
-    gate(req, 'finance'); requireManager(req);
-    const status = ['issued', 'partially_paid', 'paid', 'void'].includes((req.body || {}).status)
-      ? req.body.status : null;
-    if (!status) S.fail(400, 'valid status is required');
-    const row = (await query(
-      `UPDATE invoices SET status=$3, updated_at=now(),
-         voided_at=CASE WHEN $3='void' THEN now() ELSE voided_at END,
-         voided_by=CASE WHEN $3='void' THEN $4 ELSE voided_by END
-        WHERE tenant_id=$1 AND id=$2 RETURNING *`,
-      [req.tenant.id, idOf(req.params.id) || 0, status, `tenant:${req.tenantUser.email}`])).rows[0];
-    if (!row) notFound('invoice');
-    return { ok: true, item: presentManualInvoice(row) };
-  }));
+  // Finance lives in finance-panel.js (admin-shape, tenant-scoped):
+  // summary, invoices & entries, payments, commissions, payouts.
 
   // ---------- affiliate partners ----------
   app.get('/affiliates', A(async (req) => {
@@ -781,11 +711,6 @@ const presentMedia = (m) => ({ id: Number(m.id), url: m.url, kind: m.kind,
 const presentLead = (l) => ({ id: Number(l.id), ref_code: l.ref_code, source: l.source,
   status: l.status, name: l.name, email: l.email, phone: l.phone, company: l.company,
   interest: l.interest, message: l.message, created_at: l.created_at, updated_at: l.updated_at });
-const presentManualInvoice = (i) => ({ id: Number(i.id), ref: i.ref, number: i.number,
-  customer_id: Number(i.customer_id), customer_name: i.customer_name || null,
-  subtotal: Number(i.subtotal), vat_amount: Number(i.vat_amount), total: Number(i.total),
-  currency: i.currency, status: i.status, issued_at: i.issued_at, due_at: i.due_at,
-  notes: i.notes, created_at: i.created_at });
 const presentCampaign = (c) => ({ id: Number(c.id), slug: c.slug, name: c.name,
   objective: c.objective, status: c.status, starts_at: c.starts_at, ends_at: c.ends_at,
   channel: (c.strategy || {}).channel || '',

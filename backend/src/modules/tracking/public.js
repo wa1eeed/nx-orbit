@@ -90,7 +90,7 @@ router.get('/go/:code', rateLimit({ windowMs: 60e3, max: 120, standardHeaders: t
     const pv = privacy(req);
     const out = await T.record({
       visitorId: pv.visitorId, optedOut: pv.optedOut, query: req.query, path: dest, referrer: req.get('referer'), ownHost: ownHost(),
-      linkId: l.id, pageId: l.page_id, linkParams: l.params, linkCode: l.affiliate_code, eventType: 'short_link_click',
+      linkId: l.id, pageId: l.page_id, tenantId: l.tenant_id, linkParams: l.params, linkCode: l.affiliate_code, eventType: 'short_link_click',
       ip: req.ip, ua: req.get('user-agent'), sessionUserId: await sessionUserId(req), navigation: isNavigation(req),
     });
     await setVisitorCookie(res, out.visitorId);

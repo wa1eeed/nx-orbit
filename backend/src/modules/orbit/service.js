@@ -788,6 +788,23 @@ async function applyCharge(payRow, ch) {
           SET status='approved', order_total=$2,
               commission_amount=round($2 * commission_rate / 100, 2), updated_at=now()
         WHERE submission_id=$1 AND status='pending'`, [payRow.submission_id, Number(o.total)]);
+      // Finance parity (090): the partner commission for this confirmed
+      // collected order joins the commission ledger workflow (rules,
+      // hold/approve/payable, withdrawals) in the same transaction.
+      const tr = (await db.query(
+        `SELECT * FROM saas_tenant_referrals WHERE submission_id=$1 AND tenant_id=$2`,
+        [payRow.submission_id, o.tenant_id])).rows[0];
+      if (tr && tr.status !== 'rejected') {
+        const item = (await db.query(
+          `SELECT product_id FROM orbit_order_items
+            WHERE submission_id=$1 AND kind='product' AND product_id IS NOT NULL
+            ORDER BY id LIMIT 1`, [payRow.submission_id])).rows[0];
+        await require('../finance/service').createOrderCommission(db, {
+          tenantId: o.tenant_id, referral: tr,
+          order: { total: o.total, subtotal: o.subtotal, currency: o.currency,
+            invoice_ref: invoiceRef, orbit_product_id: item && item.product_id },
+        });
+      }
     });
     return 'paid';
   }

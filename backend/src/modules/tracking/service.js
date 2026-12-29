@@ -28,6 +28,7 @@ const RESERVED = new Set([...UTM, ...CLICK_IDS, 'ref', 'affiliate_id']);
 const BOT_UA = /bot|crawl|spider|slurp|facebookexternalhit|facebot|whatsapp|telegram|slack|discord|linkedinbot|embedly|preview|headless|lighthouse|pagespeed|curl|wget|python|httpclient|okhttp|java\/|go-http|axios|node-fetch|postman|monitor|uptime|pingdom|scan/i;
 const DEFAULT_TRACKING = { session_minutes: 30, suspicious_clicks_per_hour: 20, visitor_cookie_days: 180 };
 
+const PLATFORM = "(SELECT id FROM saas_tenants WHERE slug='orbit')";
 const clean = (v, max = 200) => (v == null ? null : String(v).replace(/[\u0000-\u001f<>"'`]/g, '').trim().slice(0, max) || null);
 const ipHash = (ip) => (ip ? crypto.createHash('sha256').update(config.ipSalt + '|' + ip).digest('hex').slice(0, 32) : null);
 const isBot = (ua) => !ua || BOT_UA.test(ua);
@@ -70,13 +71,13 @@ async function ensureVisitor(db, visitorId) {
   await db.query(`INSERT INTO visitors(id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET last_seen_at = now()`, [id]);
   return id;
 }
-async function currentVisit(db, visitorId, minutes) {
-  const { rows } = await db.query(`SELECT * FROM visits WHERE visitor_id=$1 AND last_activity_at > now() - make_interval(mins => $2) ORDER BY last_activity_at DESC LIMIT 1`, [visitorId, minutes]);
+async function currentVisit(db, visitorId, minutes, tenantId) {
+  const { rows } = await db.query(`SELECT * FROM visits WHERE visitor_id=$1 AND tenant_id=COALESCE($3, ${PLATFORM}) AND last_activity_at > now() - make_interval(mins => $2) ORDER BY last_activity_at DESC LIMIT 1`, [visitorId, minutes, tenantId || null]);
   return rows[0] || null;
 }
 /** A new marketing source (utm / click id / link) starts a new visit; otherwise the open visit continues. */
-async function touchVisit(db, { visitorId, params, path, refHost, linkId, pageId, bot, ipH, ua, minutes, ip }) {
-  const open = visitorId ? await currentVisit(db, visitorId, minutes) : null;
+async function touchVisit(db, { visitorId, params, path, refHost, linkId, pageId, bot, ipH, ua, minutes, ip, tenantId }) {
+  const open = visitorId ? await currentVisit(db, visitorId, minutes, tenantId) : null;
   const newSource = Object.keys(params.utm).length || Object.keys(params.clickIds).length;
   const sameSource = open && (!newSource || UTM.every(k => (params.utm[k] || null) === (open[k] || null)));
   if (open && sameSource && (!linkId || open.link_id === linkId || !open.link_id)) {
@@ -85,10 +86,10 @@ async function touchVisit(db, { visitorId, params, path, refHost, linkId, pageId
   }
   // coarse location for analytics, from the bundled local database (no external call; the IP is not stored)
   const geo = bot ? null : await geoOf(ip);
-  const { rows } = await db.query(`INSERT INTO visits(visitor_id, landing_path, referrer_host, ${UTM.join(', ')}, click_ids, custom_params, link_id, page_id, is_bot, ip_hash, ua, country, city)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+  const { rows } = await db.query(`INSERT INTO visits(tenant_id, visitor_id, landing_path, referrer_host, ${UTM.join(', ')}, click_ids, custom_params, link_id, page_id, is_bot, ip_hash, ua, country, city)
+    VALUES (COALESCE($19, ${PLATFORM}),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
   [visitorId || null, clean(path, 300), refHost, ...UTM.map(k => params.utm[k] || null), params.clickIds, params.custom, linkId || null, pageId || null, !!bot, ipH, clean(ua, 300),
-    geo && geo.country ? clean(geo.country, 2) : null, geo && geo.city ? clean(geo.city, 80) : null]);
+    geo && geo.country ? clean(geo.country, 2) : null, geo && geo.city ? clean(geo.city, 80) : null, tenantId || null]);
   if (visitorId) {
     const src = sourceOf(params, refHost);
     if (src) await db.query(`UPDATE visitors SET first_source=COALESCE(first_source,$2), last_source=$2 WHERE id=$1`, [visitorId, src]);
@@ -201,7 +202,7 @@ async function record(input) {
   return tx(async (db) => {
     let visitorId = null;
     if (!input.optedOut && !bot) visitorId = await ensureVisitor(db, input.visitorId);
-    const { visit } = await touchVisit(db, { visitorId, params, path: input.path, refHost, linkId: input.linkId, pageId: input.pageId, bot, ipH, ua: input.ua, minutes: st.session_minutes, ip: input.ip });
+    const { visit } = await touchVisit(db, { visitorId, params, path: input.path, refHost, linkId: input.linkId, pageId: input.pageId, bot, ipH, ua: input.ua, minutes: st.session_minutes, ip: input.ip, tenantId: input.tenantId });
     let affiliate = null;
     if (code && input.navigation !== false) {
       const suspicious = await suspiciousBurst(db, ipH, code, st.suspicious_clicks_per_hour);
@@ -278,13 +279,13 @@ async function checkLinkParams(p = {}) {
 }
 async function resolvePage(db, ref) {
   if (ref == null || ref === '') return null;
-  const p = (await db.query(/^\d+$/.test(String(ref)) ? 'SELECT id, slug, lang FROM landing_pages WHERE id=$1' : 'SELECT id, slug, lang FROM landing_pages WHERE slug=$1', [ref])).rows[0];
+  const p = (await db.query(/^\d+$/.test(String(ref)) ? `SELECT id, slug, lang FROM landing_pages WHERE id=$1` : `SELECT id, slug, lang FROM landing_pages WHERE slug=$1`, [ref])).rows[0];
   if (!p) fail(404, `landing page ${ref} not found`, 'not_found');
   return p;
 }
 async function resolveAffiliateCode(db, code) {
   if (!code) return null;
-  const c = (await db.query(`SELECT c.id, c.code, c.status, p.status AS profile_status FROM affiliate_codes c JOIN affiliate_profiles p ON p.id=c.profile_id WHERE upper(c.code)=$1`, [normCode(code)])).rows[0];
+  const c = (await db.query(`SELECT c.id, c.code, c.status, p.status AS profile_status FROM affiliate_codes c JOIN affiliate_profiles p ON p.id=c.profile_id AND p.tenant_id=${PLATFORM} WHERE upper(c.code)=$1`, [normCode(code)])).rows[0];
   if (!c || c.status === 'retired') fail(400, 'unknown affiliate code', 'bad_request');
   return c;
 }
@@ -311,7 +312,7 @@ async function createLink(actor, input = {}) {
     }
     const destination = checkDestination(input.destination || (page ? `/landing/${page.slug}/` : siteOffer ? siteOffer.path : null));
     // A destination that is a landing page's own URL links to that page, so its stats include the link.
-    if (!page) { const m = /^\/landing\/([a-z0-9-]+)\/$/.exec(destination); if (m) page = (await db.query('SELECT id, slug, lang FROM landing_pages WHERE slug=$1', [m[1]])).rows[0] || null; }
+    if (!page) { const m = /^\/landing\/([a-z0-9-]+)\/$/.exec(destination); if (m) page = (await db.query(`SELECT id, slug, lang FROM landing_pages WHERE slug=$1`, [m[1]])).rows[0] || null; }
     const aff = await resolveAffiliateCode(db, input.affiliate_code);
     const params = await checkLinkParams(input.params);
     // A link to a campaign page is named after the campaign key unless told otherwise (owner 6.22).
@@ -322,8 +323,8 @@ async function createLink(actor, input = {}) {
     for (let i = 0; i < 6 && !row; i++) {
       const code = input.code ? String(input.code) : newLinkCode();
       if (!/^[A-Za-z0-9]{4,16}$/.test(code)) fail(400, 'code must be 4-16 letters/digits', 'bad_request');
-      const r = await db.query(`INSERT INTO tracking_links(code, name, destination, page_id, site_offer_id, campaign_id, affiliate_code_id, params, channel, expires_at, created_by)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (code) DO NOTHING RETURNING *`,
+      const r = await db.query(`INSERT INTO tracking_links(tenant_id, code, name, destination, page_id, site_offer_id, campaign_id, affiliate_code_id, params, channel, expires_at, created_by)
+        VALUES (${PLATFORM},$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (code) DO NOTHING RETURNING *`,
       [code, clean(input.name, 160), destination, page ? page.id : null, siteOffer ? siteOffer.id : null, input.campaign_id || null, aff ? aff.id : null, params, clean(input.channel, 60), expires, actor.label]);
       row = r.rows[0];
       if (!row && input.code) fail(409, 'this short code is taken', 'conflict');
@@ -334,14 +335,14 @@ async function createLink(actor, input = {}) {
 }
 async function getLink(actor, ref) {
   requirePerm(actor, 'tracking.read');
-  const l = (await query(`${LINK_SELECT} WHERE ${/^\d+$/.test(String(ref)) ? 'l.id=$1' : 'l.code=$1'}`, [String(ref)])).rows[0];
+  const l = (await query(`${LINK_SELECT} WHERE l.tenant_id=${PLATFORM} AND ${/^\d+$/.test(String(ref)) ? 'l.id=$1' : 'l.code=$1'}`, [String(ref)])).rows[0];
   if (!l) fail(404, 'link not found', 'not_found');
   const history = (await query('SELECT before, after, changed_by, changed_at FROM tracking_link_history WHERE link_id=$1 ORDER BY id DESC', [l.id])).rows;
   return { ...presentLink(l), history };
 }
 async function listLinks(actor, f = {}) {
   requirePerm(actor, 'tracking.read');
-  const args = []; const where = [];
+  const args = []; const where = [`l.tenant_id=${PLATFORM}`];
   if (f.status) { args.push(f.status); where.push(`l.status=$${args.length}`); }
   if (f.page) { args.push(String(f.page)); where.push(`l.page_id = (SELECT id FROM landing_pages WHERE id::text=$${args.length} OR slug=$${args.length})`); }
   if (f.q) { args.push(`%${String(f.q).slice(0, 80)}%`); where.push(`(l.name ILIKE $${args.length} OR l.code ILIKE $${args.length} OR l.destination ILIKE $${args.length})`); }
@@ -352,7 +353,7 @@ async function listLinks(actor, f = {}) {
 async function updateLink(actor, ref, input = {}) {
   requirePerm(actor, 'tracking.write');
   return tx(async (db) => {
-    const l = (await db.query(`SELECT * FROM tracking_links WHERE ${/^\d+$/.test(String(ref)) ? 'id=$1' : 'code=$1'} FOR UPDATE`, [String(ref)])).rows[0];
+    const l = (await db.query(`SELECT * FROM tracking_links WHERE tenant_id=${PLATFORM} AND ${/^\d+$/.test(String(ref)) ? 'id=$1' : 'code=$1'} FOR UPDATE`, [String(ref)])).rows[0];
     if (!l) fail(404, 'link not found', 'not_found');
     const next = { name: l.name, destination: l.destination, params: l.params, status: l.status, expires_at: l.expires_at, channel: l.channel };
     if (input.name) next.name = clean(input.name, 160);
@@ -418,11 +419,11 @@ async function stats(actor, { page, link, days = 30 } = {}) {
   const d = Math.min(Math.max(parseInt(days, 10) || 30, 1), 365);
   const args = [d]; let f = '';
   if (page) { const p = await resolvePage({ query }, page); args.push(p.id); f = ` AND page_id=$2`; }
-  else if (link) { const l = (await query(`SELECT id FROM tracking_links WHERE ${/^\d+$/.test(String(link)) ? 'id=$1' : 'code=$1'}`, [String(link)])).rows[0]; if (!l) fail(404, 'link not found', 'not_found'); args.push(l.id); f = ` AND link_id=$2`; }
-  const visits = (await query(`SELECT count(*)::int AS visits, count(DISTINCT visitor_id)::int AS visitors, count(*) FILTER (WHERE is_bot)::int AS bot_visits FROM visits WHERE started_at > now() - make_interval(days => $1)${f}`, args)).rows[0];
-  const events = (await query(`SELECT type, count(*) FILTER (WHERE NOT is_bot AND NOT suspicious)::int AS n, count(*) FILTER (WHERE is_bot OR suspicious)::int AS filtered FROM tracking_events WHERE at > now() - make_interval(days => $1)${f} GROUP BY type ORDER BY type`, args)).rows;
-  const sources = (await query(`SELECT COALESCE(utm_source, referrer_host, 'direct') AS source, count(*)::int AS visits FROM visits WHERE NOT is_bot AND started_at > now() - make_interval(days => $1)${f} GROUP BY 1 ORDER BY 2 DESC LIMIT 15`, args)).rows;
-  const affiliate = (await query(`SELECT outcome, count(*)::int AS n FROM attribution_touchpoints WHERE at > now() - make_interval(days => $1)${f} GROUP BY outcome ORDER BY outcome`, args)).rows;
+  else if (link) { const l = (await query(`SELECT id FROM tracking_links WHERE tenant_id=${PLATFORM} AND ${/^\d+$/.test(String(link)) ? 'id=$1' : 'code=$1'}`, [String(link)])).rows[0]; if (!l) fail(404, 'link not found', 'not_found'); args.push(l.id); f = ` AND link_id=$2`; }
+  const visits = (await query(`SELECT count(*)::int AS visits, count(DISTINCT visitor_id)::int AS visitors, count(*) FILTER (WHERE is_bot)::int AS bot_visits FROM visits WHERE tenant_id=${PLATFORM} AND started_at > now() - make_interval(days => $1)${f}`, args)).rows[0];
+  const events = (await query(`SELECT type, count(*) FILTER (WHERE NOT e.is_bot AND NOT e.suspicious)::int AS n, count(*) FILTER (WHERE e.is_bot OR e.suspicious)::int AS filtered FROM tracking_events e JOIN visits v ON v.id=e.visit_id AND v.tenant_id=${PLATFORM} WHERE e.at > now() - make_interval(days => $1)${f.replace('page_id', 'e.page_id').replace('link_id', 'e.link_id')} GROUP BY type ORDER BY type`, args)).rows;
+  const sources = (await query(`SELECT COALESCE(utm_source, referrer_host, 'direct') AS source, count(*)::int AS visits FROM visits WHERE tenant_id=${PLATFORM} AND NOT is_bot AND started_at > now() - make_interval(days => $1)${f} GROUP BY 1 ORDER BY 2 DESC LIMIT 15`, args)).rows;
+  const affiliate = (await query(`SELECT outcome, count(*)::int AS n FROM attribution_touchpoints t JOIN affiliate_profiles p ON p.id=t.profile_id AND p.tenant_id=${PLATFORM} WHERE t.at > now() - make_interval(days => $1)${f.replace('page_id', 't.page_id').replace('link_id', 't.link_id')} GROUP BY outcome ORDER BY outcome`, args)).rows;
   return { days: d, ...visits, events, sources, affiliate_touches: affiliate };
 }
 
@@ -483,8 +484,8 @@ async function visitorTrail(actor, visitorId) {
   if (!isUuid(visitorId)) fail(400, 'invalid visitor id', 'bad_request');
   return {
     visitor: (await query('SELECT * FROM visitors WHERE id=$1', [visitorId])).rows[0] || null,
-    attributions: (await query(`SELECT a.*, c.code FROM affiliate_attributions a JOIN affiliate_codes c ON c.id=a.code_id WHERE visitor_id=$1 ORDER BY touched_at`, [visitorId])).rows,
-    touchpoints: (await query('SELECT at, code_raw, outcome, reason, link_id, page_id FROM attribution_touchpoints WHERE visitor_id=$1 ORDER BY at', [visitorId])).rows,
+    attributions: (await query(`SELECT a.*, c.code FROM affiliate_attributions a JOIN affiliate_codes c ON c.id=a.code_id JOIN affiliate_profiles p ON p.id=a.profile_id AND p.tenant_id=${PLATFORM} WHERE a.visitor_id=$1 ORDER BY touched_at`, [visitorId])).rows,
+    touchpoints: (await query(`SELECT t.at, t.code_raw, t.outcome, t.reason, t.link_id, t.page_id FROM attribution_touchpoints t LEFT JOIN affiliate_profiles p ON p.id=t.profile_id WHERE t.visitor_id=$1 AND (t.profile_id IS NULL OR p.tenant_id=${PLATFORM}) ORDER BY t.at`, [visitorId])).rows,
     visits: (await query(`SELECT id, started_at, landing_path, referrer_host, utm_source, utm_medium, utm_campaign, link_id, page_id FROM visits WHERE visitor_id=$1 ORDER BY started_at`, [visitorId])).rows,
   };
 }

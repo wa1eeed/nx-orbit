@@ -32,6 +32,8 @@ const LEADS_PANEL = require('./leads-panel');
 const EMAILS_PANEL = require('./emails-panel');
 const FORMS_PANEL = require('./forms-panel');
 const CUSTOMERS_PANEL = require('./customers-panel');
+const MARKETING_PANEL = require('./marketing-panel');
+const FINANCE_PANEL = require('./finance-panel');
 const DESIGN = require('./design');
 
 const COOKIE = 'orbit_tenant';
@@ -194,6 +196,14 @@ CUSTOMERS_PANEL.mount(app, A);
 // Admin-shape forms editor next, so it wins over the legacy thin form
 // handlers that used to live in panel-parity.
 FORMS_PANEL.mount(app, A);
+// Admin-shape marketing API (tracking/campaigns/analytics/verification/
+// marketers/referrals/program) next, so it wins over the legacy thin
+// marketing handlers in panel/panel-parity.
+MARKETING_PANEL.mount(app, A);
+// Admin-shape finance (invoices/entries, payments, commissions,
+// payouts/withdrawals, commission rules) next, so it wins over the
+// legacy thin finance handlers in panel/panel-parity.
+FINANCE_PANEL.mount(app, A);
 
 app.get('/dashboard', A(async (req) => PANEL.overview(req)));
 app.get('/entitlements', A(async (req) => ({ ok: true, plan: req.ent.plan,

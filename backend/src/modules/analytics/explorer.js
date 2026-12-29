@@ -18,6 +18,7 @@ const { HttpError } = require('../../lib/http');
 const { CATALOG } = require('../site/catalog');
 
 const TZ = 'Asia/Riyadh';
+const PLATFORM = "(SELECT id FROM saas_tenants WHERE slug='orbit')"; // admin reads platform data only
 const fail = (s, m) => { throw new HttpError(s, m, s === 404 ? 'not_found' : 'bad_request'); };
 const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
 const D0 = `($1::date::timestamp AT TIME ZONE '${TZ}')`;
@@ -86,9 +87,9 @@ function filters(f) {
   const active = Object.fromEntries(FILTER_KEYS.filter(k => str(k, 300)).map(k => [k, str(k, 300)]));
   return { args, where: w.length ? ' AND ' + w.join(' AND ') : '', any: w.length > 0, active };
 }
-const VISITS = (fl) => `FROM visits v WHERE NOT v.is_bot AND v.started_at >= ${D0} AND v.started_at < ${D1}${fl.where}`;
-const LEADS = (fl) => `FROM hub_leads l WHERE l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.created_at >= ${D0} AND l.created_at < ${D1}
-  ${fl.any ? `AND EXISTS (SELECT 1 FROM visits v WHERE v.id = l.visit_id${fl.where})` : ''}`;
+const VISITS = (fl) => `FROM visits v WHERE v.tenant_id=${PLATFORM} AND NOT v.is_bot AND v.started_at >= ${D0} AND v.started_at < ${D1}${fl.where}`;
+const LEADS = (fl) => `FROM hub_leads l WHERE l.tenant_id=${PLATFORM} AND l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.created_at >= ${D0} AND l.created_at < ${D1}
+  ${fl.any ? `AND EXISTS (SELECT 1 FROM visits v WHERE v.id = l.visit_id AND v.tenant_id=${PLATFORM}${fl.where})` : ''}`;
 
 async function kpis(fl, from, to) {
   const a = [from, to, ...fl.args];
@@ -114,7 +115,8 @@ async function kpis(fl, from, to) {
     query(`SELECT count(*)::int AS payments, COALESCE(sum(pr.amount - (SELECT COALESCE(sum(x.amount),0) FROM refund_records x WHERE x.payment_id = pr.id)), 0) AS collected
       FROM payment_records pr LEFT JOIN opportunities o ON o.id = pr.opportunity_id LEFT JOIN hub_leads l ON l.id = COALESCE(pr.lead_id, o.lead_id)
       WHERE pr.currency = 'SAR' AND pr.status IN ('confirmed','partially_refunded','refunded','reversed') AND pr.paid_at BETWEEN $1::date AND $2::date
-      ${fl.any ? `AND EXISTS (SELECT 1 FROM visits v WHERE v.id = l.visit_id${fl.where})` : ''}`, a),
+      AND (l.id IS NULL OR l.tenant_id=${PLATFORM})
+      ${fl.any ? `AND EXISTS (SELECT 1 FROM visits v WHERE v.id = l.visit_id AND v.tenant_id=${PLATFORM}${fl.where})` : ''}`, a),
   ]);
   const x = t.rows[0]; const l = ld.rows[0];
   return { visits: x.visits, visitors: x.visitors, new_visitors: x.new_visitors, returning_visitors: Math.max(0, x.visitors - x.new_visitors),
@@ -161,14 +163,14 @@ async function overview(actor, f = {}) {
       vv AS (SELECT ${DAY('v.started_at')} AS k, count(*)::int AS visits ${V} GROUP BY 1)
       SELECT d.k::text AS day, COALESCE(vv.visits,0) AS visits FROM d LEFT JOIN vv ON vv.k = d.k ORDER BY d.k`, [r.prev.from, r.prev.to, ...fl.args]) : null,
     query(`SELECT ${CHANNEL} AS key, count(*)::int AS visits, count(DISTINCT v.visitor_id)::int AS visitors,
-        count(DISTINCT l.id)::int AS leads ${V.replace('FROM visits v', `FROM visits v LEFT JOIN hub_leads l ON l.visit_id = v.id AND l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL`)} GROUP BY 1 ORDER BY 2 DESC`, a),
+        count(DISTINCT l.id)::int AS leads ${V.replace('FROM visits v', `FROM visits v LEFT JOIN hub_leads l ON l.visit_id = v.id AND l.tenant_id=${PLATFORM} AND l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL`)} GROUP BY 1 ORDER BY 2 DESC`, a),
     // every page viewed (site, landing, affiliate, blog) with views, visitors, entries and the leads of visits that saw it
     query(`WITH sv AS (SELECT v.id, v.visitor_id, ${NORM('v.landing_path')} AS entry ${V}),
       pv AS (SELECT ${NORM('e.path')} AS path, e.visit_id, e.at, e.data->>'title' AS title FROM tracking_events e
         WHERE e.type = 'page_view' AND NOT e.is_bot AND e.visit_id IN (SELECT id FROM sv)
         UNION ALL SELECT sv.entry, sv.id, NULL, NULL FROM sv WHERE sv.entry IS NOT NULL
           AND NOT EXISTS (SELECT 1 FROM tracking_events e WHERE e.visit_id = sv.id AND e.type = 'page_view')),
-      lv AS (SELECT DISTINCT l.visit_id, l.id FROM hub_leads l WHERE l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.visit_id IN (SELECT id FROM sv))
+      lv AS (SELECT DISTINCT l.visit_id, l.id FROM hub_leads l WHERE l.tenant_id=${PLATFORM} AND l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.visit_id IN (SELECT id FROM sv))
       SELECT pv.path, ${KIND('pv.path')} AS kind, count(*)::int AS views, count(DISTINCT pv.visit_id)::int AS visits,
         count(DISTINCT sv.visitor_id)::int AS visitors, (SELECT count(*)::int FROM sv s2 WHERE s2.entry = pv.path) AS entries,
         count(DISTINCT lv.id)::int AS leads, (array_agg(pv.title ORDER BY pv.at DESC) FILTER (WHERE pv.title IS NOT NULL))[1] AS title, max(pv.at) AS last_at
@@ -181,13 +183,13 @@ async function overview(actor, f = {}) {
         FROM tracking_events e WHERE e.visit_id IN (SELECT id FROM sv) GROUP BY 1)
       SELECT sv.entry AS path, ${KIND('sv.entry')} AS kind, count(*)::int AS visits,
         count(*) FILTER (WHERE COALESCE(ev.pv,0) <= 1 AND COALESCE(ev.act,0) = 0)::int AS bounces, round(avg(sv.dur))::int AS avg_duration,
-        (SELECT count(*)::int FROM hub_leads l WHERE l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.visit_id = ANY(array_agg(sv.id))) AS leads
+        (SELECT count(*)::int FROM hub_leads l WHERE l.tenant_id=${PLATFORM} AND l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.visit_id = ANY(array_agg(sv.id))) AS leads
       FROM sv LEFT JOIN ev ON ev.visit_id = sv.id WHERE sv.entry IS NOT NULL GROUP BY sv.entry ORDER BY visits DESC LIMIT 100`, a),
     // full UTM breakdown: source / medium / campaign / content / term (the client builds the drill-down tree)
     query(`SELECT ${SOURCE} AS source, COALESCE(NULLIF(lower(v.utm_medium),''), '(none)') AS medium, COALESCE(NULLIF(v.utm_campaign,''), '(none)') AS campaign,
         COALESCE(NULLIF(v.utm_content,''), '(none)') AS content, COALESCE(NULLIF(v.utm_term,''), '(none)') AS term,
         count(*)::int AS visits, count(DISTINCT v.visitor_id)::int AS visitors,
-        (SELECT count(*)::int FROM hub_leads l WHERE l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.visit_id = ANY(array_agg(v.id))) AS leads,
+        (SELECT count(*)::int FROM hub_leads l WHERE l.tenant_id=${PLATFORM} AND l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.visit_id = ANY(array_agg(v.id))) AS leads,
         (SELECT count(*)::int FROM tracking_events e WHERE e.type = 'page_view' AND e.visit_id = ANY(array_agg(v.id))) AS page_views,
         mode() WITHIN GROUP (ORDER BY ${NORM('v.landing_path')}) AS top_entry, max(v.started_at) AS last_at
       ${V} GROUP BY 1,2,3,4,5 ORDER BY visits DESC LIMIT 300`, a),
@@ -233,13 +235,13 @@ async function visits(actor, f = {}) {
   const rows = (await query(`SELECT v.id, v.visitor_id, v.started_at, v.last_activity_at, EXTRACT(EPOCH FROM v.last_activity_at - v.started_at)::int AS duration,
       ${NORM('v.landing_path')} AS entry, v.referrer_host, v.utm_source, v.utm_medium, v.utm_campaign, v.utm_content, v.utm_term, ${SOURCE} AS source, ${CHANNEL} AS channel,
       ${DEVICE} AS device, ${BROWSER} AS browser, ${OS} AS os, v.country, v.city, v.link_id, tl.code AS link_code,
-      EXISTS (SELECT 1 FROM visits p WHERE p.visitor_id = v.visitor_id AND p.started_at < v.started_at) AS returning,
+      EXISTS (SELECT 1 FROM visits p WHERE p.visitor_id = v.visitor_id AND p.tenant_id=${PLATFORM} AND p.started_at < v.started_at) AS returning,
       (SELECT json_agg(json_build_object('path', ${NORM('e.path')}, 'at', e.at, 'title', e.data->>'title') ORDER BY e.at) FROM tracking_events e WHERE e.visit_id = v.id AND e.type = 'page_view') AS trail,
       (SELECT json_object_agg(t.type, t.n) FROM (SELECT e.type, count(*)::int AS n FROM tracking_events e WHERE e.visit_id = v.id AND e.type <> 'page_view' GROUP BY 1) t) AS actions,
-      (SELECT json_agg(json_build_object('id', l.id, 'status', l.status) ORDER BY l.id) FROM hub_leads l WHERE l.visit_id = v.id AND l.status <> 'spam') AS leads,
+      (SELECT json_agg(json_build_object('id', l.id, 'status', l.status) ORDER BY l.id) FROM hub_leads l WHERE l.visit_id = v.id AND l.tenant_id=${PLATFORM} AND l.status <> 'spam') AS leads,
       (SELECT ac.code FROM attribution_touchpoints t JOIN affiliate_codes ac ON upper(ac.code) = upper(t.code_raw) WHERE t.visit_id = v.id ORDER BY t.at LIMIT 1) AS affiliate_code
-    FROM visits v LEFT JOIN tracking_links tl ON tl.id = v.link_id
-    WHERE NOT v.is_bot AND v.started_at >= ${D0} AND v.started_at < ${D1}${fl.where}${before}
+    FROM visits v LEFT JOIN tracking_links tl ON tl.id = v.link_id AND tl.tenant_id=${PLATFORM}
+    WHERE v.tenant_id=${PLATFORM} AND NOT v.is_bot AND v.started_at >= ${D0} AND v.started_at < ${D1}${fl.where}${before}
     ORDER BY v.id DESC LIMIT $${a.length}`, a)).rows;
   const showLeads = can(actor, 'leads.read');
   const items = rows.map(v => {
@@ -265,7 +267,7 @@ async function journey(actor, visitorId) {
   const vs = (await query(`SELECT v.id, v.started_at, v.last_activity_at, EXTRACT(EPOCH FROM v.last_activity_at - v.started_at)::int AS duration, ${NORM('v.landing_path')} AS entry,
       v.referrer_host, v.utm_source, v.utm_medium, v.utm_campaign, v.utm_content, v.utm_term, ${SOURCE} AS source, ${CHANNEL} AS channel,
       ${DEVICE} AS device, ${BROWSER} AS browser, ${OS} AS os, v.country, v.city, v.is_bot
-    FROM visits v WHERE v.visitor_id = $1 ORDER BY v.started_at DESC LIMIT 100`, [visitorId])).rows;
+    FROM visits v WHERE v.visitor_id = $1 AND v.tenant_id=${PLATFORM} ORDER BY v.started_at DESC LIMIT 100`, [visitorId])).rows;
   const ev = vs.length ? (await query(`SELECT e.visit_id, e.at, e.type, ${NORM('e.path')} AS path, e.data FROM tracking_events e WHERE e.visit_id = ANY($1::bigint[]) ORDER BY e.at LIMIT 2000`,
     [vs.map(v => v.id)])).rows : [];
   const byVisit = new Map();
@@ -273,7 +275,7 @@ async function journey(actor, visitorId) {
     byVisit.get(k).push({ at: e.at, type: e.type, path: e.path, label: e.type === 'page_view' ? label(e.path, e.data && e.data.title) : null,
       detail: e.type === 'cta_click' ? (e.data.cta || e.data.goal || null) : e.type === 'scroll_depth' ? `${e.data.depth}%` : e.type === 'form_start' ? e.data.form || null : null }); }
   const leads = can(actor, 'leads.read')
-    ? (await query(`SELECT id, status, source, created_at, visit_id FROM hub_leads WHERE visitor_id = $1 AND status <> 'spam' ORDER BY id`, [visitorId])).rows : [];
+    ? (await query(`SELECT id, status, source, created_at, visit_id FROM hub_leads WHERE visitor_id = $1 AND tenant_id=${PLATFORM} AND status <> 'spam' ORDER BY id`, [visitorId])).rows : [];
   return { visitor: { id: vi.id, first_seen_at: vi.first_seen_at, last_seen_at: vi.last_seen_at, first_source: vi.first_source, last_source: vi.last_source, visits: vs.length },
     visits: vs.map(v => ({ id: Number(v.id), started_at: v.started_at, duration_seconds: v.duration, entry: v.entry, entry_label: label(v.entry), source: v.source, channel: v.channel,
       referrer_host: v.referrer_host, utm: { source: v.utm_source, medium: v.utm_medium, campaign: v.utm_campaign, content: v.utm_content, term: v.utm_term },

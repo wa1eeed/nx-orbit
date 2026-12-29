@@ -1,5 +1,76 @@
 # Changelog
 
+## [Unreleased] — 2026-12-29 (marketing & finance parity screenshots)
+
+- Visual review: 86 screenshots + 44 side-by-side sheets in
+  `screenshots/marketing-finance-parity-2026-12-29/` (admin vs tenant,
+  1440 + 390, identical labelled demo data); zero tenant horizontal
+  overflow and zero app console errors measured. Fixes from the review:
+  tenant panel now runs admin `labelTables()` (mobile tables stack as
+  cards instead of overflowing), admin tracking destinations no longer
+  500 (missing `WHERE`), admin CSP allows the inline styles its views set.
+
+## [Unreleased] — 2026-12-29 (marketing panel parity: exact admin copy)
+
+- Tracking links, campaigns, analytics (six admin tabs, drill-down,
+  CSV, visitor journey, heatmap), landing performance, verification
+  center (intent templates, plan preview, watchlists, visual evidence
+  cards; free tools only under the plan `verify_runs_month` quota),
+  marketers (application/approval/suspension/closure, code alias +
+  retirement, groups, versioned terms), referrals (mandatory-reason
+  review, richer stage; approval only on confirmed collected payment)
+  and the affiliate program (public-page texts, versioned contract,
+  groups) are near-verbatim admin copies on tenant data. Backend
+  `marketing-panel.js` mirrors admin shapes under `/api/app/...`
+  (foreign id 404, locked module 403 `upgrade_required`); migration
+  `080_marketing_tenant_parity` adds tenant group keys,
+  `tenant_affiliate_terms`, referral stage/review fields and
+  `campaign_tenant_*` pickers. Platform-admin marketing services read
+  platform data only; tenant short-link clicks record visits under the
+  link's tenant. Super-admin exclusions: Monid key, catalog sync,
+  platform quota allocation, agent/MCP card. Named additions: manual
+  marketer creation, referral paid chip.
+## [Unreleased] — 2026-12-29 (finance panel parity: exact admin copy)
+
+- Finance summary, invoices & accounting entries, payments, commissions,
+  payouts/withdrawals and commission rules in settings are now
+  near-verbatim copies of the admin pages (same components, classes,
+  button places, tabs and element order), running the super-admin finance
+  engine (`modules/finance/service`) tenant-scoped through the new
+  `modules/saas/finance-panel.js` under `/api/app/finance/*` (admin
+  shapes; foreign tenant id = 404 on every endpoint; locked finance /
+  affiliate modules visible with upgrade and `403 upgrade_required`;
+  writes manager-only, staff read-only).
+- Migration `090_finance_tenant_parity` adds `tenant_id` (backfilled and
+  defaulted to the platform tenant) to payment_records, commission_rules,
+  commission_records, commission_ledger, payout_records,
+  withdrawal_requests, accounting_entries, gateway_charges,
+  affiliate_groups and referrals, makes payment external references and
+  affiliate group keys unique per tenant, adds tenant catalogue product
+  scope (`orbit_product_id`) to payments/rules/invoices, and lets an
+  order commission link to a tenant referral. Platform admin finance now
+  reads platform money only. Approved/paid legacy tenant referral
+  commissions are backfilled into commission_records + ledger with the
+  frozen program-rate snapshot; paid rows keep `payout_id` null (no bank
+  reference fabricated).
+- Full admin workflow for tenants: invoice issued / partially paid /
+  paid / void with instalments and accounting entries; manual payment
+  record / confirm / fail / refund / reverse with audit history; Tap
+  payment links from the tenant's own keys (unconfigured = disabled with
+  explanation and server `409 tap_not_configured`; test captures never
+  confirm, the verified live webhook confirms); commission only on a
+  confirmed collected payment, with hold/release, adjust, reverse with
+  reason, recalculate, frozen rule snapshot and append-only ledger;
+  withdrawal requests that reserve payable balance and pay only with a
+  bank reference and date (the panel records the tenant's own transfer).
+  Store order invoices/payments merge into the admin-shaped lists
+  read-only; a paid store order earns its commission in the same ledger
+  (active scoped rule on the net base, else the tenant program rate on
+  the order total). Commission rules are admin's multiple scoped rules
+  (marketer/group/catalogue item/campaign); the customer invoice button
+  prefills the customer. Named differences are listed in
+  `docs/PANEL-PARITY.md`.
+
 ## [Unreleased] — 2026-12-29 (emails, customers & forms panel parity: exact admin copy)
 
 - Emails: the tenant page is now a near-verbatim copy of the admin email

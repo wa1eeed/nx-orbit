@@ -137,21 +137,23 @@ test('invoice workflow: issued -> partially_paid -> paid; foreign 404', async ()
   const cust = await call('/api/app/customers', { method: 'PUT', cookie: A.cookie,
     body: { name: 'عميل الفاتورة', email: 'inv-a@example.com' } });
   assert.equal(cust.status, 200, JSON.stringify(cust.json));
+  // Finance parity (090): admin-shape invoice + instalments confirmed in
+  // the same step, exactly like admin.
   const inv = await call('/api/app/finance/invoices',
-    { method: 'PUT', cookie: A.cookie, body: {
+    { method: 'POST', cookie: A.cookie, body: {
       customer_id: cust.json.item.id, subtotal: 1000 } });
   assert.equal(inv.status, 200, JSON.stringify(inv.json));
-  const id = inv.json.item.id;
-  assert.equal(inv.json.item.total, 1150);
+  const id = inv.json.id;
+  assert.equal(inv.json.total, '1150.00');
   const p1 = await call(`/api/app/finance/invoices/${id}/payments`,
-    { method: 'POST', cookie: A.cookie, body: { amount: 500 } });
-  assert.equal(p1.json.status, 'partially_paid', JSON.stringify(p1.json));
+    { method: 'POST', cookie: A.cookie, body: { amount: 500, confirm: true } });
+  assert.equal(p1.json.invoice.status, 'partially_paid', JSON.stringify(p1.json));
   const p2 = await call(`/api/app/finance/invoices/${id}/payments`,
-    { method: 'POST', cookie: A.cookie, body: { amount: 650 } });
-  assert.equal(p2.json.status, 'paid');
+    { method: 'POST', cookie: A.cookie, body: { amount: 650, confirm: true } });
+  assert.equal(p2.json.invoice.status, 'paid');
   const p3 = await call(`/api/app/finance/invoices/${id}/payments`,
-    { method: 'POST', cookie: A.cookie, body: { amount: 10 } });
-  assert.equal(p3.status, 409, 'paid invoice takes no more payments');
+    { method: 'POST', cookie: A.cookie, body: { amount: 10, confirm: true } });
+  assert.equal(p3.status, 422, 'paid invoice takes no more payments');
   assert.equal((await call(`/api/app/finance/invoices/${id}`,
     { cookie: B.cookie })).status, 404);
 });
@@ -188,7 +190,7 @@ test('emails: only own contacts; recorded skipped when mail unconfigured', async
   assert.equal(list.json.items.length, 0, 'B sees none of A emails');
 });
 
-test('split finance + program + health + account surfaces answer', async () => {
+test('finance + program + health + account surfaces answer', async () => {
   for (const p of ['/api/app/finance/invoices', '/api/app/finance/payments',
     '/api/app/finance/commissions', '/api/app/finance/payouts',
     '/api/app/referrals', '/api/app/affiliate-program',

@@ -212,15 +212,17 @@ test('isolation: media, customers, leads, finance, social, links, campaigns', as
   const cust = await call('/api/app/customers', { method: 'PUT', cookie: A.cookie, body: {
     name: 'عميل ألفا اليدوي', email: 'manual-a@example.com' } });
   assert.equal(cust.status, 200, JSON.stringify(cust.json));
-  r = await call('/api/app/finance/invoices', { method: 'PUT', cookie: C.cookie, body: {
+  // Finance parity (090): admin-shape invoice; a foreign customer id is
+  // refused and a foreign invoice id answers 404.
+  r = await call('/api/app/finance/invoices', { method: 'POST', cookie: C.cookie, body: {
     customer_id: cust.json.item.id, subtotal: 100 } });
-  assert.equal(r.status, 404);
-  const inv = await call('/api/app/finance/invoices', { method: 'PUT', cookie: A.cookie, body: {
+  assert.equal(r.status, 400);
+  const inv = await call('/api/app/finance/invoices', { method: 'POST', cookie: A.cookie, body: {
     customer_id: cust.json.item.id, subtotal: 1000, notes: 'خدمة' } });
   assert.equal(inv.status, 200, JSON.stringify(inv.json));
-  assert.equal(inv.json.item.total, 1150); // +15% VAT
-  r = await call(`/api/app/finance/invoices/${inv.json.item.id}/status`,
-    { method: 'PUT', cookie: C.cookie, body: { status: 'paid' } });
+  assert.equal(inv.json.total, '1150.00'); // +15% VAT
+  r = await call(`/api/app/finance/invoices/${inv.json.id}`,
+    { cookie: C.cookie });
   assert.equal(r.status, 404);
   // leads
   const lead = await call('/api/app/leads', { method: 'PUT', cookie: A.cookie, body: {

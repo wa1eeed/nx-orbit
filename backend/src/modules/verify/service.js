@@ -99,8 +99,10 @@ async function quota(db=pool){
 }
 async function overview(actor){requirePerm(actor,'verify.read');await ensureCatalog();
   const q=await quota();
-  // Tenant actors (subscriber panel) only ever see their own runs/results.
-  const tw=actor.tenant_id?'WHERE tenant_id=$1':''; const ta=actor.tenant_id?[actor.tenant_id]:[];
+  // Tenant actors (subscriber panel) only ever see their own runs/results;
+  // platform admin (no tenant_id) reads the platform tenant only.
+  const tw='WHERE tenant_id=COALESCE($1,(SELECT id FROM saas_tenants WHERE slug=\'orbit\'))';
+  const ta=[actor.tenant_id||null];
   const [results,runs,inv,watch]=await Promise.all([
     pool.query(`SELECT id,ref,platform,grp,endpoint,provider,title,summary,source_url,normalized,payload,fetched_at FROM verify_results ${tw} ORDER BY id DESC LIMIT 50`,ta),
     pool.query(`SELECT id,ref,provider,endpoint,platform,grp,operation,status,quota_units,borrowed_from,actor_label,channel,error_code,created_at,completed_at,result_id FROM verify_runs ${tw} ORDER BY id DESC LIMIT 30`,ta),
@@ -186,13 +188,13 @@ async function reserve(actor,c,input,opts){
     await db.query(`SELECT pg_advisory_xact_lock(hashtext('verify-quota'))`);
     if(opts.idempotency_key){const old=(await db.query(
       `SELECT * FROM verify_runs WHERE idempotency_key=$1
-         AND ($2::bigint IS NULL OR tenant_id=$2)`,
+         AND tenant_id=COALESCE($2,(SELECT id FROM saas_tenants WHERE slug='orbit'))`,
       [opts.idempotency_key,actor.tenant_id||null])).rows[0];
       if(old)return {duplicate:old};}
     if(!opts.force_refresh){const hit=(await db.query(
       `SELECT r.*,res.ref result_ref FROM verify_runs r LEFT JOIN verify_results res ON res.id=r.result_id
        WHERE r.cache_key=$1 AND r.status='committed' AND r.expires_at>now()
-         AND ($2::bigint IS NULL OR r.tenant_id=$2) ORDER BY r.id DESC LIMIT 1`,
+         AND r.tenant_id=COALESCE($2,(SELECT id FROM saas_tenants WHERE slug='orbit')) ORDER BY r.id DESC LIMIT 1`,
       [cacheKey,actor.tenant_id||null])).rows[0];
       if(hit)return {cached:hit};}
     const {cfg,row}=await settings(db);
@@ -435,21 +437,21 @@ async function verifyClaim(actor,x={}){
 async function getResult(actor,id){requirePerm(actor,'verify.read');
   const r=(await pool.query(
     `SELECT * FROM verify_results WHERE (id=$1 OR ref=$2)
-       AND ($3::bigint IS NULL OR tenant_id=$3)`,
+       AND tenant_id=COALESCE($3,(SELECT id FROM saas_tenants WHERE slug='orbit'))`,
     [Number(id)||0,String(id),actor.tenant_id||null])).rows[0];
   if(!r)throw new HttpError(404,'النتيجة غير موجودة','not_found'); return {ok:true,result:renormalizeRow(r)};}
 async function listInvestigations(actor){requirePerm(actor,'verify.read');
   return {ok:true,items:(await pool.query(
-    `SELECT * FROM verify_investigations WHERE ($1::bigint IS NULL OR tenant_id=$1)
+    `SELECT * FROM verify_investigations WHERE tenant_id=COALESCE($1,(SELECT id FROM saas_tenants WHERE slug='orbit'))
       ORDER BY id DESC LIMIT 100`,[actor.tenant_id||null])).rows};}
 async function watchlists(actor,body,method){
   if(method==='GET'){requirePerm(actor,'verify.read');
     return {ok:true,items:(await pool.query(
-      `SELECT * FROM verify_watchlists WHERE ($1::bigint IS NULL OR tenant_id=$1)
+      `SELECT * FROM verify_watchlists WHERE tenant_id=COALESCE($1,(SELECT id FROM saas_tenants WHERE slug='orbit'))
         ORDER BY id DESC`,[actor.tenant_id||null])).rows};}
   requirePerm(actor,'verify.watch');
   if(method==='DELETE'){await pool.query(
-    `DELETE FROM verify_watchlists WHERE id=$1 AND ($2::bigint IS NULL OR tenant_id=$2)`,
+    `DELETE FROM verify_watchlists WHERE id=$1 AND tenant_id=COALESCE($2,(SELECT id FROM saas_tenants WHERE slug='orbit'))`,
     [body.id,actor.tenant_id||null]);return {ok:true};}
   const r=(await pool.query(`INSERT INTO verify_watchlists(tenant_id,name,kind,query,platforms,cadence,created_by,next_run_at)
     VALUES(COALESCE($7,(SELECT id FROM saas_tenants WHERE slug='orbit')),$1,$2,$3,$4,$5,$6,now()+interval '1 day') RETURNING *`,
@@ -459,7 +461,7 @@ async function exportData(actor,kind='results'){
   requirePerm(actor,'verify.read');
   const table=kind==='runs'?'verify_runs':'verify_results';
   const rows=(await pool.query(
-    `SELECT * FROM ${table} WHERE ($1::bigint IS NULL OR tenant_id=$1) ORDER BY id DESC LIMIT 500`,
+    `SELECT * FROM ${table} WHERE tenant_id=COALESCE($1,(SELECT id FROM saas_tenants WHERE slug='orbit')) ORDER BY id DESC LIMIT 500`,
     [actor.tenant_id||null])).rows;
   return {ok:true,kind,items:rows};}
 

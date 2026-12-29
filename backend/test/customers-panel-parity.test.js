@@ -212,7 +212,7 @@ test('delete guards, trash, restore clash, staff limits', async () => {
   const invCust = await call('/api/app/customers', { method: 'POST',
     cookie: A.cookie, body: { name: 'عميل فاتورة',
       email: 'inv-cust@example.com' } });
-  const inv = await call('/api/app/finance/invoices', { method: 'PUT',
+  const inv = await call('/api/app/finance/invoices', { method: 'POST',
     cookie: A.cookie,
     body: { customer_id: invCust.json.id, subtotal: 1000 } });
   assert.equal(inv.status, 200, JSON.stringify(inv.json));

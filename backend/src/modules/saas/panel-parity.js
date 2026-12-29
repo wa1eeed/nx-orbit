@@ -231,147 +231,7 @@ function mount(app, A) {
     return { ok: true, program };
   }));
 
-  // ---------- split finance (admin invoices/payments/commissions/payouts) ----------
-  app.get('/finance/invoices', A(async (req) => {
-    gate(req, 'finance');
-    const [orderInvoices, manual] = await Promise.all([
-      query(`SELECT o.submission_id AS id, s.ref_code, o.invoice_ref,
-               o.subtotal::float AS subtotal, o.vat_amount::float AS vat_amount,
-               o.total::float AS total, o.currency, o.paid_at, o.invoice_issued_at,
-               o.fulfillment_status, o.created_at, s.data->>'name' AS customer_name
-             FROM orbit_orders o JOIN form_submissions s ON s.id=o.submission_id
-            WHERE o.tenant_id=$1 ORDER BY o.created_at DESC LIMIT 300`, [req.tenant.id]),
-      query(`SELECT i.id, i.ref, i.number, i.customer_id, c.name AS customer_name,
-               i.subtotal::float AS subtotal, i.vat_amount::float AS vat_amount,
-               i.total::float AS total, i.currency, i.status, i.issued_at, i.due_at,
-               i.notes, i.created_at
-             FROM invoices i JOIN customers c ON c.id=i.customer_id
-            WHERE i.tenant_id=$1 ORDER BY i.created_at DESC LIMIT 300`, [req.tenant.id]),
-    ]);
-    const ledger = (await query(
-      `SELECT id, ref, invoice_ref, amount::float AS amount, tax_amount::float AS tax_amount,
-         method, status, paid_at, notes, created_at
-       FROM payment_records WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 300`,
-      [req.tenant.id])).rows;
-    return { ok: true, ledger: ledger.map(r => ({ ...r, id: Number(r.id) })),
-      order_invoices: orderInvoices.rows.map(r => ({ ...r, id: Number(r.id) })),
-      manual_invoices: manual.rows.map(r => ({ ...r, id: Number(r.id),
-        customer_id: Number(r.customer_id) })) };
-  }));
-  app.get('/finance/invoices/:id', A(async (req) => {
-    gate(req, 'finance');
-    const id = idOf(req.params.id);
-    const manual = id && (await query(
-      `SELECT i.*, c.name AS customer_name FROM invoices i
-         JOIN customers c ON c.id=i.customer_id
-        WHERE i.tenant_id=$1 AND i.id=$2`, [req.tenant.id, id])).rows[0];
-    if (manual) {
-      const pays = (await query(
-        `SELECT id, ref, amount::float AS amount, method, status, paid_at, notes, created_at
-           FROM payment_records WHERE tenant_id=$1 AND invoice_id=$2
-          ORDER BY created_at DESC`, [req.tenant.id, manual.id])).rows;
-      const collected = pays.filter(x => x.status === 'confirmed')
-        .reduce((a, x) => a + x.amount, 0);
-      return { ok: true, kind: 'manual', payments: pays.map(x => ({ ...x, id: Number(x.id) })),
-        collected, outstanding: Math.max(0, Number(manual.total) - collected),
-        item: { id: Number(manual.id),
-      ref: manual.ref, number: manual.number, customer_name: manual.customer_name,
-      subtotal: Number(manual.subtotal), vat_amount: Number(manual.vat_amount),
-      total: Number(manual.total), currency: manual.currency, status: manual.status,
-      issued_at: manual.issued_at, due_at: manual.due_at, notes: manual.notes,
-      created_at: manual.created_at } }; }
-    const order = id && (await query(
-      `SELECT o.submission_id AS id, s.ref_code, o.invoice_ref,
-         o.subtotal::float AS subtotal, o.vat_amount::float AS vat_amount,
-         o.total::float AS total, o.currency, o.paid_at, o.invoice_issued_at,
-         o.fulfillment_status, o.created_at, s.data->>'name' AS customer_name,
-         s.data->>'email' AS customer_email
-       FROM orbit_orders o JOIN form_submissions s ON s.id=o.submission_id
-      WHERE o.tenant_id=$1 AND o.submission_id=$2`, [req.tenant.id, id])).rows[0];
-    if (!order) notFound('invoice');
-    return { ok: true, kind: 'order', item: { ...order, id: Number(order.id) } };
-  }));
-  app.get('/finance/payments', A(async (req) => {
-    gate(req, 'finance');
-    const rows = (await query(
-      `SELECT p.id, p.submission_id, p.mode, p.charge_id, p.status,
-         p.amount::float AS amount, p.currency, p.created_at, s.ref_code,
-         s.data->>'name' AS customer_name
-       FROM orbit_order_payments p
-       JOIN orbit_orders o ON o.submission_id=p.submission_id
-       JOIN form_submissions s ON s.id=o.submission_id
-      WHERE o.tenant_id=$1 ORDER BY p.created_at DESC LIMIT 300`, [req.tenant.id])).rows;
-    return { ok: true, items: rows.map(r => ({ ...r, id: Number(r.id),
-      submission_id: Number(r.submission_id) })) };
-  }));
-  app.get('/finance/payments/:id', A(async (req) => {
-    gate(req, 'finance');
-    const row = (await query(
-      `SELECT p.id, p.submission_id, p.mode, p.charge_id, p.status,
-         p.amount::float AS amount, p.currency, p.created_at, s.ref_code,
-         s.data->>'name' AS customer_name, s.data->>'email' AS customer_email,
-         o.fulfillment_status, o.paid_at
-       FROM orbit_order_payments p
-       JOIN orbit_orders o ON o.submission_id=p.submission_id
-       JOIN form_submissions s ON s.id=o.submission_id
-      WHERE o.tenant_id=$1 AND p.id=$2`,
-      [req.tenant.id, idOf(req.params.id) || 0])).rows[0];
-    if (!row) notFound('payment');
-    return { ok: true, item: { ...row, id: Number(row.id),
-      submission_id: Number(row.submission_id) } };
-  }));
-  app.get('/finance/commissions', A(async (req) => {
-    gate(req, 'affiliate');
-    const rows = (await referralRows(req.tenant.id)).rows;
-    return { ok: true, items: rows.map(r => ({ ...r, id: Number(r.id),
-      profile_id: Number(r.profile_id) })),
-      totals: { pending: rows.filter(r => r.status === 'pending')
-          .reduce((a, r) => a + r.commission_amount, 0),
-        approved: rows.filter(r => r.status === 'approved')
-          .reduce((a, r) => a + r.commission_amount, 0),
-        paid: rows.filter(r => r.status === 'paid')
-          .reduce((a, r) => a + r.commission_amount, 0) } };
-  }));
-  app.get('/finance/commissions/:id', A(async (req) => {
-    gate(req, 'affiliate');
-    const rows = (await referralRows(req.tenant.id)).rows;
-    const row = rows.find(r => Number(r.id) === idOf(req.params.id));
-    if (!row) notFound('commission');
-    return { ok: true, item: { ...row, id: Number(row.id),
-      profile_id: Number(row.profile_id) } };
-  }));
-  app.get('/finance/payouts', A(async (req) => {
-    gate(req, 'affiliate');
-    const rows = (await query(
-      `SELECT p.id AS profile_id, p.display_name AS partner_name, p.status,
-         coalesce(sum(r.commission_amount) FILTER (WHERE r.status='approved'),0)::float AS approved_due,
-         coalesce(sum(r.commission_amount) FILTER (WHERE r.status='pending'),0)::float AS pending,
-         coalesce(sum(r.commission_amount) FILTER (WHERE r.status='paid'),0)::float AS paid_total,
-         count(r.id) FILTER (WHERE r.status='approved')::int AS approved_count
-       FROM affiliate_profiles p
-       LEFT JOIN saas_tenant_referrals r ON r.profile_id=p.id AND r.tenant_id=$1
-      WHERE p.tenant_id=$1 GROUP BY p.id ORDER BY approved_due DESC LIMIT 200`,
-      [req.tenant.id])).rows;
-    const minPayout = Number((settingsOf(req).affiliate || {}).min_payout || 100);
-    return { ok: true, min_payout: minPayout,
-      items: rows.map(r => ({ ...r, profile_id: Number(r.profile_id),
-        ready: r.approved_due >= minPayout && r.approved_due > 0 })) };
-  }));
-  app.post('/finance/payouts/:profileId/pay', A(async (req) => {
-    gate(req, 'affiliate'); manager(req);
-    const profile = (await query(
-      'SELECT id FROM affiliate_profiles WHERE tenant_id=$1 AND id=$2',
-      [req.tenant.id, idOf(req.params.profileId) || 0])).rows[0];
-    if (!profile) notFound('partner');
-    const row = (await query(
-      `UPDATE saas_tenant_referrals SET status='paid', updated_at=now()
-        WHERE tenant_id=$1 AND profile_id=$2 AND status='approved'
-        RETURNING commission_amount`,
-      [req.tenant.id, profile.id])).rows;
-    return { ok: true, paid_count: row.length,
-      paid_total: row.reduce((a, r) => a + Number(r.commission_amount), 0),
-      note_ar: 'سُجلت العمولات المعتمدة مدفوعة في لوحتك؛ تحويل المبلغ للمسوق يتم منك مباشرة.' };
-  }));
+  // Finance lives in finance-panel.js (admin-shape, tenant-scoped).
 
   // ---------- link / campaign detail + performance ----------
   app.get('/links/:id', A(async (req) => {
@@ -616,6 +476,12 @@ function mount(app, A) {
       min_net_payment: Math.max(0, Number(b.finance_rules.min_net_payment) || 0),
       default_currency: S.clean(b.finance_rules.default_currency, 8) || 'SAR',
       four_eyes: !!b.finance_rules.four_eyes };
+    // Finance parity: the engine reads settings.finance; keep the legacy
+    // grouped form writing through to it so the two never diverge.
+    if (b.finance_rules) patch.finance = { ...(settingsOf(req).finance || {}),
+      min_success_payment: patch.finance_rules.min_net_payment,
+      default_currency: patch.finance_rules.default_currency,
+      four_eyes: patch.finance_rules.four_eyes };
     if (b.tracking_policy) patch.tracking_policy = {
       session_minutes: Math.min(1440, Math.max(5, parseInt(b.tracking_policy.session_minutes, 10) || 30)),
       suspicious_per_hour: Math.min(10000, Math.max(1, parseInt(b.tracking_policy.suspicious_per_hour, 10) || 60)),
@@ -862,38 +728,6 @@ function mount(app, A) {
   }));
   // Invoice workflow: record an instalment; status follows the collected
   // total (issued -> partially_paid -> paid), void stays terminal.
-  app.post('/finance/invoices/:id/payments', A(async (req) => {
-    gate(req, 'finance'); manager(req);
-    const inv = (await query(
-      'SELECT * FROM invoices WHERE tenant_id=$1 AND id=$2',
-      [req.tenant.id, idOf(req.params.id) || 0])).rows[0];
-    if (!inv) notFound('invoice');
-    if (inv.status === 'void') S.fail(409, 'a void invoice takes no payments', 'bad_transition');
-    if (inv.status === 'paid') S.fail(409, 'invoice is already paid', 'bad_transition');
-    const amount = S.money((req.body || {}).amount);
-    if (!(amount > 0)) S.fail(400, 'amount must be above zero');
-    const method = ['bank_transfer', 'card', 'payment_gateway', 'other']
-      .includes((req.body || {}).method) ? req.body.method : 'bank_transfer';
-    return tx(async (db) => {
-      const ref = 'PAY-' + crypto.randomBytes(3).toString('hex').toUpperCase();
-      const pay = (await db.query(
-        `INSERT INTO payment_records(tenant_id, ref, customer_id, invoice_id, invoice_ref,
-           provider, amount, tax_amount, eligible_net_amount, currency, method,
-           paid_at, status, recorded_by, notes)
-         VALUES ($1,$2,$3,$4,$5,'manual',$6,0,$6,'SAR',$7,CURRENT_DATE,'confirmed',$8,$9)
-         RETURNING id`,
-        [req.tenant.id, ref, inv.customer_id, inv.id, inv.ref, amount, method,
-         `tenant:${req.tenantUser.email}`, S.clean((req.body || {}).notes, 500)])).rows[0];
-      const collected = Number((await db.query(
-        `SELECT coalesce(sum(amount),0)::float AS s FROM payment_records
-          WHERE tenant_id=$1 AND invoice_id=$2 AND status='confirmed'`,
-        [req.tenant.id, inv.id])).rows[0].s);
-      const status = collected >= Number(inv.total) ? 'paid' : 'partially_paid';
-      await db.query('UPDATE invoices SET status=$3, updated_at=now() WHERE tenant_id=$1 AND id=$2',
-        [req.tenant.id, inv.id, status]);
-      return { ok: true, payment_id: Number(pay.id), collected, status };
-    });
-  }));
 
 }
 

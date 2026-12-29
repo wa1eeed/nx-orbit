@@ -175,7 +175,7 @@ router.get('/overview', A(async (a) => {
       count(*) FILTER (WHERE status='new' AND assigned_to IS NULL)::int AS unassigned FROM hub_leads WHERE tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit') AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL`)).rows[0];
     out.recent_leads = (await query(`SELECT id, ref_code, name, company, interest, source, status, created_at FROM hub_leads WHERE tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit') AND status<>'spam' AND deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL ORDER BY created_at DESC LIMIT 6`)).rows;
   }
-  if (a.permissions.has('affiliates.read')) out.affiliates = (await query(`SELECT count(*) FILTER (WHERE status='pending_approval')::int AS pending, count(*) FILTER (WHERE status='active')::int AS active FROM affiliate_profiles`)).rows[0];
+  if (a.permissions.has('affiliates.read')) out.affiliates = (await query(`SELECT count(*) FILTER (WHERE status='pending_approval')::int AS pending, count(*) FILTER (WHERE status='active')::int AS active FROM affiliate_profiles WHERE tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit')`)).rows[0];
   if (a.permissions.has('payments.read')) out.finance = await FN.financeOverview(a);
   if (a.permissions.has('knowledge.read')) out.knowledge_pending = (await query(`SELECT count(*)::int AS n FROM knowledge_entries WHERE tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit') AND status='needs_confirmation'`)).rows[0].n;
   // dashboard KPIs: each block is one card with a headline number and its breakdown
@@ -208,7 +208,7 @@ router.get('/overview', A(async (a) => {
     if (a.permissions.has('commissions.read')) out.finance.commission_amounts = Object.fromEntries((await query(`SELECT status, coalesce(sum(amount), 0)::text AS amount
       FROM commission_records WHERE status IN ('pending','under_review','approved','payable','paid') GROUP BY status`)).rows.map(r => [r.status, r.amount]));
   }
-  if (out.affiliates) Object.assign(out.affiliates, (await query(`SELECT count(*) FILTER (WHERE status='suspended')::int AS suspended FROM affiliate_profiles`)).rows[0],
+  if (out.affiliates) Object.assign(out.affiliates, (await query(`SELECT count(*) FILTER (WHERE status='suspended')::int AS suspended FROM affiliate_profiles WHERE tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit')`)).rows[0],
     a.permissions.has('referrals.read') ? { referrals: (await query(`SELECT count(*) FILTER (WHERE status NOT IN ('successful','rejected','cancelled','reversed'))::int AS open,
       count(*) FILTER (WHERE status='successful')::int AS successful, count(*) FILTER (WHERE created_at >= now() - interval '30 days')::int AS month FROM referrals`)).rows[0] } : {});
   // NX Orbit store KPIs: real orders/inquiries/bookings/subscriptions, so the
@@ -473,8 +473,9 @@ router.post('/payments', A((a, r) => FN.createPayment(a, r.body || {})));
 // Payment dialog lookup (needs payments.record, not customers.read).
 router.get('/payments/customer-lookup', A(async (a, r) => { requirePerm(a, 'payments.record');
   const q = `%${String(r.query.q || '').slice(0, 80)}%`;
-  const { rows } = await query(`SELECT c.id, c.name, c.company_name, (SELECT json_agg(json_build_object('id', o.id, 'title', o.title, 'status', o.status, 'lead_id', o.lead_id) ORDER BY o.id DESC) FROM opportunities o WHERE o.customer_id=c.id) AS opportunities
-    FROM customers c WHERE c.deleted_at IS NULL AND (c.name ILIKE $1 OR c.company_name ILIKE $1 OR c.email ILIKE $1) ORDER BY c.id DESC LIMIT 20`, [q]);
+  // Finance parity (090): platform admin looks up platform customers only.
+  const { rows } = await query(`SELECT c.id, c.name, c.company_name, (SELECT json_agg(json_build_object('id', o.id, 'title', o.title, 'status', o.status, 'lead_id', o.lead_id) ORDER BY o.id DESC) FROM opportunities o WHERE o.customer_id=c.id AND o.tenant_id=c.tenant_id) AS opportunities
+    FROM customers c WHERE c.tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit') AND c.deleted_at IS NULL AND (c.name ILIKE $1 OR c.company_name ILIKE $1 OR c.email ILIKE $1) ORDER BY c.id DESC LIMIT 20`, [q]);
   return { items: rows.map(c => ({ id: Number(c.id), name: c.name, company_name: c.company_name, opportunities: c.opportunities || [] })) }; }));
 router.get('/payments/:id', A((a, r) => FN.getPayment(a, r.params.id)));
 router.patch('/payments/:id', A((a, r) => FN.updatePayment(a, r.params.id, r.body || {})));

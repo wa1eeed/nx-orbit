@@ -167,9 +167,19 @@ Full list with summaries in [openapi.json](openapi.json):
   (webhooks/pixels/Buffer), account/sessions, health, landing-performance,
   analytics/range, grouped settings, detail views, and the workflow
   transitions `POST /api/app/content/{id}/transition`,
-  `POST /api/app/leads/{id}/convert`, `POST /api/app/requests/{id}/reply`,
-  `POST /api/app/finance/invoices/{id}/payments`. All tenant-scoped
-  (foreign id = 404), module-gated (`403 upgrade_required`).
+  `POST /api/app/leads/{id}/convert`, `POST /api/app/requests/{id}/reply`.
+  Finance parity (2026-12-29) mirrors the admin finance API under
+  `/api/app/finance/*` in admin shapes: summary/overview/settings/tap,
+  invoices (+ instalments `POST .../invoices/{id}/payments`, void),
+  accounting-entries, payments (manual record, confirm, fail, refund,
+  gateway-charges, tap-charge from the tenant's own keys),
+  commission-rules (+ context), commissions (approve, reverse, adjust,
+  recalculate, hold, release), withdrawals (create for a marketer,
+  approve, reject, pay with bank reference/date), payouts,
+  affiliate-statements and marketer payout-details. Store order rows
+  merge read-only with `o{id}` detail ids. All tenant-scoped
+  (foreign id = 404), module-gated (`403 upgrade_required`), writes
+  manager-only.
 - **Super admin** `/api/hub/saas/*` — tenants, suspend/activate, plan,
   overrides, plans, billing (+ run-cycle, mark-paid, void), audit. The
   wider hub API is generated in `docs/admin/reference/HTTP_ROUTES.md`.

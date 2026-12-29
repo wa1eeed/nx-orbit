@@ -1,7 +1,10 @@
 'use strict';
 /* Campaigns (Spec §32, §38-06, §54): a campaign groups landing pages and products around
  * one objective and period, with an optional cost for ROI. Pages stay separate entities
- * (many-to-many through campaign_pages / campaign_products). */
+ * (many-to-many through campaign_pages / campaign_products).
+ * Platform-admin surface: every query is scoped to the platform tenant
+ * (slug 'orbit'); tenant campaigns live behind /api/app/campaigns and are
+ * never visible or editable here. */
 const { query, tx } = require('../../db/pool');
 const { requirePerm } = require('../../core/actor');
 const { audit } = require('../../core/audit');
@@ -15,7 +18,7 @@ const clean = (v, max) => { if (v == null) return null; const s = String(v).repl
 const ts = (v, f) => { if (v == null || v === '') return null; const d = new Date(v); if (isNaN(d)) fail(400, `${f} must be a date`); return d.toISOString(); };
 
 async function get(db, ref) {
-  const c = (await db.query(/^\d+$/.test(String(ref)) ? 'SELECT * FROM campaigns WHERE id=$1' : 'SELECT * FROM campaigns WHERE slug=$1', [String(ref)])).rows[0];
+  const c = (await db.query(/^\d+$/.test(String(ref)) ? "SELECT * FROM campaigns WHERE id=$1 AND tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit')" : "SELECT * FROM campaigns WHERE slug=$1 AND tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit')", [String(ref)])).rows[0];
   if (!c) fail(404, 'campaign not found', 'not_found');
   return c;
 }
@@ -29,7 +32,7 @@ async function present(db, c) {
 async function listCampaigns(actor, { status } = {}) {
   requirePerm(actor, 'campaigns.read');
   const { rows } = await query(`SELECT c.*, (SELECT count(*)::int FROM campaign_pages cp WHERE cp.campaign_id=c.id) AS pages
-    FROM campaigns c ${status ? 'WHERE c.status=$1' : ''} ORDER BY c.updated_at DESC`, status ? [status] : []);
+    FROM campaigns c WHERE c.tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit') ${status ? 'AND c.status=$1' : ''} ORDER BY c.updated_at DESC`, status ? [status] : []);
   return { items: rows.map(c => ({ id: Number(c.id), slug: c.slug, name: c.name, objective: c.objective, status: c.status, starts_at: c.starts_at, ends_at: c.ends_at, cost_amount: c.cost_amount, currency: c.currency, pages: c.pages, updated_at: c.updated_at })) };
 }
 async function getCampaign(actor, ref) { requirePerm(actor, 'campaigns.read'); return present({ query }, await get({ query }, ref)); }
@@ -50,12 +53,12 @@ async function saveCampaign(actor, ref, input = {}) {
     if (!/^[A-Z]{3}$/.test(n.currency)) fail(400, 'currency must be a 3-letter code');
     let id;
     if (prev) {
-      await db.query(`UPDATE campaigns SET name=$2, objective=$3, status=$4, starts_at=$5, ends_at=$6, strategy=$7, cost_amount=$8, currency=$9, updated_at=now() WHERE id=$1`,
+      await db.query(`UPDATE campaigns SET name=$2, objective=$3, status=$4, starts_at=$5, ends_at=$6, strategy=$7, cost_amount=$8, currency=$9, updated_at=now() WHERE id=$1 AND tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit')`,
         [prev.id, n.name, n.objective, n.status, n.starts_at, n.ends_at, n.strategy, n.cost_amount, n.currency]);
       id = prev.id;
     } else {
-      if ((await db.query('SELECT 1 FROM campaigns WHERE slug=$1', [n.slug])).rows[0]) fail(409, 'slug already used', 'conflict');
-      id = (await db.query(`INSERT INTO campaigns(slug, name, objective, status, starts_at, ends_at, strategy, cost_amount, currency) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+      if ((await db.query("SELECT 1 FROM campaigns WHERE slug=$1 AND tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit')", [n.slug])).rows[0]) fail(409, 'slug already used', 'conflict');
+      id = (await db.query(`INSERT INTO campaigns(tenant_id, slug, name, objective, status, starts_at, ends_at, strategy, cost_amount, currency) VALUES ((SELECT id FROM saas_tenants WHERE slug='orbit'),$1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
         [n.slug, n.name, n.objective, n.status, n.starts_at, n.ends_at, n.strategy, n.cost_amount, n.currency])).rows[0].id;
     }
     if (input.page_ids !== undefined) {

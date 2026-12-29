@@ -22,6 +22,7 @@ const config = require('../../config');
 const { sha256 } = require('../../core/actor');
 const mailer = require('../../services/mailer');
 
+const PLATFORM = "(SELECT id FROM saas_tenants WHERE slug='orbit')"; // admin surfaces read platform data only
 const fail = (s, m, c, d) => { const e = new HttpError(s, m, c); if (d) e.details = d; throw e; };
 const STATUSES = ['pending_verification', 'pending_approval', 'active', 'suspended', 'rejected', 'closed'];
 const ACCOUNT_TYPES = ['individual', 'company', 'institution'];
@@ -332,7 +333,7 @@ const PROFILE_SELECT = `SELECT p.*, u.email, u.email_verified_at, (SELECT code F
   FROM affiliate_profiles p LEFT JOIN users u ON u.id=p.user_id`;
 async function listAffiliates(actor, f = {}) {
   requirePerm(actor, 'affiliates.read');
-  const args = []; const where = [];
+  const args = []; const where = [`p.tenant_id=${PLATFORM}`];
   if (f.status && STATUSES.includes(f.status)) { args.push(f.status); where.push(`p.status=$${args.length}`); }
   if (f.q) { args.push(`%${String(f.q).slice(0, 80)}%`); const i = args.length; where.push(`(p.display_name ILIKE $${i} OR u.email ILIKE $${i} OR p.company_name ILIKE $${i} OR EXISTS (SELECT 1 FROM affiliate_codes c WHERE c.profile_id=p.id AND c.code ILIKE $${i}))`); }
   const sql = `SELECT p.*, u.email, u.email_verified_at, (SELECT code FROM affiliate_codes c WHERE c.profile_id=p.id AND c.status='active') AS code,
@@ -340,11 +341,11 @@ async function listAffiliates(actor, f = {}) {
       (SELECT count(*) FROM attribution_touchpoints t WHERE t.profile_id=p.id AND t.outcome IN ('attributed','repeat','kept_existing')) AS clicks
     FROM affiliate_profiles p LEFT JOIN users u ON u.id=p.user_id ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY p.created_at DESC LIMIT 500`;
   const items = (await query(sql, args)).rows.map(presentProfile);
-  const counts = (await query(`SELECT status, count(*)::int AS n FROM affiliate_profiles GROUP BY status`)).rows;
+  const counts = (await query(`SELECT status, count(*)::int AS n FROM affiliate_profiles WHERE tenant_id=${PLATFORM} GROUP BY status`)).rows;
   return { items, counts: Object.fromEntries(counts.map(c => [c.status, c.n])) };
 }
 async function profileRow(db, ref) {
-  const p = (await db.query(`${PROFILE_SELECT} WHERE p.id::text=$1 OR EXISTS (SELECT 1 FROM affiliate_codes c WHERE c.profile_id=p.id AND upper(c.code)=upper($1))`, [String(ref)])).rows[0];
+  const p = (await db.query(`${PROFILE_SELECT} WHERE p.tenant_id=${PLATFORM} AND (p.id::text=$1 OR EXISTS (SELECT 1 FROM affiliate_codes c WHERE c.profile_id=p.id AND upper(c.code)=upper($1)))`, [String(ref)])).rows[0];
   if (!p) fail(404, 'affiliate not found', 'not_found');
   return p;
 }
@@ -417,7 +418,7 @@ async function retireCode(actor, ref, { code } = {}) {
 
 async function listReferrals(actor, f = {}) {
   requirePerm(actor, 'referrals.read');
-  const args = []; const where = [];
+  const args = []; const where = [`ap.tenant_id=${PLATFORM}`, `l.tenant_id=${PLATFORM}`];
   if (f.status) { args.push(String(f.status)); where.push(`r.status=$${args.length}`); }
   if (f.affiliate) { args.push(String(f.affiliate)); where.push(`(r.profile_id::text=$${args.length} OR EXISTS (SELECT 1 FROM affiliate_codes c WHERE c.profile_id=r.profile_id AND upper(c.code)=upper($${args.length})))`); }
   const { rows } = await query(`SELECT r.*, ap.display_name, l.ref_code, l.interest, l.status AS lead_status, pg.slug
@@ -448,7 +449,7 @@ async function reviewReferral(actor, id, { status, reason } = {}) {
   const why = clean(reason, 500);
   if (!why) fail(400, 'a reason is required', 'bad_request');
   await tx(async (db) => {
-    const r = (await db.query('SELECT * FROM referrals WHERE id=$1 FOR UPDATE', [Number(id)])).rows[0];
+    const r = (await db.query(`SELECT r.* FROM referrals r JOIN affiliate_profiles ap ON ap.id=r.profile_id AND ap.tenant_id=${PLATFORM} WHERE r.id=$1 FOR UPDATE OF r`, [Number(id)])).rows[0];
     if (!r) fail(404, 'referral not found', 'not_found');
     if (['successful', 'reversed', 'awaiting_payment'].includes(r.status)) fail(409, `referral is ${r.status}; change it through payments`, 'conflict');
     if (r.status !== status && !(REVIEW_MATRIX[r.status] || []).includes(status))
@@ -826,8 +827,12 @@ async function portalSetLinkStatus(userId, linkId, status) {
 // ---------- groups and per-page audience (§38) ----------
 async function listGroups(actor) {
   requirePerm(actor, 'affiliates.read');
+  // Finance parity (090): groups are tenant-owned; platform actor sees
+  // platform groups only, a tenant actor only their own.
+  const tid = actor && actor.tenant_id ? Number(actor.tenant_id)
+    : Number((await query("SELECT id FROM saas_tenants WHERE slug='orbit'")).rows[0].id);
   const { rows } = await query(`SELECT g.*, array_remove(array_agg(m.profile_id ORDER BY m.profile_id), NULL) AS members FROM affiliate_groups g
-    LEFT JOIN affiliate_group_members m ON m.group_id=g.id GROUP BY g.id ORDER BY g.name`);
+    LEFT JOIN affiliate_group_members m ON m.group_id=g.id WHERE g.tenant_id=$1 GROUP BY g.id ORDER BY g.name`, [tid]);
   return { items: rows.map(g => ({ id: Number(g.id), key: g.key, name: g.name, members: g.members.map(Number), created_at: g.created_at })) };
 }
 async function saveGroup(actor, input = {}) {
@@ -837,8 +842,10 @@ async function saveGroup(actor, input = {}) {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(key)) fail(400, 'key must be lowercase letters, digits and dashes', 'bad_request');
   const members = [...new Set((input.members || []).map(Number).filter(Number.isInteger))];
   return tx(async (db) => {
-    if (members.length) { const n = Number((await db.query('SELECT count(*) FROM affiliate_profiles WHERE id = ANY($1::bigint[])', [members])).rows[0].count); if (n !== members.length) fail(400, 'unknown affiliate in members', 'bad_request'); }
-    const g = (await db.query(`INSERT INTO affiliate_groups(key, name) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET name=EXCLUDED.name RETURNING id`, [key, name])).rows[0];
+    const tid = actor && actor.tenant_id ? Number(actor.tenant_id)
+      : Number((await db.query("SELECT id FROM saas_tenants WHERE slug='orbit'")).rows[0].id);
+    if (members.length) { const n = Number((await db.query('SELECT count(*) FROM affiliate_profiles WHERE id = ANY($1::bigint[]) AND tenant_id=$2', [members, tid])).rows[0].count); if (n !== members.length) fail(400, 'unknown affiliate in members', 'bad_request'); }
+    const g = (await db.query(`INSERT INTO affiliate_groups(tenant_id, key, name) VALUES ($1,$2,$3) ON CONFLICT (tenant_id, key) DO UPDATE SET name=EXCLUDED.name RETURNING id`, [tid, key, name])).rows[0];
     const before = (await db.query('SELECT profile_id FROM affiliate_group_members WHERE group_id=$1', [g.id])).rows.map(r => Number(r.profile_id));
     await db.query('DELETE FROM affiliate_group_members WHERE group_id=$1', [g.id]);
     for (const m of members) await db.query('INSERT INTO affiliate_group_members(group_id, profile_id) VALUES ($1,$2)', [g.id, m]);
@@ -857,7 +864,7 @@ async function setPageAudience(actor, pageId, input = {}) {
   const profs = input.mode === 'all' ? [] : [...new Set((input.affiliate_ids || []).map(Number).filter(Number.isInteger))];
   if (input.mode === 'restricted' && !groups.length && !profs.length) fail(400, 'choose at least one group or affiliate, or set mode to all', 'bad_request');
   await tx(async (db) => {
-    if (!(await db.query('SELECT 1 FROM landing_pages WHERE id=$1', [Number(pageId) || 0])).rows[0]) fail(404, 'page not found', 'not_found');
+    if (!(await db.query(`SELECT 1 FROM landing_pages WHERE id=$1`, [Number(pageId) || 0])).rows[0]) fail(404, 'page not found', 'not_found');
     const before = await getPageAudience(actor, pageId);
     await db.query('DELETE FROM page_affiliate_access WHERE page_id=$1', [pageId]);
     for (const g of groups) await db.query('INSERT INTO page_affiliate_access(page_id, group_id) VALUES ($1,$2)', [pageId, g]);

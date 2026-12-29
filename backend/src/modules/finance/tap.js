@@ -12,7 +12,13 @@
  *
  *  Live CAPTURED with the exact amount and currency confirms the payment through the same
  *  business logic as a finance user. Test-mode charges are recorded but never confirm a
- *  payment (no commission can come from a test card). */
+ *  payment (no commission can come from a test card).
+ *
+ *  Tenant parity (090): a tenant payment link is issued from the tenant's
+ *  own Tap keys (saas/billing storeTapFor) and posts to the orbit webhook,
+ *  which verifies with that tenant's secret; the platform path above is
+ *  unchanged. Unconfigured Tap refuses clearly (409 tap_not_configured)
+ *  instead of issuing a dead link. */
 const crypto = require('crypto');
 const express = require('express');
 const { query, tx } = require('../../db/pool');
@@ -79,13 +85,23 @@ const saPhone = (d) => { const m = /^(?:966|0)?(5\d{8})$/.exec(d); return m ? m[
 const secretOf = (s, mode) => open(s[mode] && s[mode].secret_key);
 
 /** Issue a Tap hosted payment link for a pending payment record. */
-async function createCharge(actor, paymentId, { lang } = {}) {
+async function createCharge(actor, paymentId, { lang, tap } = {}) {
   requirePerm(actor, 'payments.record');
-  const s = await raw();
-  if (!s.enabled) fail(400, 'Tap payments are not enabled (Settings → Payments)');
-  const mode = s.mode === 'live' ? 'live' : 'test';
-  const secret = secretOf(s, mode); if (!secret) fail(400, `Tap ${mode} secret key is missing`);
-  const p = (await query(`SELECT p.*, c.name AS customer_name, c.email AS customer_email, c.phone AS customer_phone FROM payment_records p JOIN customers c ON c.id=p.customer_id WHERE p.id=$1`, [Number(paymentId) || 0])).rows[0];
+  const tid = await F.tidOf({ query }, actor);
+  let mode; let secret; let webhookPath = '/api/hub/payments/webhooks/tap';
+  if (tap) {
+    mode = tap.mode === 'live' ? 'live' : 'test';
+    secret = tap.secret || null;
+    webhookPath = tap.webhookPath || '/api/orbit/payments/webhooks/tap';
+    if (!tap.enabled || !secret)
+      fail(409, 'Tap is not configured for this business yet: add your Tap keys in Settings → Payments first', 'tap_not_configured');
+  } else {
+    const s = await raw();
+    if (!s.enabled) fail(400, 'Tap payments are not enabled (Settings → Payments)');
+    mode = s.mode === 'live' ? 'live' : 'test';
+    secret = secretOf(s, mode); if (!secret) fail(400, `Tap ${mode} secret key is missing`);
+  }
+  const p = (await query(`SELECT p.*, c.name AS customer_name, c.email AS customer_email, c.phone AS customer_phone FROM payment_records p JOIN customers c ON c.id=p.customer_id WHERE p.id=$1 AND p.tenant_id=$2`, [Number(paymentId) || 0, tid])).rows[0];
   if (!p) fail(404, 'payment not found', 'not_found');
   if (p.status !== 'pending') fail(409, 'payment links are only issued for pending payments', 'conflict');
   if (!p.customer_email) fail(400, 'the customer needs an email address for a Tap payment link');
@@ -100,13 +116,13 @@ async function createCharge(actor, paymentId, { lang } = {}) {
     reference: { transaction: p.ref, order: p.ref },
     metadata: { payment_ref: p.ref, hub: 'nx' },
     redirect: { url: `${siteUrl()}/pay/return${lang === 'en' ? '?lang=en' : ''}` },
-    post: { url: `${siteUrl()}/api/hub/payments/webhooks/tap` },
+    post: { url: `${siteUrl()}${webhookPath}` },
   };
   const ch = await tapFetch(secret, 'POST', '/charges', body);
   if (!ch.id || !ch.transaction || !ch.transaction.url) fail(502, 'Tap did not return a payment link', 'gateway_error');
   return tx(async (db) => {
-    const row = (await db.query(`INSERT INTO gateway_charges(payment_id, provider, mode, charge_id, status, amount, currency, payment_url, created_by, last_payload)
-      VALUES ($1,'tap',$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`, [p.id, mode, ch.id, ch.status || 'INITIATED', String(p.amount), p.currency, ch.transaction.url, actor.label, ch])).rows[0];
+    const row = (await db.query(`INSERT INTO gateway_charges(tenant_id, payment_id, provider, mode, charge_id, status, amount, currency, payment_url, created_by, last_payload)
+      VALUES ($1,$2,'tap',$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`, [tid, p.id, mode, ch.id, ch.status || 'INITIATED', String(p.amount), p.currency, ch.transaction.url, actor.label, ch])).rows[0];
     await db.query(`INSERT INTO payment_history(payment_id, action, from_status, to_status, detail, actor_label) VALUES ($1,'gateway_link',NULL,NULL,$2,$3)`,
       [p.id, { provider: 'tap', mode, charge_id: ch.id }, actor.label]);
     await audit(db, actor, 'payment.gateway_link', { entityType: 'payment', entityId: p.id, after: { provider: 'tap', mode, charge_id: ch.id } });
@@ -117,7 +133,8 @@ const presentCharge = (c) => ({ id: Number(c.id), provider: c.provider, mode: c.
   payment_url: c.payment_url, created_by: c.created_by, created_at: c.created_at, updated_at: c.updated_at });
 async function listCharges(actor, paymentId) {
   requirePerm(actor, 'payments.read');
-  return { items: (await query('SELECT * FROM gateway_charges WHERE payment_id=$1 ORDER BY id DESC', [Number(paymentId) || 0])).rows.map(presentCharge) };
+  const tid = await F.tidOf({ query }, actor);
+  return { items: (await query('SELECT * FROM gateway_charges WHERE payment_id=$1 AND tenant_id=$2 ORDER BY id DESC', [Number(paymentId) || 0, tid])).rows.map(presentCharge) };
 }
 
 function hashString(c) {

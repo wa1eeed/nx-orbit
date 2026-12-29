@@ -62,8 +62,13 @@ test('every admin sidebar page has a client equivalent (or documented exclusion)
 
 test('detail routes exist for every admin detail page', () => {
   for (const re of ['orders', 'leads', 'customers', 'affiliates', 'links',
-    'campaigns', 'invoices', 'payments', 'commissions']) {
+    'campaigns', 'commissions']) {
     assert.ok(sub.includes(String.raw`^\/` + re + String.raw`\/(\d+)$`),
+      `param route for /${re}/:id`);
+  }
+  // Invoice detail also accepts read-only order rows (o{id}).
+  for (const re of ['invoices', 'payments']) {
+    assert.ok(sub.includes(String.raw`^\/` + re + String.raw`\/(o?\d+)$`),
       `param route for /${re}/:id`);
   }
   // Forms detail is by key, exactly like admin #/forms/:key.
@@ -85,9 +90,11 @@ test('workflow transitions match admin statuses', () => {
   const reqPanel = fs.readFileSync(path.join(__dirname,
     '../src/modules/saas/requests-panel.js'), 'utf8');
   assert.match(reqPanel, /requests\/:id\/reply/, 'request reply workflow');
-  assert.match(parity, /finance\/invoices\/:id\/payments/, 'invoice instalments');
-  assert.match(parity, /partially_paid/, 'invoice issued->partial->paid');
-  assert.match(parity, /finance\/payouts\/:profileId\/pay/, 'payout batch');
+  const finPanel = fs.readFileSync(path.join(__dirname,
+    '../src/modules/saas/finance-panel.js'), 'utf8');
+  assert.match(finPanel, /finance\/invoices\/:id\/payments/, 'invoice instalments');
+  assert.match(finPanel + parity, /partially_paid/, 'invoice issued->partial->paid');
+  assert.match(finPanel, /finance\/withdrawals\/:id\/pay/, 'payout with bank reference');
 });
 
 test('parity endpoints are tenant-scoped (foreign id = 404)', () => {
@@ -121,8 +128,8 @@ test('design parity: client loads the SAME stylesheets as admin (no copied layer
 
 test('regression: catalogue pages, commission detail, no raw-JSON-only verification', () => {
   assert.match(sub, /function catalogueView/, 'services/products/plans view exists');
-  assert.match(sub, /viewCommissionDetail/, 'commission detail page exists');
-  assert.match(sub, /verifyResultCard/, 'verification renders typed result, not raw JSON only');
+  assert.match(sub, /viewCommission\(id\)/, 'commission detail page exists');
+  assert.match(sub, /siResultCard/, 'verification renders typed result, not raw JSON only');
   assert.match(sub, /القيود المحاسبية/, 'invoices ledger tab like admin');
   // admin calendar crash guard
   assert.match(admin, /items: \[\], free: \[\], loose: \[\]/, 'admin calendar shape guard');

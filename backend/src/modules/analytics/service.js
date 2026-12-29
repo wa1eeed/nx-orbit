@@ -20,6 +20,7 @@ const H = (v) => (v == null ? 0 : M.toHalalas(String(v)));
 const S = (h) => M.fromHalalas(h);
 const DEVICE = `CASE WHEN v.ua ~* '(ipad|tablet)' THEN 'tablet' WHEN v.ua ~* '(mobi|android|iphone)' THEN 'mobile' ELSE 'desktop' END`;
 const SOURCE = `COALESCE(NULLIF(v.utm_source,''), NULLIF(v.referrer_host,''), 'direct')`;
+const PLATFORM = "(SELECT id FROM saas_tenants WHERE slug='orbit')"; // admin reads platform data only
 const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
 
 function range(f) {
@@ -39,7 +40,7 @@ async function scope(f) {
   const p = (v) => { args.push(v); return `$${args.length}`; };
   let pageId = null;
   if (f.page) {
-    const pg = (await query(/^\d+$/.test(String(f.page)) ? 'SELECT id FROM landing_pages WHERE id=$1' : 'SELECT id FROM landing_pages WHERE slug=$1', [String(f.page)])).rows[0];
+    const pg = (await query(/^\d+$/.test(String(f.page)) ? `SELECT id FROM landing_pages WHERE id=$1` : `SELECT id FROM landing_pages WHERE slug=$1`, [String(f.page)])).rows[0];
     if (!pg) throw new HttpError(404, 'page not found', 'not_found');
     pageId = Number(pg.id);
   }
@@ -75,12 +76,12 @@ const leadFilterForPay = (sc) => (sc.leadWhere ? `AND l.id IS NOT NULL ${sc.lead
 async function funnel(actor, f = {}) {
   requirePerm(actor, 'analytics.read');
   const sc = await scope(f);
-  const V = `FROM visits v WHERE NOT v.is_bot AND v.started_at >= $1::date AND v.started_at < $2::date + 1 ${sc.visitWhere}`;
+  const V = `FROM visits v WHERE v.tenant_id=${PLATFORM} AND NOT v.is_bot AND v.started_at >= $1::date AND v.started_at < $2::date + 1 ${sc.visitWhere}`;
   const vis = (await query(`SELECT count(*)::int AS visits, count(DISTINCT v.visitor_id)::int AS visitors ${V}`, sc.args)).rows[0];
   const ev = (await query(`SELECT e.type, count(*)::int AS n FROM tracking_events e JOIN visits v ON v.id = e.visit_id
     WHERE NOT e.is_bot AND e.at >= $1::date AND e.at < $2::date + 1 ${sc.visitWhere} GROUP BY e.type`, sc.args)).rows;
   const evn = Object.fromEntries(ev.map(r => [r.type, r.n]));
-  const L = `FROM hub_leads l WHERE l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.created_at >= $1::date AND l.created_at < $2::date + 1 ${sc.leadWhere}`;
+  const L = `FROM hub_leads l WHERE l.tenant_id=${PLATFORM} AND l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.created_at >= $1::date AND l.created_at < $2::date + 1 ${sc.leadWhere}`;
   const ld = (await query(`SELECT count(*)::int AS leads, count(*) FILTER (WHERE l.status IN ('qualified','converted'))::int AS qualified,
       count(*) FILTER (WHERE l.status = 'converted')::int AS customers, count(*) FILTER (WHERE l.source = 'form')::int AS form_leads,
       count(*) FILTER (WHERE l.source = 'whatsapp')::int AS whatsapp_leads, count(*) FILTER (WHERE l.affiliate_profile_id IS NOT NULL)::int AS affiliate_leads,
@@ -99,14 +100,14 @@ async function funnel(actor, f = {}) {
   const netH = main ? H(main.net_collected) : 0; const colH = main ? H(main.collected) : 0;
   let roi = null;
   if (sc.campaignId) {
-    const c = (await query('SELECT cost_amount, currency FROM campaigns WHERE id=$1', [sc.campaignId])).rows[0];
+    const c = (await query(`SELECT cost_amount, currency FROM campaigns WHERE id=$1`, [sc.campaignId])).rows[0];
     if (c && c.cost_amount != null && H(c.cost_amount) > 0 && main && main.currency === c.currency) {
       const comH = com ? H((com.find(x => x.currency === c.currency) || {}).due) + H((com.find(x => x.currency === c.currency) || {}).paid) : 0;
       roi = { cost: c.cost_amount, currency: c.currency, net_revenue: S(netH), commissions: S(comH), roi_percent: pct(netH - comH - H(c.cost_amount), H(c.cost_amount)) };
     }
   }
   const affCom = com && com.length ? com.reduce((s, x) => s + H(x.due) + H(x.paid), 0) : 0;
-  const affCustomers = (await query(`SELECT count(*)::int AS n FROM referrals r JOIN hub_leads l ON l.id = r.lead_id
+  const affCustomers = (await query(`SELECT count(*)::int AS n FROM referrals r JOIN hub_leads l ON l.id = r.lead_id AND l.tenant_id=${PLATFORM}
     WHERE r.status = 'successful' AND l.created_at >= $1::date AND l.created_at < $2::date + 1 ${sc.leadWhere}`, sc.args)).rows[0].n;
   return {
     range: { from: sc.from, to: sc.to }, filters: { page: sc.pageId, campaign: sc.campaignId, affiliate: sc.affiliateId, product: sc.productId, source: sc.source },
@@ -136,8 +137,8 @@ async function breakdown(actor, f = {}) {
   requirePerm(actor, 'analytics.read');
   const by = String(f.by || 'page');
   const sc = await scope(f);
-  const V = `FROM visits v WHERE NOT v.is_bot AND v.started_at >= $1::date AND v.started_at < $2::date + 1 ${sc.visitWhere}`;
-  const Lw = `l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.created_at >= $1::date AND l.created_at < $2::date + 1 ${sc.leadWhere}`;
+  const V = `FROM visits v WHERE v.tenant_id=${PLATFORM} AND NOT v.is_bot AND v.started_at >= $1::date AND v.started_at < $2::date + 1 ${sc.visitWhere}`;
+  const Lw = `l.tenant_id=${PLATFORM} AND l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.created_at >= $1::date AND l.created_at < $2::date + 1 ${sc.leadWhere}`;
   let rows;
   if (by === 'page') {
     rows = (await query(`WITH vv AS (SELECT COALESCE(v.page_id, 0) AS k, count(*)::int AS visits, count(DISTINCT v.visitor_id)::int AS visitors ${V} GROUP BY 1),
@@ -161,17 +162,17 @@ async function breakdown(actor, f = {}) {
         (SELECT count(*)::int FROM referrals r JOIN hub_leads l ON l.id = r.lead_id WHERE r.profile_id = ap.id AND r.status = 'successful' AND ${Lw}) AS customers,
         (SELECT COALESCE(sum(pr.amount - ${REFUNDED}),0) FROM payment_records pr JOIN referrals r ON r.id = pr.referral_id WHERE r.profile_id = ap.id AND ${PAY_OK} ${sc.payWhere}) AS collected,
         ${can(actor, 'commissions.read') ? `(SELECT COALESCE(sum(c.amount),0) FROM commission_records c JOIN payment_records pr ON pr.id = c.payment_id WHERE c.profile_id = ap.id AND c.status <> 'reversed' AND pr.paid_at BETWEEN $1::date AND $2::date)` : 'NULL'} AS commissions
-      FROM affiliate_profiles ap WHERE ap.status IN ('active','suspended') ${sc.affiliateId ? `AND ap.id = $${sc.args.indexOf(sc.affiliateId) + 1}` : ''}
+      FROM affiliate_profiles ap WHERE ap.tenant_id=${PLATFORM} AND ap.status IN ('active','suspended') ${sc.affiliateId ? `AND ap.id = $${sc.args.indexOf(sc.affiliateId) + 1}` : ''}
       ORDER BY visits DESC LIMIT 50`, sc.args)).rows;
   } else if (by === 'campaign') {
     rows = (await query(`SELECT c.id AS key, c.name AS label,
-        (SELECT count(*)::int FROM visits v WHERE NOT v.is_bot AND v.page_id IN (SELECT page_id FROM campaign_pages WHERE campaign_id = c.id) AND v.started_at >= $1::date AND v.started_at < $2::date + 1) AS visits,
-        (SELECT count(DISTINCT v.visitor_id)::int FROM visits v WHERE NOT v.is_bot AND v.page_id IN (SELECT page_id FROM campaign_pages WHERE campaign_id = c.id) AND v.started_at >= $1::date AND v.started_at < $2::date + 1) AS visitors,
-        (SELECT count(*)::int FROM hub_leads l WHERE (l.campaign_id = c.id OR l.page_id IN (SELECT page_id FROM campaign_pages WHERE campaign_id = c.id)) AND l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.created_at >= $1::date AND l.created_at < $2::date + 1) AS leads,
-        (SELECT count(*)::int FROM hub_leads l WHERE (l.campaign_id = c.id OR l.page_id IN (SELECT page_id FROM campaign_pages WHERE campaign_id = c.id)) AND l.status = 'converted' AND l.created_at >= $1::date AND l.created_at < $2::date + 1) AS customers,
+        (SELECT count(*)::int FROM visits v WHERE v.tenant_id=${PLATFORM} AND NOT v.is_bot AND v.page_id IN (SELECT page_id FROM campaign_pages WHERE campaign_id = c.id) AND v.started_at >= $1::date AND v.started_at < $2::date + 1) AS visits,
+        (SELECT count(DISTINCT v.visitor_id)::int FROM visits v WHERE v.tenant_id=${PLATFORM} AND NOT v.is_bot AND v.page_id IN (SELECT page_id FROM campaign_pages WHERE campaign_id = c.id) AND v.started_at >= $1::date AND v.started_at < $2::date + 1) AS visitors,
+        (SELECT count(*)::int FROM hub_leads l WHERE l.tenant_id=${PLATFORM} AND (l.campaign_id = c.id OR l.page_id IN (SELECT page_id FROM campaign_pages WHERE campaign_id = c.id)) AND l.status <> 'spam' AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.created_at >= $1::date AND l.created_at < $2::date + 1) AS leads,
+        (SELECT count(*)::int FROM hub_leads l WHERE l.tenant_id=${PLATFORM} AND (l.campaign_id = c.id OR l.page_id IN (SELECT page_id FROM campaign_pages WHERE campaign_id = c.id)) AND l.status = 'converted' AND l.created_at >= $1::date AND l.created_at < $2::date + 1) AS customers,
         (SELECT COALESCE(sum(pr.amount - ${REFUNDED}),0) ${PAY_FROM} WHERE ${PAY_OK} AND (l.campaign_id = c.id OR l.page_id IN (SELECT page_id FROM campaign_pages WHERE campaign_id = c.id))) AS collected,
         c.cost_amount AS cost
-      FROM campaigns c ORDER BY visits DESC LIMIT 50`, [sc.from, sc.to])).rows;
+      FROM campaigns c WHERE c.tenant_id=${PLATFORM} ORDER BY visits DESC LIMIT 50`, [sc.from, sc.to])).rows;
   } else if (by === 'day') {
     rows = (await query(`WITH d AS (SELECT generate_series($1::date, $2::date, interval '1 day')::date AS k),
       vv AS (SELECT v.started_at::date AS k, count(*)::int AS visits, count(DISTINCT v.visitor_id)::int AS visitors ${V} GROUP BY 1),
@@ -191,12 +192,12 @@ async function pageEngagement(actor, f = {}) {
   requirePerm(actor, 'analytics.read');
   if (!f.page) fail(400, 'page is required');
   const sc = await scope(f);
-  const E = `FROM tracking_events e JOIN visits v ON v.id = e.visit_id WHERE NOT e.is_bot AND e.at >= $1::date AND e.at < $2::date + 1 ${sc.visitWhere}`;
+  const E = `FROM tracking_events e JOIN visits v ON v.id = e.visit_id AND v.tenant_id=${PLATFORM} WHERE NOT e.is_bot AND e.at >= $1::date AND e.at < $2::date + 1 ${sc.visitWhere}`;
   const scroll = (await query(`SELECT (e.data->>'depth')::int AS depth, count(DISTINCT e.visit_id)::int AS visits ${E} AND e.type='scroll_depth' GROUP BY 1 ORDER BY 1`, sc.args)).rows;
   const ctas = (await query(`SELECT COALESCE(e.data->>'cta','') AS cta, COALESCE(e.data->>'goal','') AS goal, count(*)::int AS clicks ${E} AND e.type='cta_click' GROUP BY 1,2 ORDER BY 3 DESC LIMIT 20`, sc.args)).rows;
-  const refs = (await query(`SELECT COALESCE(NULLIF(v.referrer_host,''),'direct') AS referrer, count(*)::int AS visits FROM visits v WHERE NOT v.is_bot AND v.started_at >= $1::date AND v.started_at < $2::date + 1 ${sc.visitWhere} GROUP BY 1 ORDER BY 2 DESC LIMIT 15`, sc.args)).rows;
+  const refs = (await query(`SELECT COALESCE(NULLIF(v.referrer_host,''),'direct') AS referrer, count(*)::int AS visits FROM visits v WHERE v.tenant_id=${PLATFORM} AND NOT v.is_bot AND v.started_at >= $1::date AND v.started_at < $2::date + 1 ${sc.visitWhere} GROUP BY 1 ORDER BY 2 DESC LIMIT 15`, sc.args)).rows;
   const utm = (await query(`SELECT COALESCE(v.utm_source,'') AS source, COALESCE(v.utm_medium,'') AS medium, COALESCE(v.utm_campaign,'') AS campaign, count(*)::int AS visits
-    FROM visits v WHERE NOT v.is_bot AND v.started_at >= $1::date AND v.started_at < $2::date + 1 ${sc.visitWhere} AND v.utm_source IS NOT NULL GROUP BY 1,2,3 ORDER BY 4 DESC LIMIT 15`, sc.args)).rows;
+    FROM visits v WHERE v.tenant_id=${PLATFORM} AND NOT v.is_bot AND v.started_at >= $1::date AND v.started_at < $2::date + 1 ${sc.visitWhere} AND v.utm_source IS NOT NULL GROUP BY 1,2,3 ORDER BY 4 DESC LIMIT 15`, sc.args)).rows;
   return { range: { from: sc.from, to: sc.to }, scroll_depth: scroll, cta_clicks: ctas, referrers: refs, utm };
 }
 
@@ -226,14 +227,14 @@ async function landingPerformance(actor, f = {}) {
         max(s.created_at) FILTER (WHERE NOT s.is_spam) AS last_submission_at
       FROM form_submissions s
       LEFT JOIN landing_pages lp ON s.page_id IS NULL AND s.source_path IN ('/landing/' || lp.slug, '/landing/' || lp.slug || '/')
-      WHERE s.created_at >= $1::date AND s.created_at < $2::date + 1
+      WHERE s.tenant_id=${PLATFORM} AND s.created_at >= $1::date AND s.created_at < $2::date + 1
       GROUP BY COALESCE(s.page_id, lp.id)) s ON s.page_id = p.id
     WHERE p.status = 'published'
     ORDER BY COALESCE(s.submissions, 0) DESC, COALESCE(v.visits, 0) DESC, p.slug`, args)).rows;
   const srcRows = (await query(`WITH vs AS (
       SELECT e.page_id, ${SOURCE} AS source, NULLIF(v.utm_medium, '') AS medium, NULLIF(v.utm_campaign, '') AS campaign,
         count(DISTINCT e.visit_id)::int AS visits, 0 AS submissions
-      FROM tracking_events e JOIN visits v ON v.id = e.visit_id
+      FROM tracking_events e JOIN visits v ON v.id = e.visit_id AND v.tenant_id=${PLATFORM}
       WHERE e.type = 'page_view' AND NOT e.is_bot AND e.page_id IS NOT NULL
         AND e.at >= $1::date AND e.at < $2::date + 1
       GROUP BY e.page_id, ${SOURCE}, v.utm_medium, v.utm_campaign),
@@ -247,7 +248,7 @@ async function landingPerformance(actor, f = {}) {
       FROM form_submissions s
       LEFT JOIN visits v ON v.id = s.visit_id
       LEFT JOIN landing_pages lp ON s.page_id IS NULL AND s.source_path IN ('/landing/' || lp.slug, '/landing/' || lp.slug || '/')
-      WHERE NOT s.is_spam AND s.created_at >= $1::date AND s.created_at < $2::date + 1
+      WHERE s.tenant_id=${PLATFORM} AND NOT s.is_spam AND s.created_at >= $1::date AND s.created_at < $2::date + 1
       GROUP BY COALESCE(s.page_id, lp.id), source, medium, campaign)
     SELECT page_id, source, medium, campaign, sum(visits)::int AS visits, sum(submissions)::int AS submissions
     FROM (SELECT * FROM vs UNION ALL SELECT * FROM ss) u
