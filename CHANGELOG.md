@@ -1,5 +1,34 @@
 # Changelog
 
+## [Unreleased] — 2026-12-29 (panel parity second pass: one shared design system)
+
+- Root cause of the mismatch: the client panel never loaded Tabler or
+  `admin.css`; it carried a copied CSS layer that drifted plus an
+  override layer, and lacked the admin `mapCls` class mapping. The
+  client now loads the same stylesheets as admin in the same order;
+  `subscriber.css` keeps tenant-only components only, and a regression
+  test forbids copied admin tokens from returning.
+- Sidebar/topbar/hero mirror admin exactly (groups, titles, icons,
+  order, quick search, bell unread-only, user menu); client-only pages
+  move to settings nav / user menu / palette. Overview rebuilt in admin
+  order; settings rebuilt on the admin frame with real panes and an
+  extended grouped-settings API (SEO, activity, security, knowledge,
+  commission/finance rules, tracking policy).
+- Capabilities completed: tracking links channel/UTM/expiry, campaigns
+  objective/channel/dates, invoices ledger tab + chips + search +
+  detail payments/collected/outstanding, commission detail page,
+  verification typed fields + readable results, blog/social stat
+  strips + tabs, orders KPI strip, analytics admin tabs, marketer and
+  commission names link to details.
+- Bugs fixed: admin calendar `reading 'map'` crash (shape guards),
+  missing `catalogueView` crashing services/products/plans, emails
+  `mailer.status().catch` 500, bell badge double-counting.
+- Honest remaining gaps are listed in `docs/PANEL-PARITY.md` (calendar
+  countdown room, analytics drill-down, payments refund/reverse, payout
+  withdrawal requests, marketer pipeline, scoped commission rules, …).
+  Tests: parity + SaaS + isolation suites 45/45 on isolated PostgreSQL.
+  Screenshots: `screenshots/panel-parity-2026-12-29-v2/`.
+
 ## [Unreleased] — 2026-12-29 (panel parity: client panel mirrors admin page by page, workflow and design, migration 073_panel_parity)
 
 - Every super-admin page now has a tenant equivalent in `/app` with the

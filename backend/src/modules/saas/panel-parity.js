@@ -137,7 +137,7 @@ function mount(app, A) {
             ORDER BY created_at DESC LIMIT 100`, [req.tenant.id]),
     ]);
     const mailer = require('../../services/mailer');
-    const st = await mailer.status().catch(() => ({}));
+    const st = await Promise.resolve().then(() => mailer.status()).catch(() => ({}));
     return { ok: true, days, overview: overview.rows[0],
       items: items.rows.map(r => ({ ...r, id: Number(r.id),
         campaign_id: r.campaign_id == null ? null : Number(r.campaign_id) })),
@@ -518,7 +518,12 @@ function mount(app, A) {
              FROM invoices i JOIN customers c ON c.id=i.customer_id
             WHERE i.tenant_id=$1 ORDER BY i.created_at DESC LIMIT 300`, [req.tenant.id]),
     ]);
-    return { ok: true,
+    const ledger = (await query(
+      `SELECT id, ref, invoice_ref, amount::float AS amount, tax_amount::float AS tax_amount,
+         method, status, paid_at, notes, created_at
+       FROM payment_records WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 300`,
+      [req.tenant.id])).rows;
+    return { ok: true, ledger: ledger.map(r => ({ ...r, id: Number(r.id) })),
       order_invoices: orderInvoices.rows.map(r => ({ ...r, id: Number(r.id) })),
       manual_invoices: manual.rows.map(r => ({ ...r, id: Number(r.id),
         customer_id: Number(r.customer_id) })) };
@@ -530,12 +535,21 @@ function mount(app, A) {
       `SELECT i.*, c.name AS customer_name FROM invoices i
          JOIN customers c ON c.id=i.customer_id
         WHERE i.tenant_id=$1 AND i.id=$2`, [req.tenant.id, id])).rows[0];
-    if (manual) return { ok: true, kind: 'manual', item: { id: Number(manual.id),
+    if (manual) {
+      const pays = (await query(
+        `SELECT id, ref, amount::float AS amount, method, status, paid_at, notes, created_at
+           FROM payment_records WHERE tenant_id=$1 AND invoice_id=$2
+          ORDER BY created_at DESC`, [req.tenant.id, manual.id])).rows;
+      const collected = pays.filter(x => x.status === 'confirmed')
+        .reduce((a, x) => a + x.amount, 0);
+      return { ok: true, kind: 'manual', payments: pays.map(x => ({ ...x, id: Number(x.id) })),
+        collected, outstanding: Math.max(0, Number(manual.total) - collected),
+        item: { id: Number(manual.id),
       ref: manual.ref, number: manual.number, customer_name: manual.customer_name,
       subtotal: Number(manual.subtotal), vat_amount: Number(manual.vat_amount),
       total: Number(manual.total), currency: manual.currency, status: manual.status,
       issued_at: manual.issued_at, due_at: manual.due_at, notes: manual.notes,
-      created_at: manual.created_at } };
+      created_at: manual.created_at } }; }
     const order = id && (await query(
       `SELECT o.submission_id AS id, s.ref_code, o.invoice_ref,
          o.subtotal::float AS subtotal, o.vat_amount::float AS vat_amount,
@@ -647,6 +661,7 @@ function mount(app, A) {
     ]);
     return { ok: true, item: { id: Number(link.id), code: link.code, name: link.name,
         destination: link.destination, channel: link.channel, status: link.status,
+        params: link.params || {}, expires_at: link.expires_at,
         created_at: link.created_at },
       series: series.rows.map(r => ({ day: String(r.day).slice(0, 10), clicks: r.clicks })),
       totals: totals.rows[0] };
@@ -662,7 +677,8 @@ function mount(app, A) {
           AND (utm_campaign=$2 OR utm_campaign=$3)`,
       [req.tenant.id, c.slug, c.name])).rows[0];
     return { ok: true, item: { id: Number(c.id), slug: c.slug, name: c.name,
-        objective: c.objective, status: c.status,
+        objective: c.objective, status: c.status, starts_at: c.starts_at,
+        ends_at: c.ends_at, channel: (c.strategy || {}).channel || '',
         cost_amount: c.cost_amount == null ? null : Number(c.cost_amount),
         currency: c.currency, created_at: c.created_at },
       performance: perf };
@@ -801,6 +817,18 @@ function mount(app, A) {
       tracking: s.tracking || { attribution_days: 90 },
       pixels: s.pixels || {},
       buffer: s.buffer || { account_id: '', channels: [] },
+      seo: s.seo || { title_ar: '', title_en: '', description_ar: '',
+        description_en: '', keywords: '', og_image: '' },
+      activity: s.activity || { type: 'general', modules_order: '' },
+      security: s.security || { session_hours: 24, lock_after: 5 },
+      knowledge: s.knowledge || { facts: '', faq: '' },
+      commission_rules: s.commission_rules || { rate: 10, type: 'percent',
+        fixed_amount: 0, scope: 'all', first_payment_only: false,
+        min_payment: 0, holding_days: 0, approval: 'manual', public_note: '' },
+      finance_rules: s.finance_rules || { min_net_payment: 0,
+        default_currency: 'SAR', four_eyes: false },
+      tracking_policy: s.tracking_policy || { session_minutes: 30,
+        suspicious_per_hour: 60, cookie_days: 90, first_touch: true },
     } };
   }));
   app.put('/settings/grouped', A(async (req) => {
@@ -828,6 +856,41 @@ function mount(app, A) {
       auto_reply: !!b.leads.auto_reply };
     if (b.tracking) patch.tracking = { attribution_days: Math.min(365,
       Math.max(1, parseInt(b.tracking.attribution_days, 10) || 90)) };
+    if (b.seo) patch.seo = {
+      title_ar: S.clean(b.seo.title_ar, 160) || '', title_en: S.clean(b.seo.title_en, 160) || '',
+      description_ar: S.clean(b.seo.description_ar, 400) || '',
+      description_en: S.clean(b.seo.description_en, 400) || '',
+      keywords: S.clean(b.seo.keywords, 400) || '',
+      og_image: S.clean(b.seo.og_image, 600) || '' };
+    if (b.activity) patch.activity = {
+      type: ['general', 'services', 'store', 'clinic', 'subscriptions'].includes(b.activity.type)
+        ? b.activity.type : 'general',
+      modules_order: S.clean(b.activity.modules_order, 400) || '' };
+    if (b.security) patch.security = {
+      session_hours: Math.min(720, Math.max(1, parseInt(b.security.session_hours, 10) || 24)),
+      lock_after: Math.min(20, Math.max(3, parseInt(b.security.lock_after, 10) || 5)) };
+    if (b.knowledge) patch.knowledge = {
+      facts: S.clean(b.knowledge.facts, 20000) || '',
+      faq: S.clean(b.knowledge.faq, 20000) || '' };
+    if (b.commission_rules) patch.commission_rules = {
+      rate: Math.min(100, Math.max(0, Number(b.commission_rules.rate) || 0)),
+      type: b.commission_rules.type === 'fixed' ? 'fixed' : 'percent',
+      fixed_amount: Math.max(0, Number(b.commission_rules.fixed_amount) || 0),
+      scope: S.clean(b.commission_rules.scope, 80) || 'all',
+      first_payment_only: !!b.commission_rules.first_payment_only,
+      min_payment: Math.max(0, Number(b.commission_rules.min_payment) || 0),
+      holding_days: Math.min(365, Math.max(0, parseInt(b.commission_rules.holding_days, 10) || 0)),
+      approval: b.commission_rules.approval === 'auto' ? 'auto' : 'manual',
+      public_note: S.clean(b.commission_rules.public_note, 600) || '' };
+    if (b.finance_rules) patch.finance_rules = {
+      min_net_payment: Math.max(0, Number(b.finance_rules.min_net_payment) || 0),
+      default_currency: S.clean(b.finance_rules.default_currency, 8) || 'SAR',
+      four_eyes: !!b.finance_rules.four_eyes };
+    if (b.tracking_policy) patch.tracking_policy = {
+      session_minutes: Math.min(1440, Math.max(5, parseInt(b.tracking_policy.session_minutes, 10) || 30)),
+      suspicious_per_hour: Math.min(10000, Math.max(1, parseInt(b.tracking_policy.suspicious_per_hour, 10) || 60)),
+      cookie_days: Math.min(730, Math.max(1, parseInt(b.tracking_policy.cookie_days, 10) || 90)),
+      first_touch: b.tracking_policy.first_touch !== false };
     await saveSettings(req, patch);
     return { ok: true };
   }));

@@ -51,17 +51,18 @@ test('every admin sidebar page has a client equivalent (or documented exclusion)
     if (client) assert.ok(sub.includes(`href: '${client}'`),
       `client nav missing ${client} (admin ${href})`);
   }
-  // client-only extras that complete the mirror
+  // client-only extras stay reachable (settings nav / user menu / palette),
+  // deliberately not sidebar items: the sidebar mirrors admin exactly.
   for (const href of ['#/notifications', '#/integrations', '#/account',
     '#/landing-performance', '#/finance', '#/billing', '#/plan', '#/team',
     '#/domain', '#/design']) {
-    assert.ok(sub.includes(`href: '${href}'`), `client nav missing ${href}`);
+    assert.ok(sub.includes(`'${href}'`), `client page unreachable ${href}`);
   }
 });
 
 test('detail routes exist for every admin detail page', () => {
   for (const re of ['orders', 'leads', 'customers', 'affiliates', 'links',
-    'campaigns', 'invoices', 'payments', 'forms']) {
+    'campaigns', 'invoices', 'payments', 'commissions', 'forms']) {
     assert.ok(sub.includes(String.raw`^\/` + re + String.raw`\/(\d+)$`),
       `param route for /${re}/:id`);
   }
@@ -98,15 +99,26 @@ test('parity endpoints are tenant-scoped (foreign id = 404)', () => {
   }
 });
 
-test('design parity: subscriber.css mirrors admin layout values', () => {
-  for (const token of ['--side-w:264px', 'linear-gradient(180deg,#0B2545',
-    'height:60px', 'max-width:1480px', 'font-size:1.5rem',
-    'border-radius:14px', '#6FB1F0']) {
-    assert.ok(subCss.includes(token), `subscriber.css missing ${token}`);
-    assert.ok(adminCss.includes(token.replace('linear-gradient(180deg,#0B2545',
-      'linear-gradient(180deg,#0B2545')) || token === '--side-w:264px'
-      ? adminCss.includes('--side-w:264px') : true, `admin.css anchor ${token}`);
+test('design parity: client loads the SAME stylesheets as admin (no copied layer)', () => {
+  const html = fs.readFileSync(path.join(root, 'frontend/subscriber.html'), 'utf8');
+  for (const sheet of ['tabler.rtl.min.css', '/admin/_a/admin.css',
+    'subscriber.css', 'identity.css', 'anti-slop.css']) {
+    assert.ok(html.includes(sheet), `subscriber.html missing ${sheet}`);
   }
-  assert.match(subCss, /data-app-theme="dark"/, 'dark theme present');
+  // the copied-values layer that drifted must never come back
+  for (const token of ['--side-w:', 'max-width:1480px', 'linear-gradient(180deg,#0B2545']) {
+    assert.ok(!subCss.includes(token), `subscriber.css re-copied admin token ${token}`);
+  }
+  assert.match(sub, /dataset.adminTheme/, 'dark theme drives admin.css');
+  assert.match(sub, /function mapCls/, 'admin class mapping present');
   assert.match(sub, /bellBtn|openPalette/, 'topbar bell + quick search like admin');
+});
+
+test('regression: catalogue pages, commission detail, no raw-JSON-only verification', () => {
+  assert.match(sub, /function catalogueView/, 'services/products/plans view exists');
+  assert.match(sub, /viewCommissionDetail/, 'commission detail page exists');
+  assert.match(sub, /verifyResultCard/, 'verification renders typed result, not raw JSON only');
+  assert.match(sub, /القيود المحاسبية/, 'invoices ledger tab like admin');
+  // admin calendar crash guard
+  assert.match(admin, /items: \[\], free: \[\], loose: \[\]/, 'admin calendar shape guard');
 });

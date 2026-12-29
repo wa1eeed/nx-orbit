@@ -159,6 +159,7 @@ test('emails: only own contacts; recorded skipped when mail unconfigured', async
     subject: 'عرضنا لك', body_text: 'تفاصيل العرض' } });
   assert.equal(ok.status, 200, JSON.stringify(ok.json));
   const list = await call('/api/app/emails', { cookie: B.cookie });
+  assert.equal(list.status, 200, JSON.stringify(list.json));
   assert.equal(list.json.items.length, 0, 'B sees none of A emails');
 });
 

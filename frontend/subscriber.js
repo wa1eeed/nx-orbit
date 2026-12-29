@@ -17,13 +17,34 @@
   const DOMAIN = 'orbit.nx.sa';
   const THEME_KEY = 'orbit-app-theme';
   const theme = () => { try { return localStorage.getItem(THEME_KEY) === 'dark' ? 'dark' : 'light'; } catch (_) { return 'light'; } };
-  const applyTheme = (t) => { document.documentElement.dataset.appTheme = t; document.documentElement.style.colorScheme = t; };
+  const applyTheme = (t) => { document.documentElement.dataset.appTheme = t; document.documentElement.dataset.adminTheme = t; document.documentElement.style.colorScheme = t; };
   applyTheme(theme());
+  // Same class mapping as the admin panel (admin.js mapCls): legacy short
+  // names land on the shared Tabler + admin.css design system, so both
+  // panels render identical buttons, fields, tables and alerts. Original
+  // names are kept alongside for tenant-only components in subscriber.css.
+  const CLS = { row: 'nx-row', grid: 'nx-grid', grid2: 'nx-grid2', steps: 'nx-steps', toast: 'nx-toast', timeline: 'nx-timeline', muted: 'text-secondary' };
+  function mapCls(tag, v) {
+    const t = String(v).split(/\s+/).filter(Boolean);
+    const has = (x) => t.includes(x);
+    let out = t.map(x => CLS[x] || x);
+    if (has('btn')) out = out.map(x => x === 'primary' ? 'btn-primary' : x === 'danger' ? 'btn-outline-danger' : x === 'sm' ? 'btn-sm' : x);
+    if (has('card') && !has('card-body') && !has('raw')) out.push('card-body');
+    if (has('msg')) out = out.map(x => x === 'msg' ? 'alert' : x === 'err' ? 'alert-danger' : x === 'ok' ? 'alert-success' : x === 'info' ? 'alert-info' : x);
+    if (has('notice')) out.push('alert', 'alert-warning');
+    return out.join(' ');
+  }
+  const FIELD_SKIP = new Set(['checkbox', 'radio', 'hidden', 'submit', 'button', 'color', 'range']);
   function h(tag, attrs, ...kids) {
     const el = document.createElement(tag);
+    if (tag === 'input' && !FIELD_SKIP.has(String((attrs && attrs.type) || 'text'))) el.className = 'form-control';
+    else if (tag === 'input' && ['checkbox', 'radio'].includes(attrs && attrs.type)) el.className = 'form-check-input';
+    else if (tag === 'select') el.className = 'form-select';
+    else if (tag === 'textarea') el.className = 'form-control';
+    else if (tag === 'table') el.className = 'table table-vcenter';
     for (const [k, v] of Object.entries(attrs || {})) {
       if (v == null || v === false) continue;
-      if (k === 'class') el.className = v;
+      if (k === 'class') el.className = (el.className ? el.className + ' ' : '') + mapCls(tag, v);
       else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
       else if (k === 'value') el.value = v;
       else if (k === 'checked') el.checked = !!v;
@@ -223,7 +244,6 @@
     [null, [
       { href: '#/', label: 'نظرة عامة', icon: 'layout-dashboard' },
       { href: '#/commands', label: 'الأوامر', icon: 'bolt', module: 'commands' },
-      { href: '#/notifications', label: 'الإشعارات', icon: 'bell' },
     ]],
     ['المحتوى', [
       { href: '#/calendar', label: 'تقويم المحتوى', icon: 'calendar-event', module: 'content-calendar' },
@@ -232,9 +252,9 @@
       { href: '#/media', label: 'مكتبة الصور والمقاطع', icon: 'photo', module: 'media' },
     ]],
     ['المبيعات', [
-      { href: '#/orders', label: 'الطلبات والاستفسارات', icon: 'inbox' },
-      { href: '#/services', label: 'الخدمات الرقمية', icon: 'clipboard-list', module: 'services' },
-      { href: '#/products', label: 'المنتجات', icon: 'building-store', module: 'physical' },
+      { href: '#/orders', label: 'الطلبات', icon: 'inbox' },
+      { href: '#/services', label: 'الخدمات الرقمية', icon: 'shopping-cart', module: 'services' },
+      { href: '#/products', label: 'المنتجات', icon: 'package', module: 'physical' },
       { href: '#/plans', label: 'الاشتراكات', icon: 'repeat', module: 'subscriptions' },
       { href: '#/bookings', label: 'الحجوزات', icon: 'calendar', module: 'bookings' },
       { href: '#/leads', label: 'إدارة العملاء المحتملين', icon: 'user-search', module: 'customers' },
@@ -245,8 +265,7 @@
     ['التسويق', [
       { href: '#/links', label: 'روابط التتبع', icon: 'link', module: 'tracking' },
       { href: '#/campaigns', label: 'الحملات', icon: 'speakerphone', module: 'campaigns' },
-      { href: '#/analytics', label: 'التحليلات والإحصاءات', icon: 'chart-bar', module: 'analytics' },
-      { href: '#/landing-performance', label: 'أداء الصفحات', icon: 'chart-bar', module: 'analytics' },
+      { href: '#/analytics', label: 'التحليلات', icon: 'chart-bar', module: 'analytics' },
       { href: '#/verification', label: 'مركز التحقق والرصد الذكي', icon: 'shield-check', module: 'verification' },
     ]],
     ['شركاء التسويق', [
@@ -259,20 +278,16 @@
       { href: '#/payments', label: 'المدفوعات', icon: 'credit-card', module: 'finance' },
       { href: '#/commissions', label: 'العمولات', icon: 'coins', module: 'affiliate' },
       { href: '#/payouts', label: 'الصرف والسحب', icon: 'cash', module: 'affiliate' },
-      { href: '#/finance', label: 'ملخص المالية', icon: 'wallet', module: 'finance' },
-      { href: '#/billing', label: 'فوترة الاشتراك والباقة', icon: 'credit-card' },
+    ]],
+    ['المشتركون', [
+      { href: '#/billing', label: 'فوترة الاشتراك والباقة', icon: 'users-group' },
+      { href: '#/plan', label: 'الباقة والوحدات', icon: 'award' },
     ]],
     ['النظام', [
-      { href: '#/design', label: 'تصميم الصفحة بالذكاء', icon: 'palette', module: 'design' },
       { href: '#/mcp', label: 'الذكاء الاصطناعي والربط', icon: 'sparkles', module: 'mcp' },
-      { href: '#/integrations', label: 'التكاملات والبكسلات', icon: 'plug', module: 'integrations' },
       { href: '#/health', label: 'حالة صفحتي', icon: 'server' },
-      { href: '#/team', label: 'الفريق والأدوار', icon: 'users-group' },
-      { href: '#/domain', label: 'الدومين وصفحة المنشأة', icon: 'world' },
       { href: '#/settings', label: 'الإعدادات', icon: 'settings' },
-      { href: '#/account', label: 'حسابي والأمان', icon: 'shield-lock' },
       { href: '#/audit', label: 'سجل التدقيق', icon: 'history' },
-      { href: '#/plan', label: 'الباقة والوحدات', icon: 'award' },
     ]],
   ];
   const S = { me: null };
@@ -330,8 +345,7 @@
     const btn = h('a', { class: 'tb-btn', href: '#/notifications',
       'aria-label': 'الإشعارات', title: 'الإشعارات' }, icon('bell'), badge);
     api('GET', '/api/app/notifications').then((d) => {
-      const n = (d.unread || 0) + Object.values(d.attention || {})
-        .reduce((a, v) => a + Number(v || 0), 0);
+      const n = d.unread || 0; // same as admin bell: unread only
       if (n) { badge.textContent = n > 99 ? '99+' : n; badge.hidden = false; }
     }).catch(() => {});
     return btn;
@@ -341,7 +355,15 @@
     const input = h('input', { type: 'text', placeholder: 'ابحث عن قسم في لوحتك…',
       'aria-label': 'بحث عن قسم' });
     const list = h('div', { class: 'palette-list' });
-    const items = NAV.flatMap(([g, links]) => links.map(l => ({ ...l, group: g || 'الرئيسية' })));
+    const items = [...NAV.flatMap(([g, links]) => links.map(l => ({ ...l, group: g || 'الرئيسية' }))),
+      { href: '#/notifications', label: 'الإشعارات', icon: 'bell', group: 'النظام' },
+      { href: '#/design', label: 'تصميم الصفحة', icon: 'palette', group: 'الإعدادات', module: 'design' },
+      { href: '#/domain', label: 'الدومين وصفحة المنشأة', icon: 'world', group: 'الإعدادات' },
+      { href: '#/integrations', label: 'التكاملات والبكسلات', icon: 'plug', group: 'الإعدادات', module: 'integrations' },
+      { href: '#/team', label: 'الفريق والأدوار', icon: 'users', group: 'الإعدادات' },
+      { href: '#/account', label: 'حسابي والأمان', icon: 'shield-lock', group: 'النظام' },
+      { href: '#/finance', label: 'ملخص المالية', icon: 'wallet', group: 'المالية', module: 'finance' },
+      { href: '#/landing-performance', label: 'أداء الصفحات', icon: 'chart-bar', group: 'التسويق', module: 'analytics' }];
     const draw = () => {
       clear(list);
       const q = input.value.trim();
@@ -366,61 +388,107 @@
     tabs.map(([k, label]) => h('button', { type: 'button', role: 'tab',
       'aria-selected': current === k ? 'true' : 'false',
       class: 'tab' + (current === k ? ' on' : ''), onclick: () => onPick(k) }, label)));
+  const howCard = (title, lines) => h('details', { class: 'card how' },
+    h('summary', null, icon('info-circle'), ' ', title || 'كيف يعمل هذا القسم؟'),
+    (lines || []).map(l => h('p', { class: 'small muted' }, l)));
+  const statStrip = (cells) => h('div', { class: 'grid4' }, cells.map(([ic, label, value]) =>
+    h('div', { class: 'card stat-cell' }, h('div', { class: 'row' }, icon(ic),
+      h('span', { class: 'small muted' }, label)), h('b', null, value))));
   function searchFilter(items, q, fields) {
     const needle = String(q || '').trim().toLowerCase();
     if (!needle) return items;
     return items.filter(i => fields.some(f => String(i[f] || '').toLowerCase().includes(needle)));
   }
+  // Bold sections mirror admin BOLD_SECTIONS (same pages, same hero stage);
+  // content calendar/blog/social stay plain in both panels.
+  const BOLD_SECTIONS = [
+    [/^#\/?$/, 'overview', 'نظرة عامة'],
+    [/^#\/(orders|leads|emails|customers|forms|notifications)(\/|$)/, 'sales', 'المبيعات'],
+    [/^#\/(links|campaigns|analytics|landing-performance|verification)(\/|$)/, 'marketing', 'التسويق والعروض'],
+    [/^#\/(affiliates|referrals|affiliate-program)(\/|$)/, 'partners', 'شركاء التسويق'],
+    [/^#\/(invoices|payments|commissions|payouts|finance|billing|plan)(\/|$)/, 'finance', 'المالية'],
+    [/^#\/(mcp|health|settings|audit|account|commands|design|domain|integrations|team)(\/|$)/, 'system', 'النظام والربط'],
+    [/^#\/media(\/|$)/, 'media', 'مكتبة الصور والمقاطع'],
+  ];
+  const boldSection = (hash) => { for (const [re, key, label] of BOLD_SECTIONS) if (re.test(hash)) return { key, label }; return null; };
+  const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+  let sideScroll = 0;
   function shell(title, lead, actions, ...content) {
+    const prevSide = document.querySelector('.side');
+    if (prevSide) sideScroll = prevSide.scrollTop;
     const cur = (location.hash || '#/').split('?')[0];
     const tenant = tenantOf();
-    const nav = h('nav', { class: 'snav', 'aria-label': 'أقسام اللوحة' });
+    const nav = h('nav', { class: 'snav', 'aria-label': 'القائمة الرئيسية' });
+    let groupOfPage = null;
     for (const [group, links] of NAV) {
       if (group) nav.appendChild(h('div', { class: 'snav-h' }, group));
       for (const item of links) {
         const locked = item.module && moduleEnabled(item.module) === false;
-        const on = item.href === '#/' ? cur === '#/' : (cur === item.href || cur.startsWith(item.href + '/'));
+        const on = item.href === '#/' ? cur === '#/' || cur === '#' : (cur === item.href || cur.startsWith(item.href + '/'));
+        if (on) groupOfPage = group;
         nav.appendChild(h('a', { href: item.href, class: 'snav-a' + (on ? ' on' : ''),
-          'aria-current': on ? 'page' : null, onclick: closeNav,
+          'aria-current': on ? 'page' : null, onclick: closeNav, 'data-nav': item.href,
           'aria-label': locked ? `${item.label} — غير مفعلة في باقتك، اضغط للترقية` : null },
           icon(item.icon), h('span', null, item.label),
           locked ? h('span', { class: 'lock-chip' }, icon('lock'), 'ترقية') : null));
       }
     }
+    const user = (S.me && S.me.user) || {};
+    const roleAr = { owner: 'مالك المنشأة', admin: 'مدير', staff: 'فريق العمل' }[user.role] || user.role || '';
     const side = h('aside', { class: 'side', id: 'side' },
       h('a', { class: 'side-brand', href: '#/' }, h('span', { class: 'orb-mark', 'aria-hidden': 'true' }),
-        h('span', null, h('b', null, tenant.name || 'NX Orbit'),
-          h('small', { class: 'mono' }, tenant.slug ? `${DOMAIN}/${tenant.slug}` : 'لوحة المشترك'))),
+        h('span', null, tenant.name || 'NX Orbit')),
       nav,
       h('div', { class: 'side-foot' },
-        h('a', { href: pageUrl(), target: '_blank', rel: 'noopener' }, icon('external-link'), h('span', null, 'عرض صفحتي')),
-        h('button', { type: 'button', onclick: logout }, icon('logout'), h('span', null, 'تسجيل الخروج'))));
+        h('a', { href: pageUrl(), target: '_blank', rel: 'noopener' }, icon('external-link'), h('span', null, 'عرض صفحتي'))));
+    const cmdBtn = h('button', { class: 'tb-cmdk', type: 'button', 'aria-label': 'بحث وتنقل سريع (Ctrl+K)',
+      title: 'بحث وتنقل سريع', onclick: () => openPalette() },
+      icon('search'), h('span', { class: 'tb-cmdk-t' }, 'بحث سريع'), h('kbd', { dir: 'ltr' }, 'Ctrl K'));
+    const menu = h('details', { class: 'tb-user' },
+      h('summary', { 'aria-label': 'الحساب' },
+        h('span', { class: 'avatar avatar-sm' }, initials(user.name || user.email)),
+        h('span', { class: 'tb-user-t' }, h('b', null, user.name || user.email || ''), h('small', null, roleAr)),
+        icon('chevron-down', 'tb-caret')),
+      h('div', { class: 'tb-menu' },
+        h('div', { class: 'tb-menu-h' }, h('b', null, user.name || ''), h('small', { class: 'mono' }, user.email || '')),
+        h('a', { href: '#/account' }, icon('shield-lock'), 'حسابي والأمان'),
+        h('a', { href: '#/settings' }, icon('settings'), 'الإعدادات'),
+        h('a', { href: '#/notifications' }, icon('bell'), 'الإشعارات'),
+        h('button', { type: 'button', onclick: logout }, icon('logout'), 'تسجيل الخروج')));
     const top = h('header', { class: 'topbar' },
       h('button', { class: 'tb-btn menu-btn', type: 'button', 'aria-label': 'فتح القائمة',
         'aria-controls': 'side', onclick: () => document.body.classList.toggle('nav-open') }, icon('menu-2')),
-      h('div', { class: 'tenant' }, h('b', null, tenant.name || 'منشأتي'),
-        h('small', null, `الباقة: ${planName()}`)),
-      h('span', { class: 'spacer' }),
-      tenant.status && tenant.status !== 'active' ? statusBadge(tenant.status) : null,
-      h('button', { class: 'tb-btn tb-cmdk', type: 'button', title: 'بحث وتنقل سريع',
-        'aria-label': 'بحث وتنقل سريع', onclick: () => openPalette() },
-        icon('search'), h('span', { class: 'tb-cmdk-t' }, 'بحث سريع')),
-      bellBtn(), themeToggleBtn());
+      h('span', { class: 'orb-mark', 'aria-hidden': 'true' }), h('span', { class: 'spacer' }),
+      cmdBtn, themeToggleBtn(), bellBtn(), menu);
     const acts = actions ? [].concat(actions).filter(Boolean) : [];
-    const bold = !/^#\/(calendar|blog|social)(\/|$)/.test(cur);
-    const main = h('main', { class: 'main' + (bold ? ' nx-bold' : ''), id: 'main' },
-      h('div', { class: 'page-head' + (bold ? ' nx-hero' : '') },
-        bold ? h('span', { class: 'nx-hero-orbs', 'aria-hidden': 'true' }) : null,
-        h('div', null, h('div', { class: 'page-pretitle' }, 'لوحة المشترك'),
-          h('h1', { class: 'page-title' }, title),
-          lead ? h('p', { class: 'page-lead' }, lead) : null),
-        acts.length ? h('div', { class: 'row' }, acts) : null),
-      billingBanner(),
-      content);
+    const bold = boldSection(cur);
+    const head = h('div', { class: 'page-head' + (bold ? ' nx-hero' : '') },
+      bold ? h('span', { class: 'nx-hero-orbs', 'aria-hidden': 'true' }) : null,
+      h('div', { class: 'nx-hero-t' },
+        bold ? h('span', { class: 'nx-hero-chip' }, icon('sparkles'), bold.label) : null,
+        h('div', { class: 'page-pretitle' }, groupOfPage || 'لوحة التحكم'),
+        h('h1', { class: 'page-title' }, title)),
+      acts.length ? h('div', { class: 'nx-row actions' }, acts) : null);
+    const main = h('main', { class: 'main' + (bold ? ` nx-bold nx-sec-${bold.key}` : ''), id: 'main' },
+      head, billingBanner(), content);
+    api('GET', '/api/app/notifications').then((d) => {
+      const a = d.attention || {}; const n = (a.new_inquiries || 0);
+      const el = nav.querySelector('[data-nav="#/orders"]');
+      if (n && el) el.appendChild(h('span', { class: 'snav-count', title: `${n} استفسار جديد` }, n > 99 ? '99+' : n));
+    }).catch(() => {});
     closeNav();
-    clear($app).appendChild(h('div', { class: 'layout' }, side,
-      h('div', { class: 'scrim', onclick: closeNav }), h('div', { class: 'page' }, top, main)));
-    document.title = `${title} · لوحة المشترك NX Orbit`;
+    clear($app).appendChild(h('div', { class: 'layout' + (bold ? ` nx-bold-layout nx-sec-${bold.key}` : '') },
+      side, h('div', { class: 'scrim', onclick: closeNav }), h('div', { class: 'page' }, top, main)));
+    side.scrollTop = sideScroll;
+    side.addEventListener('scroll', () => { sideScroll = side.scrollTop; }, { passive: true });
+    const onEl = nav.querySelector('.snav-a.on');
+    if (onEl) {
+      const sr = side.getBoundingClientRect(); const r = onEl.getBoundingClientRect();
+      if (r.top < sr.top + 8) side.scrollTop -= (sr.top + 8 - r.top);
+      else if (r.bottom > sr.bottom - 8) side.scrollTop += (r.bottom - (sr.bottom - 8));
+      sideScroll = side.scrollTop;
+    }
+    document.title = `${title} · لوحة تحكم NX Orbit`;
     return main;
   }
   const loading = (main) => { const s = h('div', null, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' }));
@@ -515,7 +583,7 @@
     return { card, els, values, out };
   }
   function barChart(series, key, label) {
-    const W = 560, H = 160, pad = 24;
+    const W = 560, H = 140, pad = 22;
     const n = Math.max(series.length, 1), bw = W / n;
     const max = Math.max(1, ...series.map(d => Number(d[key] || 0)));
     const mk = (t, a) => { const e = document.createElementNS(SVGNS, t);
@@ -541,6 +609,58 @@
     mx.textContent = num(max); svg.appendChild(mx);
     return svg;
   }
+  const DONUT_COLORS = ['#205295', '#2C74B3', '#1F7A4D', '#E59A00', '#7C5CFC', '#D64570', '#0E7C86', '#8A94A6'];
+  function donutChart(parts, { label = 'التوزيع', format = (v) => num(v) } = {}) {
+    const data = (parts || []).map(([l, v]) => [l, Math.max(0, parseFloat(v) || 0)]).filter(([, v]) => v > 0);
+    const total = data.reduce((a, [, v]) => a + v, 0);
+    if (!total) return h('p', { class: 'small muted' }, 'لا بيانات كافية للرسم بعد.');
+    const R = 62, C = 2 * Math.PI * R; let off = 0;
+    const mk = (t, a) => { const e = document.createElementNS(SVGNS, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); return e; };
+    const svg = mk('svg', { viewBox: '0 0 160 160', class: 'nx-donut', role: 'img', 'aria-label': label });
+    svg.appendChild(mk('circle', { cx: 80, cy: 80, r: R, class: 'nx-donut-bg' }));
+    data.forEach(([l, v], i) => {
+      const frac = v / total;
+      const seg = mk('circle', { cx: 80, cy: 80, r: R, class: 'nx-donut-seg',
+        stroke: DONUT_COLORS[i % DONUT_COLORS.length],
+        'stroke-dasharray': `${Math.max(0, frac * C - 2).toFixed(1)} ${C.toFixed(1)}`,
+        'stroke-dashoffset': (-off * C).toFixed(1) });
+      const fv = format(v); const t = mk('title', {}); t.textContent = `${l}: ${fv && fv.nodeType ? fv.textContent : fv} (${Math.round(frac * 100)}%)`; seg.appendChild(t);
+      svg.appendChild(seg); off += frac;
+    });
+    const c1 = mk('text', { x: 80, y: 78, class: 'nx-donut-total' }); const ft = format(total); c1.textContent = ft && ft.nodeType ? ft.textContent : ft; svg.appendChild(c1);
+    const c2 = mk('text', { x: 80, y: 96, class: 'nx-donut-cap' }); c2.textContent = 'الإجمالي'; svg.appendChild(c2);
+    return h('div', { class: 'nx-donut-wrap' }, svg,
+      h('ul', { class: 'nx-donut-legend' }, data.map(([l, v], i) =>
+        h('li', null, h('span', { class: 'fin-dot nx-donut-dot c' + (i % DONUT_COLORS.length) }),
+          h('span', null, l), h('b', null, format(v)), h('small', { class: 'muted' }, `${Math.round(v / total * 100)}%`)))));
+  }
+  function emptyState(ic, title, sub, action) {
+    return h('div', { class: 'nx-empty', role: 'status' }, icon(ic || 'inbox'),
+      h('b', null, title), sub ? h('span', null, sub) : null, action || null);
+  }
+  function filterChips(items, label) {
+    return h('nav', { class: 'nx-filter-chips', 'aria-label': label || 'تصفية' }, items.filter(Boolean).map(it =>
+      it.href
+        ? h('a', { class: 'nx-chip' + (it.active ? ' on' : ''), href: it.href, 'aria-current': it.active ? 'page' : null },
+            it.icon ? icon(it.icon) : null, it.label, it.count != null ? h('span', { class: 'nx-chip-n' }, num(it.count)) : null)
+        : h('button', { class: 'nx-chip' + (it.active ? ' on' : ''), type: 'button', 'aria-pressed': it.active ? 'true' : 'false', onclick: it.onClick },
+            it.icon ? icon(it.icon) : null, it.label, it.count != null ? h('span', { class: 'nx-chip-n' }, num(it.count)) : null)));
+  }
+  // KPI card identical to admin kpi(): icon tile, title, trend chip, big
+  // value, breakdown rows, foot — same classes, styled by admin.css.
+  function kpi({ title, ic, value, unit, small, href, trend, rows, foot, tone }) {
+    const tr = trend && trend.prev != null ? (() => {
+      const { now, prev } = trend; if (!prev && !now) return null;
+      const pct = prev ? Math.round(((now - prev) / prev) * 100) : null;
+      const up = now >= prev;
+      return h('span', { class: 'kpi-trend ' + (up ? 'up' : 'down'), title: `الفترة السابقة: ${num(prev)}` }, icon(up ? 'trending-up' : 'trending-down'), pct == null ? 'جديد' : `${pct > 0 ? '+' : ''}${pct}%`);
+    })() : null;
+    return h(href ? 'a' : 'div', { class: 'card raw kpi' + (tone ? ' ' + tone : ''), href },
+      h('div', { class: 'kpi-top' }, h('span', { class: 'kpi-ic' }, icon(ic)), h('span', { class: 'kpi-t' }, title), h('span', { class: 'spacer' }), tr),
+      h('div', { class: 'kpi-v' + (small ? ' small' : '') }, value, unit ? h('span', { class: 'kpi-unit' }, unit) : null),
+      rows && rows.length ? h('div', { class: 'kpi-rows' }, rows.filter(Boolean).map(([l, v, cls]) => h('div', { class: 'kpi-r' + (cls ? ' ' + cls : '') }, h('span', null, l), h('b', null, v)))) : null,
+      foot ? h('div', { class: 'kpi-foot' }, foot) : null);
+  }
   const chartCard = (title, sub, node) => h('div', { class: 'card chart-card' },
     h('div', { class: 'row' }, h('h3', { style: 'margin:0' }, title),
       h('span', { class: 'spacer' }), h('span', { class: 'small muted' }, sub)), node);
@@ -565,123 +685,133 @@
       compact ? null : td('طريقة الدفع', o.paid_at ? 'مدفوع' : 'غير مدفوع بعد'),
       td('الوقت', fmtDate(o.created_at)))));
   async function viewOverview() {
-    await section(null, 'نظرة عامة', 'صفحتك ومبيعاتك وحجوزاتك واستفساراتك في مكان واحد.', null, async () => {
-      const d = await api('GET', '/api/app/dashboard');
-      S.me = await api('GET', '/api/saas/me').catch(() => S.me);
-      const st = d.stats || {}, series = d.series || [], u = d.usage || usageOf(), lim = d.limits || limitsOf();
-      const k = { visits_30d: st.visits_30d, orders_30d: st.orders_30d,
-        awaiting_payment: st.orders_awaiting_payment, revenue_month: st.revenue_paid_month,
-        revenue_total: st.revenue_paid_total, bookings_upcoming: st.bookings_upcoming,
-        subscriptions_active: st.subscriptions_active, inquiries_30d: st.inquiries_30d,
-        leads_total: st.leads_total, clients_total: st.clients_total,
-        accounts_total: st.clients_total, published_services: st.products_published,
-        published_articles: st.content_published, affiliates_total: st.affiliates_active };
-      const hour = new Date().getHours();
-      const greet = hour < 12 ? 'صباح الخير' : 'مساء الخير';
-      const ownerName = (S.me.user && S.me.user.name) || '';
-      const trend = st.visits_prev_30d > 0
-        ? Math.round(((st.visits_30d - st.visits_prev_30d) / st.visits_prev_30d) * 100) : null;
-      const usageCards = Object.keys(LIMIT_AR).map((key) => {
-        const used = u[key] ?? (key === 'products' ? k.published_services : 0);
-        return h('div', { class: 'card kpi' },
-          h('div', { class: 'kpi-top' }, icon('chart-bar'), h('span', null, LIMIT_AR[key])),
-          usageBar(used || 0, lim[key]));
-      });
-      const f = d.funnel || {};
-      const funnelMax = Math.max(1, f.visits || 0);
-      const funnelRow = (label, v, href) => h('a', { class: 'funnel-row', href },
-        h('span', { class: 'funnel-label' }, label),
-        h('span', { class: 'funnel-track' },
-          h('i', { style: `width:${Math.max(2, Math.round((v / funnelMax) * 100))}%` })),
-        h('b', null, num(v)));
-      return [
-        h('h2', { class: 'greet' }, `${greet}${ownerName ? '، ' + ownerName : ''}`,
-          h('small', null, ` · ${tenantOf().name || ''} · باقة ${planName()}`)),
-        (() => { const slot = h('div');
-          api('GET', '/api/app/notifications').then((nd) => {
-            const a = nd.attention || {};
-            const cards = [
-              ['استفسارات جديدة', a.new_inquiries, '#/orders', 'message-2'],
-              ['بانتظار الدفع', a.awaiting_payment, '#/orders', 'wallet'],
-              ['حجوزات قريبة', a.bookings_soon, '#/bookings', 'calendar'],
-              ['إحالات للاعتماد', a.pending_referrals, '#/referrals', 'users-group'],
-            ].filter(([, n]) => Number(n) > 0);
-            if (cards.length) slot.appendChild(h('div', { class: 'attention-grid' },
-              cards.map(([label, n, href, ic]) => kpiCard(ic, label, num(n), 'يحتاج انتباهك', href))));
-          }).catch(() => {});
-          return slot; })(),
-        h('div', { class: 'card page-link-card' },
-          h('span', { class: 'orb-mark', 'aria-hidden': 'true' }),
-          h('div', { class: 'grow' }, h('b', null, 'صفحة منشأتك'),
-            h('div', { class: 'mono small', dir: 'ltr' }, pageUrl().replace('https://', ''))),
-          copyBtn(pageUrl()),
-          h('a', { class: 'btn sm primary', href: pageUrl(), target: '_blank', rel: 'noopener' },
-            icon('external-link'), 'فتح الصفحة')),
-        h('div', { class: 'grid4' },
-          kpiCard('eye', 'الزيارات (30 يومًا)', num(k.visits_30d),
-            trend == null ? 'زيارات صفحتك' : `${trend >= 0 ? '▲' : '▼'} ${num(Math.abs(trend))}% عن الفترة السابقة`,
-            '#/analytics'),
-          kpiCard('inbox', 'طلبات 30 يومًا', num(k.orders_30d),
-            `بانتظار الدفع: ${num(k.awaiting_payment)}`, '#/orders'),
-          kpiCard('wallet', 'إيرادات الشهر', moneyEl(k.revenue_month, 'SAR'),
-            `الإجمالي: ${groupDigits(k.revenue_total || 0)} ر.س`, '#/finance'),
-          kpiCard('calendar', 'حجوزات قادمة', num(k.bookings_upcoming),
-            `اشتراكات نشطة لدى عملائك: ${num(k.subscriptions_active)}`, '#/bookings'),
-          kpiCard('message-2', 'استفسارات 30 يومًا', num(k.inquiries_30d),
-            `عملاء محتملون: ${num(k.leads_total)}`, '#/orders'),
-          kpiCard('users', 'عملاؤك', num(k.clients_total),
-            `حسابات على صفحتك: ${num(k.accounts_total)}`, '#/customers'),
-          kpiCard('clipboard-list', 'منشور في صفحتك', num(k.published_services),
-            `مقالات منشورة: ${num(k.published_articles)}`, '#/services'),
-          kpiCard('users-group', 'مسوقوك', num(k.affiliates_total),
-            'إحالات بانتظار الاعتماد في صفحة شركاء التسويق', '#/affiliates')),
-        h('div', { class: 'grid2' },
-          chartCard('زيارات الصفحة', 'آخر 14 يومًا', barChart(series, 'visits', 'زيارة')),
-          chartCard('الطلبات', 'آخر 14 يومًا', barChart(series, 'orders', 'طلب'))),
-        h('div', { class: 'grid2' },
-          chartCard('الإيرادات اليومية', 'آخر 14 يومًا · ريال', barChart(series, 'revenue', 'ريال')),
-          chartCard('الاستفسارات', 'آخر 14 يومًا', barChart(series, 'inquiries', 'استفسار'))),
-        h('div', { class: 'grid2' },
-          h('div', { class: 'card' }, h('h3', null, 'قمع التحويل (30 يومًا)'),
-            h('p', { class: 'small muted' }, 'من الزيارة إلى الدفع: أين يقف عميلك؟'),
-            funnelRow('الزيارات', f.visits || 0, '#/analytics'),
-            funnelRow('الاستفسارات', f.inquiries || 0, '#/orders'),
-            funnelRow('الطلبات', f.orders || 0, '#/orders'),
-            funnelRow('المدفوعة', f.paid || 0, '#/finance')),
-          h('div', { class: 'card' }, h('h3', null, 'استخدامك مقابل حدود باقتك'),
-            h('p', { class: 'small muted' }, 'عند بلوغ الحد تحتاج الترقية لإضافة المزيد.'),
-            h('div', { class: 'grid2 usage-grid' }, usageCards.slice(0, 6)),
-            h('a', { class: 'btn sm', href: '#/plan' }, 'كل الحدود والوحدات'))),
-        h('h2', { class: 'sec-h' }, 'وحدات باقتك'),
-        h('p', { class: 'muted' }, 'الوحدات المقفلة ظاهرة لأنها من مزايا الباقات الأعلى؛ اضغطها لترى ما تفعله وكيف تفعّلها.'),
-        h('div', { class: 'grid3' }, MODULES.map((m) => {
-          const on = moduleEnabled(m.key);
-          return h('a', { class: 'card module-card' + (on === false ? ' is-locked' : ''), href: m.href },
-            h('div', { class: 'row' }, h('span', { class: 'mod-ic' }, icon(m.icon)),
-              h('b', null, m.label), h('span', { class: 'spacer' }),
-              on === false ? h('span', { class: 'badge warn' }, icon('lock'), ' ترقية')
-                : h('span', { class: 'badge ok' }, 'مفعلة')),
-            h('p', null, m.desc));
-        })),
-        h('div', { class: 'grid2' },
-          h('div', { class: 'card' }, h('h3', null, 'أحدث الطلبات'),
-            (d.recent_orders || []).length ? ordersTable(d.recent_orders, true)
-              : emptyCard('inbox', 'لا طلبات بعد', 'شارك رابط صفحتك مع عملائك لتصلك أول طلباتهم.',
-                copyBtn(pageUrl(), 'نسخ رابط صفحتي'))),
-          h('div', { class: 'card' }, h('h3', null, 'محتوى قادم'),
-            (d.upcoming_content || []).length
-              ? h('ul', { class: 'plain-list' }, d.upcoming_content.map(c => h('li', null,
-                  statusBadge(c.status), ' ', c.title, h('small', { class: 'muted' }, ' · ' + fmtDay(c.publish_at || c.scheduled_at)))))
-              : emptyCard('calendar-event', 'لا محتوى مجدول', 'خطط مقالاتك ومنشوراتك من تقويم المحتوى.',
-                h('a', { class: 'btn sm primary', href: '#/calendar' }, 'فتح التقويم')))),
-      ];
-    });
+    const d = await api('GET', '/api/app/dashboard');
+    S.me = await api('GET', '/api/saas/me').catch(() => S.me);
+    const hr = new Date().getHours();
+    const first = ((S.me.user && S.me.user.name) || '').split(' ')[0] || '';
+    const main = shell(`${hr < 12 ? 'صباح الخير' : 'مساء الخير'}${first ? '، ' + first : ''}`, null, [
+      h('a', { class: 'btn primary', href: '#/design' }, icon('plus'), 'صفحة هبوط'),
+      h('a', { class: 'btn', href: '#/links?new=1' }, icon('link'), 'رابط تتبع')]);
+    main.querySelector('.page-pretitle').textContent =
+      new Date().toLocaleDateString('ar-SA-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const o = d, series = d.series || [];
+    const cards = [];
+    if (o.traffic) cards.push(kpi({ title: 'الزيارات · 30 يوماً', ic: 'chart-bar', href: '#/analytics', value: num(o.traffic.visits), trend: { now: o.traffic.visits, prev: o.traffic.prev },
+      rows: [['زوار فريدون', num(o.traffic.visitors)], ['على صفحات الهبوط', num(o.traffic.landing)], ['من حملات وروابط تتبع', num(o.traffic.campaign)]] }));
+    if (o.orbit) {
+      cards.push(kpi({ title: 'طلبات المتجر · 30 يوماً', ic: 'shopping-cart', href: '#/orders', value: num(o.orbit.orders_30d),
+        rows: [['بانتظار الدفع', num(o.orbit.orders_awaiting), o.orbit.orders_awaiting ? 'warn' : ''],
+          ['استفسارات · 30 يوماً', num(o.orbit.inquiries_30d)],
+          ['محصّل المتجر هذا الشهر', moneyEl(o.orbit.collected_month)]] }));
+      cards.push(kpi({ title: 'الحجوزات والاشتراكات', ic: 'calendar-event', href: '#/bookings', value: num(o.orbit.bookings_upcoming), foot: 'حجز قادم مؤكد',
+        rows: [['اشتراكات نشطة', num(o.orbit.subscriptions_active), 'good'],
+          ['خدمات ومنتجات منشورة', num(o.orbit.catalogue_published)],
+          ['خطط اشتراك منشورة', num(o.orbit.plans_published)]] }));
+    }
+    if (o.leads) cards.push(kpi({ title: 'العملاء المحتملون · 30 يوماً', ic: 'user-search', href: '#/leads', value: num(o.leads.month), trend: { now: o.leads.month, prev: o.leads.prev },
+      rows: [['جدد بانتظار التواصل', num(o.leads.new), o.leads.new ? 'warn' : ''], ['بدون مسؤول', num(o.leads.unassigned), o.leads.unassigned ? 'bad' : ''], ['مؤهلون', num(o.leads.qualified)], ['تحوّلوا لعملاء', num(o.leads.converted), 'good']] }));
+    if (o.finance) {
+      const m = (o.finance.month || [])[0];
+      cards.push(kpi({ title: 'المحصّل هذا الشهر', ic: 'wallet', href: '#/payments', value: m ? moneyEl(m.collected, m.currency) : moneyEl('0'),
+        rows: [['دفعات مؤكدة', num(m ? m.n : 0)], ['بانتظار التأكيد', [num(o.finance.payments.pending), ' · ', moneyEl(o.finance.pending_amount)], o.finance.payments.pending ? 'warn' : ''],
+          m && m.gross !== m.collected ? ['قبل الاسترداد', moneyEl(m.gross, m.currency)] : null] }));
+      const ca = o.finance.commission_amounts;
+      if (o.finance.commissions) cards.push(kpi({ title: 'عمولات المسوقين', ic: 'coins', href: '#/commissions', value: moneyEl(ca ? ca.payable || '0' : '0'), foot: 'مستحقة الصرف الآن',
+        rows: [['تحت المراجعة', [num(o.finance.commissions.under_review + o.finance.commissions.pending), ' · ', moneyEl(String(Number(ca && ca.under_review || 0) + Number(ca && ca.pending || 0)))], o.finance.commissions.under_review ? 'warn' : ''],
+          ['معتمدة', moneyEl(ca && ca.approved || '0')], ['مدفوعة', moneyEl(ca && ca.paid || '0'), 'good']] }));
+    }
+    if (o.affiliates) cards.push(kpi({ title: 'المسوقون', ic: 'users-group', href: '#/affiliates', value: num(o.affiliates.active), foot: 'مسوق نشط',
+      rows: [['طلبات بانتظار الموافقة', num(o.affiliates.pending), o.affiliates.pending ? 'warn' : ''], ['موقوفون', num(o.affiliates.suspended)],
+        o.affiliates.referrals ? ['إحالات مفتوحة', num(o.affiliates.referrals.open)] : null, o.affiliates.referrals ? ['إحالات ناجحة', num(o.affiliates.referrals.successful), 'good'] : null] }));
+    if (o.content_by_status) {
+      const by = Object.fromEntries(o.content_by_status.map(r => [r.status, r.n]));
+      const total = o.content_by_status.reduce((a, r) => a + r.n, 0);
+      cards.push(kpi({ title: 'المحتوى', ic: 'file-text', href: '#/calendar', value: num(by.published || 0), foot: `منشور من أصل ${num(total)}`,
+        rows: [['مخطط', num(by.planned || 0)], ['مجدول', num(by.scheduled || 0)], ['بانتظار الاعتماد', num(by.review || 0), by.review ? 'warn' : ''], ['ملغي', num(by.cancelled || 0)]] }));
+    }
+    // attention bar (admin attn-bar pattern): referrals awaiting approval
+    if (o.affiliates && o.affiliates.referrals && o.affiliates.referrals.open) {
+      main.appendChild(h('a', { class: 'attn-bar', href: '#/referrals' }, icon('alert-triangle'),
+        h('span', null, h('b', null, `${num(o.affiliates.referrals.open)} إحالة بانتظار الاعتماد. `),
+          'العمولة لا تُحتسب إلا على طلب مدفوع ومؤكد.'),
+        h('span', { class: 'spacer' }), h('span', { class: 'btn sm' }, 'راجعها')));
+    }
+    // next publishing tiles (admin cd-tiles pattern), tenant content only
+    const up = (d.upcoming_content || []);
+    const tile = (title, ic, href, item) => h('button', { type: 'button',
+      class: 'cd-tile ' + (item ? 'cd-scheduled' : 'cd-empty'), onclick: () => { location.hash = href; } },
+      h('span', { class: 'cd-ringbox' }, (() => {
+        const svg = document.createElementNS(SVGNS, 'svg');
+        svg.setAttribute('viewBox', '0 0 40 40'); svg.setAttribute('class', 'cd-ring');
+        svg.setAttribute('aria-hidden', 'true');
+        const bg = document.createElementNS(SVGNS, 'circle');
+        for (const [k, v] of Object.entries({ cx: 20, cy: 20, r: 17, fill: 'none', pathLength: 100, class: 'bg' })) bg.setAttribute(k, v);
+        svg.appendChild(bg); return svg;
+      })(), icon(ic)),
+      h('span', { class: 'cd-tile-b' },
+        h('span', { class: 'cd-tile-t' }, title),
+        h('span', { class: 'cd-mini' }, item
+          ? fmtDate(item.publish_at || item.planned_for) : 'لا يوجد شيء مجدول'),
+        item ? h('span', { class: 'cd-tile-x', dir: 'auto' }, item.title || 'موضوع يختاره المنفّذ') : null));
+    main.appendChild(h('div', { class: 'cd-tiles' },
+      tile('مقال الموقع', 'book', '#/blog', up.find(c => c.stream === 'blog')),
+      tile('مشاركة المقالات', 'repeat', '#/social', up.find(c => c.stream === 'blog_social')),
+      tile('السوشال ميديا', 'device-mobile', '#/social', up.find(c => c.stream === 'social'))));
+    const allZero = (!o.traffic || !o.traffic.visits) && (!o.leads || !o.leads.month) &&
+      (!o.orbit || (!o.orbit.orders_30d && !o.orbit.inquiries_30d && !o.orbit.bookings_upcoming));
+    if (allZero) main.appendChild(h('div', { class: 'attn-bar' }, icon('info-circle'),
+      h('span', null, h('b', null, 'لا بيانات بعد. '),
+        'هذه الأرقام حقيقية وتُحسب من زيارات صفحتك وطلباتها واستفساراتها وحجوزاتها. ستظهر الأرقام مع أول زوار وطلبات فعليين — المحتوى التجريبي لا يُحتسب مبيعات.')));
+    main.appendChild(h('div', { class: 'kpi-grid' }, cards));
+    if (series.length) main.appendChild(h('div', { class: 'nx-grid2 charts' },
+      h('div', { class: 'card raw' }, h('div', { class: 'card-header' }, h('h3', { class: 'card-title' }, 'الزيارات اليومية'), h('span', { class: 'spacer' }), h('span', { class: 'small text-secondary' }, 'آخر 14 يوماً')), h('div', { class: 'card-body' }, barChart(series, 'visits', 'زيارة'))),
+      h('div', { class: 'card raw' }, h('div', { class: 'card-header' }, h('h3', { class: 'card-title' }, 'العملاء المحتملون يومياً'), h('span', { class: 'spacer' }), h('span', { class: 'small text-secondary' }, 'آخر 14 يوماً')), h('div', { class: 'card-body' }, barChart(series, 'leads', 'عميل محتمل')))));
+    const donutCards = [];
+    if (o.content_by_status && o.content_by_status.length) donutCards.push(h('div', { class: 'card raw' },
+      h('div', { class: 'card-header' }, h('h3', { class: 'card-title' }, 'توزيع المحتوى حسب الحالة')),
+      h('div', { class: 'card-body' }, donutChart(o.content_by_status.map(r => [STATUS_AR[r.status] || r.status, r.n]), { label: 'توزيع المحتوى حسب الحالة' }))));
+    if (o.finance && o.finance.commission_amounts) { const ca = o.finance.commission_amounts;
+      donutCards.push(h('div', { class: 'card raw' },
+        h('div', { class: 'card-header' }, h('h3', { class: 'card-title' }, 'توزيع مبالغ العمولات')),
+        h('div', { class: 'card-body' }, donutChart([['مستحقة الصرف', ca.payable], ['معتمدة', ca.approved],
+          ['تحت المراجعة والمعلقة', Number(ca.under_review || 0) + Number(ca.pending || 0)], ['مدفوعة', ca.paid]],
+          { label: 'توزيع مبالغ العمولات', format: (v) => moneyEl(String(Math.round(v * 100) / 100)) })))); }
+    if (donutCards.length) main.appendChild(h('div', { class: 'nx-grid2 charts' }, donutCards));
+    const recentPanel = (title, href, ic, tone, count, body) => h('section', { class: 'card raw nx-recent nx-recent-' + tone },
+      h('div', { class: 'card-header nx-recent-h' }, h('span', { class: 'nx-recent-ic' }, icon(ic)),
+        h('h3', { class: 'card-title' }, title), h('span', { class: 'nx-recent-n' }, num(count)),
+        h('span', { class: 'spacer' }), h('a', { class: 'btn sm', href }, 'عرض الكل', icon('chevron-left'))), body);
+    const lists = [];
+    if (o.recent_leads && o.recent_leads.length) lists.push(recentPanel('آخر العملاء المحتملين', '#/leads', 'user-search', 'leads', o.recent_leads.length,
+      h('div', { class: 'nx-recent-list' }, o.recent_leads.map(l => h('a', { class: 'nx-recent-r', href: `#/leads/${l.id}` },
+        h('span', { class: 'nx-recent-av', 'aria-hidden': 'true' }, initials(l.name || l.company || l.ref_code)),
+        h('span', { class: 'nx-recent-main' }, h('b', null, l.name || 'غير محدد'),
+          h('small', null, [l.company, l.interest].filter(Boolean).join(' · ') || l.ref_code)),
+        h('span', { class: 'nx-recent-meta' }, statusBadge(l.status),
+          h('small', null, fmtDate(l.created_at))),
+        icon('chevron-left', 'nx-recent-go'))))));
+    lists.push(recentPanel('آخر الطلبات', '#/orders', 'inbox', 'pages', (d.recent_orders || []).length,
+      (d.recent_orders || []).length
+        ? h('div', { class: 'nx-recent-list' }, d.recent_orders.slice(0, 8).map(ord => h('a', { class: 'nx-recent-r', href: `#/orders/${ord.id}` },
+            h('span', { class: 'nx-recent-av nx-recent-tile', 'aria-hidden': 'true' }, icon('shopping-cart')),
+            h('span', { class: 'nx-recent-main' }, h('b', null, ord.customer_name || 'عميل'),
+              h('small', { class: 'mono', dir: 'ltr' }, ord.ref_code || '')),
+            h('span', { class: 'nx-recent-meta' }, statusBadge(ord.fulfillment_status),
+              h('small', null, moneyEl(ord.total, ord.currency), ' · ', fmtDate(ord.created_at))),
+            icon('chevron-left', 'nx-recent-go'))))
+        : h('div', { class: 'nx-recent-empty' }, emptyState('inbox', 'لا طلبات بعد', 'شارك رابط صفحتك مع عملائك لتصلك أول طلباتهم.'))));
+    if (lists.length) main.appendChild(h('div', { class: 'nx-grid2 nx-recent-grid' }, lists));
+    if (o.recent_activity && o.recent_activity.length) main.appendChild(h('div', { class: 'card raw' },
+      h('div', { class: 'card-header' }, h('h3', { class: 'card-title' }, 'آخر النشاطات'),
+        h('span', { class: 'spacer' }), h('a', { class: 'btn sm', href: '#/audit' }, 'عرض الكل', icon('chevron-left'))),
+      dataTable(['الفاعل', 'الإجراء', 'الوقت'], o.recent_activity.map(a => h('tr', null,
+        td('الفاعل', a.actor || '—'), td('الإجراء', a.action || '—'), td('الوقت', fmtDate(a.at)))))));
   }
   async function viewAnalytics() {
-    await section('analytics', 'التحليلات والإحصاءات',
+    await section('analytics', 'التحليلات',
       'زيارات صفحتك ومصادرها وأجهزتها ومبيعاتك وقمع التحويل — بنطاقات زمنية كلوحة الإدارة.',
       null, async (main) => {
-      let days = 30;
+      let days = 30; let tab = 'overview';
       const wrap = h('div');
       const draw = async () => {
         clear(wrap);
@@ -706,6 +836,9 @@
           [[7, '7 أيام'], [14, '14 يومًا'], [30, '30 يومًا'], [90, '90 يومًا']],
           days, (k) => { days = k; draw(); }),
           h('a', { class: 'btn', href: '#/landing-performance' }, 'أداء الصفحات')));
+        wrap.appendChild(tabsRow([['overview', 'نظرة عامة'], ['pages', 'الصفحات'],
+          ['sources', 'المصادر'], ['visits', 'الزيارات'], ['audience', 'الجمهور'],
+          ['conversion', 'التحويل']], tab, (k) => { tab = k; draw(); }));
         wrap.appendChild(h('div', { class: 'grid4' },
           kpiCard('eye', 'الزيارات', num(st.visits_30d), `زوار فريدون: ${num(st.visitors_30d)}`),
           kpiCard('inbox', 'الطلبات', num(st.orders_30d), `بانتظار الدفع: ${num(st.orders_awaiting_payment)}`, '#/orders'),
@@ -740,7 +873,7 @@
     });
   }
   async function viewOrders() {
-    await section(null, 'الطلبات والاستفسارات', 'طلبات عملائك على صفحتك وحالة تنفيذ كل طلب.', null, async () => {
+    await section(null, 'الطلبات', 'طلبات عملائك على صفحتك وحالة تنفيذ كل طلب.', null, async () => {
       const [orders, leads] = await Promise.all([
         api('GET', '/api/app/orders').catch(() => ({})),
         api('GET', '/api/app/leads').catch(() => ({})),
@@ -767,6 +900,15 @@
         return h('div', { class: 'stack-sm' }, s, note, link, btn);
       };
       return [
+        howCard(null, [
+          'الطلب يصل من صفحتك، والاستفسار من نموذج التواصل. حدّث حالة التنفيذ من نفس الصف.',
+          'الطلب غير المدفوع يبقى بانتظار الدفع حتى تؤكد بوابة الدفع أو تسجل الدفعة يدويًا.']),
+        h('div', { class: 'grid4' },
+          kpiCard('inbox', 'طلبات آخر 30 يومًا', num(o.length),
+            `جديدة: ${num(r.filter(x => x.status === 'new').length)}`),
+          kpiCard('clock', 'بانتظار الدفع', num(o.filter(x => !x.paid_at).length), null, '#/payments'),
+          kpiCard('truck-delivery', 'قيد التنفيذ', num(o.filter(x => x.fulfillment_status === 'in_progress').length)),
+          kpiCard('check', 'مكتملة', num(o.filter(x => ['delivered', 'done'].includes(x.fulfillment_status)).length))),
         h('h2', { class: 'sec-h' }, 'الطلبات'),
         o.length ? dataTable(['المرجع', 'العميل', 'العنصر', 'الإجمالي', 'الحالة', 'الدفع', 'الوقت', 'تنفيذ الطلب'],
           o.map(x => h('tr', null,
@@ -800,6 +942,100 @@
           }))
           : emptyCard('message-2', 'لا استفسارات بعد', 'استفسارات نموذج صفحتك تظهر هنا فور وصولها.'),
       ];
+    });
+  }
+  function catalogueView(kind, title, lead, moduleKey) {
+    const isPlans = kind === 'plans';
+    const isBookings = kind === 'bookings';
+    const base = isPlans ? '/api/app/plans' : isBookings ? '/api/app/booking-services' : '/api/app/products';
+    const listKeys = [];
+    const newLabel = isPlans ? 'باقة جديدة' : isBookings ? 'خدمة حجز جديدة' : kind === 'physical' ? 'منتج جديد' : 'خدمة جديدة';
+    return section(moduleKey, title, lead, null, async (main) => {
+      const loadItems = async () => {
+        let items = itemsOf(await api('GET', base), ...listKeys);
+        if (kind === 'physical') items = items.filter(i => i.kind === 'physical');
+        if (kind === 'services') items = items.filter(i => i.kind !== 'physical');
+        return items;
+      };
+      let items = await loadItems();
+      const wrap = h('div');
+      const renderList = () => {
+        clear(wrap);
+        if (!items.length) {
+          wrap.appendChild(emptyCard('building-store', 'لا عناصر بعد',
+            'أنشئ أول عنصر وفعّله منشورًا ليظهر في صفحتك مباشرة.'));
+          return;
+        }
+        wrap.appendChild(dataTable(['الاسم', 'السعر', 'الحالة', 'إجراءات'],
+          items.map((item) => h('tr', null,
+            td('الاسم', h('b', null, nameOf(item)),
+              item.slug ? h('div', { class: 'mono small muted', dir: 'ltr' }, item.slug) : null),
+            td('السعر', moneyEl(priceOf(item), item.currency)),
+            td('الحالة', statusBadge(item.status)),
+            td('إجراءات', h('div', { class: 'row' },
+              h('button', { class: 'btn sm', type: 'button', onclick: () => showForm(item) }, icon('pencil'), 'تحرير'),
+              h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
+                if (!confirm(`أرشفة «${nameOf(item)}»؟ لن يظهر في صفحتك بعد الآن.`)) return;
+                try { await api('PUT', base, { ...item, status: 'archived',
+                  price_amount: priceOf(item), price_monthly: priceOf(item) });
+                  toast('أُرشف العنصر.'); route(); }
+                catch (e) { toast(errText(e), true); }
+              } }, icon('trash'), 'أرشفة')))))));
+      };
+      const formWrap = h('div');
+      const showForm = (item) => {
+        const editing = item && item.id;
+        const common = [
+          { key: 'name_ar', label: 'الاسم بالعربية', value: item && (item.name_ar || item.title_ar || item.name), wide: true },
+          { key: 'name_en', label: 'الاسم بالإنجليزية', value: item && (item.name_en || item.title_en), ltr: true, wide: true },
+          { key: 'slug', label: 'الرابط المختصر (إنجليزي)', value: item && item.slug, ltr: true,
+            hint: 'حروف إنجليزية صغيرة وأرقام وشرطات. اتركه فارغًا ليُنشأ من الاسم الإنجليزي.' },
+          { key: 'price', label: isPlans ? 'السعر الشهري (ريال)' : 'السعر (ريال)', type: 'number', value: item && priceOf(item) },
+          { key: 'status', label: 'الحالة', type: 'select', value: item && item.status,
+            options: [['draft', 'مسودة — لا تظهر للعملاء'], ['published', 'منشورة — تظهر للعملاء'], ['archived', 'مؤرشفة']] },
+          { key: 'description_ar', label: 'الوصف بالعربية', type: 'textarea', wide: true,
+            value: item && (item.description_ar || item.description) },
+          { key: 'description_en', label: 'الوصف بالإنجليزية', type: 'textarea', ltr: true, wide: true,
+            value: item && item.description_en },
+        ];
+        if (!isPlans && !isBookings) {
+          common.splice(4, 0,
+            { key: 'kind', label: 'النوع', type: 'select', value: (item && item.kind) || (kind === 'physical' ? 'physical' : 'service'),
+              options: [['service', 'خدمة'], ['digital', 'منتج رقمي'], ['physical', 'منتج ملموس']] },
+            { key: 'stock_qty', label: 'المخزون (للملموس)', type: 'number', value: item && item.stock_qty },
+            { key: 'image_url', label: 'رابط صورة', value: item && item.image_url, ltr: true, wide: true });
+        }
+        if (isPlans) common.push(
+          { key: 'features_ar', label: 'المزايا (سطر لكل ميزة)', type: 'textarea', wide: true,
+            value: item && item.features_ar });
+        if (isBookings) common.push(
+          { key: 'duration_min', label: 'المدة (دقيقة)', type: 'number', value: item && item.duration_min },
+          { key: 'capacity', label: 'السعة لكل موعد', type: 'number', value: item && item.capacity },
+          { key: 'slot_interval_min', label: 'الفاصل بين المواعيد (دقيقة)', type: 'number', value: item && item.slot_interval_min },
+          { key: 'start_time', label: 'بداية الدوام', value: (item && item.start_time) || '09:00', ltr: true },
+          { key: 'end_time', label: 'نهاية الدوام', value: (item && item.end_time) || '17:00', ltr: true });
+        const { card } = formCard(editing ? `تحرير: ${nameOf(item)}` : newLabel, common,
+          editing ? 'حفظ التغييرات' : 'إنشاء', async (v) => {
+            if (!v.name_ar) throw new Error('أدخل الاسم بالعربية.');
+            v.slug = slugify(v.slug) || slugify(v.name_en) || `item-${Date.now().toString(36)}`;
+            if (!SLUG_RE.test(v.slug)) throw new Error('الرابط المختصر غير صالح.');
+            if (isPlans) v.price_monthly = v.price;
+            else v.price_amount = v.price;
+            if (editing) v.id = item.id;
+            await api('PUT', base, v);
+            toast(editing ? 'حُفظت التغييرات.' : 'أُنشئ العنصر.');
+            clear(formWrap); items = await loadItems(); renderList();
+          });
+        clear(formWrap).appendChild(card);
+        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+      renderList();
+      main.appendChild(h('div', { class: 'row', style: 'margin-bottom:16px' },
+        h('button', { class: 'btn primary', type: 'button', onclick: () => showForm(null) }, icon('plus'), newLabel),
+        h('a', { class: 'btn', href: pageUrl(), target: '_blank', rel: 'noopener' }, icon('external-link'), 'معاينة الصفحة')));
+      main.appendChild(formWrap);
+      main.appendChild(wrap);
+      return null;
     });
   }
   async function viewBookings() {
@@ -908,6 +1144,19 @@
         clear(formWrap).appendChild(card);
         card.scrollIntoView({ behavior: 'smooth', block: 'start' });
       };
+      const byStatus = (st) => items.filter(a => a.status === st).length;
+      main.appendChild(statStrip([
+        ['clock', 'التشغيل القادم', items.find(a => a.status === 'scheduled') ? fmtDate(items.find(a => a.status === 'scheduled').publish_at) : 'لا شيء مجدول'],
+        ['check', 'ينتظر اعتمادك', num(byStatus('draft'))],
+        ['calendar', 'جاهز ومجدول', num(byStatus('scheduled'))],
+        ['book', 'منشور', num(byStatus('published'))]]));
+      main.appendChild(howCard(null, [
+        'المسودة لا تظهر لعملائك، والمجدولة تُنشر في وقتها، والمنشورة ظاهرة في مدونة صفحتك.',
+        'اكتب مقالًا بنفسك أو خطط موضوعًا في تقويم المحتوى.']));
+      main.appendChild(tabsRow([['articles', 'المقالات'], ['social', 'النشر في السوشال'],
+        ['guide', 'التعليمات'], ['log', 'السجل'], ['settings', 'الإعدادات']], 'articles',
+        (k) => { location.hash = { social: '#/social', guide: '#/calendar',
+          log: '#/audit', settings: '#/settings' }[k] || '#/blog'; }));
       main.appendChild(h('div', { class: 'row', style: 'margin-bottom:16px' },
         h('button', { class: 'btn primary', type: 'button', onclick: () => showForm(null) },
           icon('plus'), 'مقال جديد')));
@@ -1108,6 +1357,18 @@
         });
         clear(formWrap).appendChild(card); card.scrollIntoView({ behavior: 'smooth' });
       };
+      main.appendChild(statStrip([
+        ['clock', 'التشغيل القادم', list.find(x => x.status === 'scheduled') ? fmtDate(list.find(x => x.status === 'scheduled').publish_at) : 'لا شيء مجدول'],
+        ['check', 'ينتظر اعتمادك', num(list.filter(x => x.status === 'planned').length)],
+        ['calendar', 'جاهز ومجدول', num(list.filter(x => x.status === 'scheduled').length)],
+        ['device-mobile', 'منشور', num(list.filter(x => x.status === 'published').length)]]));
+      main.appendChild(howCard(null, [
+        'هنا تخطط منشوراتك وتجدولها وتوثّقها. النشر الفعلي على المنصات يتم من حساباتك ما لم يُربط حسابك بأداة نشر.',
+        'اربط حساباتك أولًا ثم أضف منشورًا وحدد قناته وموعد نشره.']));
+      main.appendChild(tabsRow([['schedule', 'الجدول'], ['guide', 'التعليمات'],
+        ['log', 'السجل'], ['settings', 'الإعدادات']], 'schedule',
+        (k) => { location.hash = { guide: '#/calendar', log: '#/audit',
+          settings: '#/settings' }[k] || '#/social'; }));
       main.appendChild(h('div', { class: 'row', style: 'margin-bottom:16px' },
         h('button', { class: 'btn primary', type: 'button', onclick: () => postForm(null) }, icon('plus'), 'منشور جديد'),
         h('button', { class: 'btn', type: 'button', onclick: () => accountForm(null) }, icon('plus'), 'ربط حساب')));
@@ -1442,7 +1703,7 @@
     });
   }
   async function viewAffiliates() {
-    await section('affiliate', 'المسوقون والإحالات والعمولات',
+    await section('affiliate', 'المسوقون',
       'مسوقون برابط خاص لكل واحد، وعمولة على كل طلب مدفوع يأتي من رابطهم.', null, async (main) => {
       const d = await api('GET', '/api/app/affiliates');
       const partners = d.partners || [], refs = d.referrals || [];
@@ -1487,7 +1748,7 @@
       main.appendChild(partners.length
         ? dataTable(['المسوق', 'الرابط الخاص', 'إحالاته', 'عمولاته المستحقة', 'المدفوعة له', 'الحالة', 'إجراءات'],
           partners.map(p => h('tr', null,
-            td('المسوق', h('b', null, p.display_name)),
+            td('المسوق', h('a', { href: `#/affiliates/${p.id}` }, h('b', null, p.display_name))),
             td('الرابط الخاص', h('span', { class: 'mono small', dir: 'ltr' }, p.link), ' ', copyBtn(p.link)),
             td('إحالاته', num(p.referrals_count)),
             td('عمولاته المستحقة', moneyEl(p.commission_due, 'SAR')),
@@ -1527,7 +1788,7 @@
     });
   }
   async function viewLinks() {
-    await section('tracking', 'روابط التتبع',
+    await section('tracking', 'روابط التتبع والروابط المختصرة',
       'روابط قصيرة لحملاتك تقيس النقرات. الرابط يقود إلى صفحة في موقعك.', null, async (main) => {
       const items = itemsOf(await api('GET', '/api/app/links'));
       const formWrap = h('div');
@@ -1536,6 +1797,15 @@
           { key: 'name', label: 'اسم الرابط', value: l && l.name, wide: true },
           { key: 'destination', label: 'الوجهة داخل صفحتك', value: l && l.destination, ltr: true, wide: true,
             hint: 'مثال: /services أو /blog' },
+          { key: 'channel', label: 'القناة', value: l && l.channel,
+            hint: 'مثال: instagram أو google أو whatsapp' },
+          { key: 'utm_source', label: 'utm_source', value: l && l.params && l.params.utm_source, ltr: true },
+          { key: 'utm_medium', label: 'utm_medium', value: l && l.params && l.params.utm_medium, ltr: true },
+          { key: 'utm_campaign', label: 'utm_campaign', value: l && l.params && l.params.utm_campaign, ltr: true },
+          { key: 'utm_content', label: 'utm_content', value: l && l.params && l.params.utm_content, ltr: true },
+          { key: 'utm_term', label: 'utm_term', value: l && l.params && l.params.utm_term, ltr: true },
+          { key: 'expires_at', label: 'ينتهي في', type: 'date',
+            value: l && l.expires_at ? String(l.expires_at).slice(0, 10) : '' },
           { key: 'status', label: 'الحالة', type: 'select', value: (l && l.status) || 'active',
             options: [['active', 'نشط'], ['paused', 'متوقف'], ['archived', 'مؤرشف']] },
         ], 'حفظ الرابط', async (v) => {
@@ -1553,7 +1823,7 @@
       main.appendChild(items.length
         ? dataTable(['الرابط', 'الرابط القصير', 'الوجهة', 'النقرات', 'الحالة', 'إجراءات'],
           items.map(l => h('tr', null,
-            td('الرابط', h('b', null, l.name)),
+            td('الرابط', h('a', { href: `#/links/${l.id}` }, h('b', null, l.name))),
             td('الرابط القصير', h('span', { class: 'mono small', dir: 'ltr' }, l.short_url), ' ', copyBtn(l.short_url)),
             td('الوجهة', h('span', { class: 'mono small', dir: 'ltr' }, l.destination)),
             td('النقرات', num(l.clicks)), td('الحالة', statusBadge(l.status)),
@@ -1564,7 +1834,7 @@
     });
   }
   async function viewCampaigns() {
-    await section('campaigns', 'الحملات التسويقية',
+    await section('campaigns', 'الحملات',
       'حملاتك بأهدافها وتكلفتها وحالتها، لتقارن عائدها بإيراداتك.', null, async (main) => {
       const items = itemsOf(await api('GET', '/api/app/campaigns'));
       const formWrap = h('div');
@@ -1574,7 +1844,12 @@
           { key: 'slug', label: 'الرابط المختصر (إنجليزي)', value: c && c.slug, ltr: true },
           { key: 'status', label: 'الحالة', type: 'select', value: (c && c.status) || 'draft',
             options: [['draft', 'مسودة'], ['active', 'جارية'], ['paused', 'متوقفة'], ['ended', 'منتهية']] },
-          { key: 'objective', label: 'الهدف والقناة', value: c && c.objective, wide: true },
+          { key: 'objective', label: 'الهدف', value: c && c.objective, wide: true },
+          { key: 'channel', label: 'القناة', value: c && c.channel },
+          { key: 'starts_at', label: 'تبدأ في', type: 'date',
+            value: c && c.starts_at ? String(c.starts_at).slice(0, 10) : '' },
+          { key: 'ends_at', label: 'تنتهي في', type: 'date',
+            value: c && c.ends_at ? String(c.ends_at).slice(0, 10) : '' },
           { key: 'cost_amount', label: 'التكلفة الفعلية (ريال)', type: 'number', value: c && c.cost_amount },
         ], 'حفظ الحملة', async (v) => {
           if (!v.name) throw new Error('أدخل اسم الحملة.');
@@ -1590,10 +1865,13 @@
           icon('plus'), 'حملة جديدة')));
       main.appendChild(formWrap);
       main.appendChild(items.length
-        ? dataTable(['الحملة', 'الهدف والقناة', 'التكلفة', 'الحالة', 'إجراءات'],
+        ? dataTable(['الحملة', 'الهدف', 'القناة', 'الفترة', 'التكلفة', 'الحالة', 'إجراءات'],
           items.map(c => h('tr', null,
-            td('الحملة', h('b', null, c.name)),
-            td('الهدف والقناة', c.objective || '—'),
+            td('الحملة', h('a', { href: `#/campaigns/${c.id}` }, h('b', null, c.name)),
+              h('div', { class: 'small muted mono', dir: 'ltr' }, c.slug)),
+            td('الهدف', c.objective || '—'),
+            td('القناة', c.channel || '—'),
+            td('الفترة', c.starts_at ? `${fmtDay(c.starts_at)} – ${c.ends_at ? fmtDay(c.ends_at) : '…'}` : '—'),
             td('التكلفة', moneyEl(c.cost_amount, 'SAR')), td('الحالة', statusBadge(c.status)),
             td('إجراءات', h('button', { class: 'btn sm', type: 'button',
               onclick: () => campForm(c) }, 'تحرير')))))
@@ -1602,6 +1880,29 @@
     });
   }
 
+  function verifyResultCard(data) {
+    const rows = [];
+    const walk = (v, key, depth) => {
+      if (rows.length > 60 || depth > 3) return;
+      if (v == null || typeof v !== 'object') {
+        if (key) rows.push([key, String(v)]); return;
+      }
+      if (Array.isArray(v)) { v.slice(0, 12).forEach((x, i) => walk(x, `${key || 'عنصر'} ${i + 1}`, depth + 1)); return; }
+      for (const [k, x] of Object.entries(v)) walk(x, k, depth + 1);
+    };
+    walk(data, '', 0);
+    const imgs = rows.filter(([, v]) => /^https?:\/\/\S+\.(png|jpe?g|webp|gif)(\?|$)/i.test(v));
+    return h('div', { class: 'card' }, h('h3', null, 'نتيجة الفحص'),
+      imgs.length ? h('div', { class: 'grid3' }, imgs.slice(0, 6).map(([, v]) =>
+        h('img', { src: v, alt: 'صورة من نتيجة الفحص', loading: 'lazy',
+          style: 'max-width:100%;border-radius:12px' }))) : null,
+      rows.length ? h('div', null, rows.map(([k, v]) => kv(k, /^https?:\/\//.test(v)
+        ? h('a', { href: v, target: '_blank', rel: 'noopener', dir: 'ltr' }, v) : v)))
+        : h('p', { class: 'muted' }, 'لا بيانات في النتيجة.'),
+      h('details', null, h('summary', null, 'النتيجة الخام (للمطورين)'),
+        h('pre', { class: 'code-block', dir: 'ltr' },
+          JSON.stringify(data, null, 2).slice(0, 6000))));
+  }
   async function viewVerification() {
     await section('verification', 'مركز التحقق والرصد الذكي',
       'فحص ورصد حسابات ومحتوى السوشال بأدوات مجانية. نتائجك خاصة بمنشأتك وحدها.', null, async (main) => {
@@ -1615,14 +1916,25 @@
         `${c.platform || c.provider} — ${c.display_name || c.endpoint}`)));
       const hint = h('p', { class: 'small muted' });
       const inputIn = areaIn('{}', null, true);
+      const fieldsWrap = h('div');
+      const fieldEls = {};
       const paintHint = () => {
         const c = catalog[Number(toolSel.value)];
         hint.textContent = c
           ? (c.instructions_ar || c.description || 'أدخل مدخلات الأداة بصيغة JSON كما في تعليماتها.')
           : 'لا أدوات متاحة الآن.';
+        clear(fieldsWrap); for (const k of Object.keys(fieldEls)) delete fieldEls[k];
         if (c && c.input_schema) {
           const ex = c.input_schema.example || c.input_schema.example_input;
           if (ex) inputIn.value = JSON.stringify(ex, null, 2);
+          const props = (c.input_schema.properties) || {};
+          for (const [key, spec] of Object.entries(props)) {
+            const el = spec && spec.type === 'number' ? numIn(ex && ex[key])
+              : spec && Array.isArray(spec.enum) ? selIn(spec.enum.map(v => [v, v]), ex && ex[key])
+              : textIn(ex && ex[key] != null ? String(ex[key]) : '', key, true);
+            fieldEls[key] = el;
+            fieldsWrap.appendChild(fld((spec && (spec.title || spec.description)) || key, el));
+          }
         }
       };
       toolSel.addEventListener('change', paintHint);
@@ -1632,16 +1944,19 @@
         const c = catalog[Number(toolSel.value)];
         if (!c) { out.appendChild(errBox(new Error('اختر أداة فحص أولًا.'))); return; }
         let input;
-        try { input = JSON.parse(inputIn.value || '{}'); }
-        catch (_) { out.appendChild(errBox(new Error('المدخلات ليست JSON صالحًا.'))); return; }
+        if (Object.keys(fieldEls).length) {
+          input = {};
+          for (const [k, el] of Object.entries(fieldEls)) if (el.value !== '') input[k] = el.value;
+        } else {
+          try { input = JSON.parse(inputIn.value || '{}'); }
+          catch (_) { out.appendChild(errBox(new Error('المدخلات ليست JSON صالحًا.'))); return; }
+        }
         runBtn.disabled = true;
         try {
           const r = await api('POST', '/api/app/verification/run',
             { provider: c.provider, endpoint: c.endpoint, input });
           toast('اكتمل الفحص.');
-          resultWrap.appendChild(h('div', { class: 'card' }, h('h3', null, 'نتيجة الفحص'),
-            h('pre', { class: 'code-block', dir: 'ltr' },
-              JSON.stringify(r.result || r, null, 2).slice(0, 6000))));
+          resultWrap.appendChild(verifyResultCard(r.result || r));
         } catch (e) { out.appendChild(errBox(e)); }
         runBtn.disabled = false;
       } }, icon('shield-check'), 'تشغيل الفحص');
@@ -1652,8 +1967,9 @@
         kpiCard('history', 'فحوص سابقة', num(runs.length), 'نتائجك محفوظة لك وحدك')));
       main.appendChild(h('div', { class: 'card', style: 'margin-top:16px' },
         h('h3', null, 'فحص جديد'), out,
-        fld('أداة الفحص', toolSel), hint,
-        fld('مدخلات الفحص (JSON)', inputIn), runBtn,
+        fld('أداة الفحص', toolSel), hint, fieldsWrap,
+        h('details', null, h('summary', null, 'مدخلات متقدمة (JSON)'),
+          fld('مدخلات الفحص (JSON)', inputIn)), runBtn,
         h('p', { class: 'small muted' }, d.note_ar ||
           'الفحص يستخدم الأدوات المجانية فقط ولا يخصم منك شيئًا.')));
       main.appendChild(resultWrap);
@@ -1668,9 +1984,7 @@
               clear(resultWrap);
               try {
                 const dd = await api('GET', `/api/app/verification/results/${r.result_id}`);
-                resultWrap.appendChild(h('div', { class: 'card' }, h('h3', null, 'نتيجة الفحص'),
-                  h('pre', { class: 'code-block', dir: 'ltr' },
-                    JSON.stringify(dd.result || dd, null, 2).slice(0, 6000))));
+                resultWrap.appendChild(verifyResultCard(dd.result || dd));
                 resultWrap.scrollIntoView({ behavior: 'smooth' });
               } catch (e) { toast(errText(e), true); }
             } }, 'عرض') : null))))
@@ -1789,7 +2103,7 @@
     await section('emails', 'المراسلات',
       'راسل عميلًا واحدًا أو شريحة أو كل عملائك، وتابع حالة كل رسالة وحملة.',
       null, async (main) => {
-      let days = 30;
+      let days = 30; let tab = 'overview';
       const wrap = h('div');
       const draw = async () => {
         clear(wrap);
@@ -1941,11 +2255,11 @@
   const referralTable = (items, withActions) => dataTable(
     ['المسوق', 'الطلب', 'قيمة الطلب', 'العمولة', 'الحالة', 'الوقت', withActions ? 'إجراءات' : ''].filter(Boolean),
     items.map(r => h('tr', null,
-      td('المسوق', h('b', null, r.partner_name || '—'),
+      td('المسوق', h('a', { href: `#/affiliates/${r.profile_id}` }, h('b', null, r.partner_name || '—')),
         r.code ? h('div', { class: 'mono small muted', dir: 'ltr' }, r.code) : null),
       td('الطلب', h('span', { class: 'mono' }, r.ref_code || '—')),
       td('قيمة الطلب', moneyEl(r.order_total, 'SAR')),
-      td('العمولة', moneyEl(r.commission_amount, 'SAR'),
+      td('العمولة', h('a', { href: `#/commissions/${r.id}` }, moneyEl(r.commission_amount, 'SAR')),
         h('div', { class: 'small muted' }, `${num(r.commission_rate)}%`)),
       td('الحالة', statusBadge(r.status)),
       td('الوقت', fmtDate(r.created_at)),
@@ -2017,43 +2331,54 @@
       'فواتير طلباتك وفواتيرك اليدوية، وحالة كل فاتورة ودفعاتها.',
       null, async (main) => {
       const d = await api('GET', '/api/app/finance/invoices');
-      let tab = 'orders';
+      let tab = 'invoices'; let chip = 'all'; let q = '';
       const wrap = h('div');
       const formWrap = h('div');
       const draw = () => {
         clear(wrap);
-        wrap.appendChild(tabsRow([['orders', 'فواتير الطلبات'], ['manual', 'فواتير يدوية']],
+        wrap.appendChild(tabsRow([['invoices', 'الفواتير'], ['ledger', 'القيود المحاسبية']],
           tab, (k) => { tab = k; draw(); }));
-        if (tab === 'orders') {
-          const rows = d.order_invoices || [];
+        if (tab === 'ledger') {
+          const rows = d.ledger || [];
           wrap.appendChild(rows.length
-            ? dataTable(['المرجع', 'العميل', 'قبل الضريبة', 'الضريبة', 'الإجمالي', 'الدفع', 'الوقت'],
-              rows.map(i => h('tr', null,
-                td('المرجع', h('a', { href: `#/invoices/${i.id}`, class: 'mono' },
-                  i.invoice_ref || i.ref_code || i.id)),
-                td('العميل', i.customer_name || '—'),
-                td('قبل الضريبة', moneyEl(i.subtotal, i.currency)),
-                td('الضريبة', moneyEl(i.vat_amount, i.currency)),
-                td('الإجمالي', moneyEl(i.total, i.currency)),
-                td('الدفع', i.paid_at ? statusBadge('paid') : statusBadge('awaiting_payment')),
-                td('الوقت', fmtDate(i.created_at)))))
-            : emptyCard('receipt', 'لا فواتير طلبات بعد', 'كل طلب على صفحتك يصدر له سجل فاتورة هنا.'));
+            ? dataTable(['القيد', 'الفاتورة', 'مدين', 'دائن', 'الطريقة', 'الحالة', 'الوقت'],
+              rows.map(x => h('tr', null,
+                td('القيد', h('span', { class: 'mono' }, x.ref)),
+                td('الفاتورة', h('span', { class: 'mono' }, x.invoice_ref || '—')),
+                td('مدين', moneyEl(x.amount, 'SAR')), td('دائن', moneyEl(x.amount, 'SAR')),
+                td('الطريقة', x.method || '—'), td('الحالة', statusBadge(x.status)),
+                td('الوقت', fmtDate(x.paid_at || x.created_at)))))
+            : emptyCard('receipt', 'لا قيود بعد', 'كل دفعة تسجلها على فاتورة تظهر قيدها هنا.'));
         } else {
-          const rows = d.manual_invoices || [];
-          wrap.appendChild(toolbar(h('a', { class: 'btn primary', href: '#/finance' },
-            icon('plus'), 'فاتورة يدوية جديدة من ملخص المالية')));
+          const all = [...(d.order_invoices || []).map(i => ({ ...i, kind: 'order',
+              status: i.paid_at ? 'paid' : 'issued', refLabel: i.invoice_ref || i.ref_code })),
+            ...(d.manual_invoices || []).map(i => ({ ...i, kind: 'manual', refLabel: i.number || i.ref }))];
+          wrap.appendChild(filterChips([['all', 'الكل'], ['issued', 'صادرة'],
+            ['partially_paid', 'مدفوعة جزئيًا'], ['paid', 'مدفوعة'], ['void', 'ملغاة']]
+            .map(([k, label]) => ({ label, active: chip === k,
+              onClick: () => { chip = k; draw(); } })), 'حالة الفاتورة'));
+          const search = h('input', { type: 'search', value: q,
+            placeholder: 'تصفية فورية في المعروض من الفواتير…' });
+          search.addEventListener('input', () => { q = search.value; draw();
+            const el = wrap.querySelector('input[type=search]');
+            if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+          wrap.appendChild(toolbar(search,
+            h('a', { class: 'btn primary', href: '#/finance' }, icon('plus'), 'فاتورة يدوية جديدة')));
+          const rows = searchFilter(chip === 'all' ? all : all.filter(i => i.status === chip),
+            q, ['refLabel', 'customer_name']);
           wrap.appendChild(rows.length
-            ? dataTable(['المرجع', 'العميل', 'الإجمالي', 'الحالة', 'الاستحقاق', 'إجراءات'],
+            ? dataTable(['الفاتورة', 'العميل', 'الإجمالي', 'الحالة', 'الإصدار', 'إجراءات'],
               rows.map(i => h('tr', null,
-                td('المرجع', h('a', { href: `#/invoices/${i.id}`, class: 'mono' }, i.number || i.ref)),
+                td('الفاتورة', h('a', { href: `#/invoices/${i.id}`, class: 'mono' }, i.refLabel || i.id),
+                  h('div', { class: 'small muted' }, i.kind === 'order' ? 'فاتورة طلب' : 'فاتورة يدوية')),
                 td('العميل', i.customer_name || '—'),
                 td('الإجمالي', moneyEl(i.total, i.currency)),
                 td('الحالة', statusBadge(i.status)),
-                td('الاستحقاق', fmtDay(i.due_at)),
-                td('إجراءات', i.status !== 'paid' && i.status !== 'void'
+                td('الإصدار', fmtDay(i.issued_at || i.invoice_issued_at || i.created_at)),
+                td('إجراءات', i.kind === 'manual' && i.status !== 'paid' && i.status !== 'void'
                   ? h('button', { class: 'btn sm', type: 'button', onclick: () => payForm(i) },
                       'تسجيل دفعة') : null))))
-            : emptyCard('receipt', 'لا فواتير يدوية', 'أصدر فاتورة لعميل اتفقت معه خارج صفحتك.'));
+            : emptyCard('receipt', 'لا فواتير بعد', 'أصدر أول فاتورة من قيمة صفقة متفق عليها.'));
         }
         wrap.appendChild(formWrap);
       };
@@ -2093,7 +2418,17 @@
           kv('قبل الضريبة', moneyEl(i.subtotal, i.currency)),
           kv('ضريبة القيمة المضافة', moneyEl(i.vat_amount, i.currency)),
           kv('الإجمالي', moneyEl(i.total, i.currency)),
+          d.collected != null ? kv('المحصّل', moneyEl(d.collected, i.currency)) : null,
+          d.outstanding != null ? kv('المتبقي', moneyEl(d.outstanding, i.currency)) : null,
           i.notes ? kv('ملاحظات', i.notes) : null)));
+      if ((d.payments || []).length) main.appendChild(h('div', { class: 'card' },
+        h('h3', null, 'دفعات الفاتورة'),
+        dataTable(['المرجع', 'المبلغ', 'الطريقة', 'الحالة', 'الوقت'],
+          d.payments.map(x => h('tr', null,
+            td('المرجع', h('span', { class: 'mono' }, x.ref)),
+            td('المبلغ', moneyEl(x.amount, i.currency)),
+            td('الطريقة', x.method || '—'), td('الحالة', statusBadge(x.status)),
+            td('الوقت', fmtDate(x.paid_at || x.created_at)))))));
       return null;
     });
   }
@@ -2160,6 +2495,43 @@
         kpiCard('cash', 'مدفوعة', moneyEl(t.paid, 'SAR'), null)));
       main.appendChild(itemsOf(d).length ? referralTable(itemsOf(d), true)
         : emptyCard('coins', 'لا عمولات بعد', 'عمولات مسوقيك على الطلبات المدفوعة تظهر هنا.'));
+      return null;
+    });
+  }
+
+  async function viewCommissionDetail(id) {
+    await section('affiliate', 'تفاصيل العمولة', null,
+      h('a', { class: 'btn', href: '#/commissions' }, 'عودة إلى العمولات'), async (main) => {
+      const d = await api('GET', `/api/app/finance/commissions/${id}`);
+      const r = d.item;
+      const act = async (status, label) => {
+        if (!confirm(`${label} هذه العمولة؟`)) return;
+        try {
+          await api('PUT', `/api/app/affiliates/referrals/${r.id}/status`, { status });
+          toast('حُدثت حالة العمولة.'); route();
+        } catch (e) { toast(errText(e), true); }
+      };
+      main.appendChild(h('div', { class: 'detail-grid' },
+        h('div', { class: 'card' }, h('h3', null, 'العمولة'),
+          kv('المسوق', r.partner_name), kv('كود المسوق', r.code),
+          kv('الطلب', r.ref_code), kv('قيمة الطلب', moneyEl(r.order_total, 'SAR')),
+          kv('النسبة', r.commission_rate != null ? `${num(r.commission_rate)}%` : '—'),
+          kv('مبلغ العمولة', moneyEl(r.commission_amount, 'SAR')),
+          kv('الحالة', STATUS_AR[r.status] || r.status),
+          kv('الوقت', fmtDate(r.created_at))),
+        h('div', { class: 'card' }, h('h3', null, 'الإجراءات'),
+          h('p', { class: 'small muted' },
+            'العمولة لا تُحتسب إلا على طلب مدفوع ومؤكد. الاعتماد يجعلها جاهزة للصرف من صفحة الصرف والسحب.'),
+          h('div', { class: 'row' },
+            r.status === 'pending'
+              ? h('button', { class: 'btn primary', type: 'button',
+                  onclick: () => act('approved', 'اعتماد') }, 'اعتماد العمولة') : null,
+            r.status === 'pending'
+              ? h('button', { class: 'btn danger', type: 'button',
+                  onclick: () => act('rejected', 'رفض') }, 'رفض') : null,
+            r.status === 'approved'
+              ? h('a', { class: 'btn primary', href: '#/payouts' }, 'الصرف من صفحة الصرف والسحب') : null,
+            h('a', { class: 'btn', href: `#/affiliates/${r.profile_id}` }, 'صفحة المسوق')))));
       return null;
     });
   }
@@ -2336,7 +2708,7 @@
     await section('analytics', 'أداء الصفحات',
       'أي صفحاتك تجلب الزيارات، وكيف تتحول إلى استفسارات وطلبات مدفوعة.',
       null, async (main) => {
-      let days = 30;
+      let days = 30; let tab = 'overview';
       const wrap = h('div');
       const draw = async () => {
         clear(wrap);
@@ -2532,6 +2904,8 @@
         barChart((d.series || []).map(s => ({ day: s.day, clicks: s.clicks })), 'clicks', 'نقرة')));
       main.appendChild(h('div', { class: 'card' }, h('h3', null, l.name),
         kv('الكود', l.code), kv('الوجهة', l.destination), kv('القناة', l.channel),
+        kv('معاملات التتبع', Object.entries(l.params || {}).map(([k, v]) => `${k}=${v}`).join(' · ') || '—'),
+        kv('ينتهي في', l.expires_at ? fmtDay(l.expires_at) : 'بدون انتهاء'),
         kv('أُنشئ', fmtDate(l.created_at))));
       return null;
     });
@@ -2547,7 +2921,8 @@
         kpiCard('users', 'زوار فريدون', num(p.visitors), null),
         kpiCard('wallet', 'تكلفة الحملة', moneyEl(c.cost_amount, c.currency), null)));
       main.appendChild(h('div', { class: 'card' }, h('h3', null, c.name),
-        kv('الرابط المختصر', c.slug), kv('الهدف', c.objective),
+        kv('الرابط المختصر', c.slug), kv('الهدف', c.objective), kv('القناة', c.channel),
+        kv('الفترة', c.starts_at ? `${fmtDay(c.starts_at)} – ${c.ends_at ? fmtDay(c.ends_at) : '…'}` : '—'),
         kv('الحالة', STATUS_AR[c.status] || c.status), kv('أُنشئت', fmtDate(c.created_at)),
         h('p', { class: 'small muted' },
           `لقياسها أضف ?utm_campaign=${c.slug} إلى روابط إعلاناتك أو استخدم رابط تتبع.`)));
@@ -3112,7 +3487,7 @@
   }
 
   async function viewMcp() {
-    await section('mcp', 'الذكاء الاصطناعي والربط (MCP)',
+    await section('mcp', 'الذكاء الاصطناعي والربط',
       'اربط مساعدك الذكي بلوحتك بمفتاح خاص باسم مساعدك. المفتاح يرى بيانات منشأتك وحدها.',
       null, async (main) => {
       const d = await api('GET', '/api/app/mcp');
@@ -3447,47 +3822,142 @@
     });
   }
 
-  async function viewSettings() {
+  // Settings frame identical to admin: same groups, keys, labels, icons and
+  // descriptions (admin SETTINGS), rendered with set-wrap/set-nav/set-body
+  // from admin.css. Tenant scope only: storefront = own page design,
+  // users = own team, tokens/knowledge = own assistant.
+  const SETTINGS = [
+    ['الواجهة والهوية', [['storefront', 'إعدادات الواجهة', 'palette', 'القالب، الألوان، الشعار، اسم المتجر والصفحة الرئيسية'],
+      ['general', 'هوية المتجر والتواصل', 'adjustments', 'بيانات التواصل المعتمدة وبوابة الجودة'],
+      ['storage', 'التخزين والوسائط', 'cloud-upload', 'رفع الملفات إلى Cloudflare R2 (نفس تخزين المدونة)']]],
+    ['النشاط والوحدات', [['activity', 'النشاط والوحدات', 'layout-grid', 'نوع نشاطك، وحدات المتجر، ترتيب الأقسام والمميز']]],
+    ['SEO/AEO/GEO', [['seo', 'SEO/AEO/GEO', 'search', 'العناوين والوصف، خريطة الموقع، llms.txt والأسئلة الشائعة']]],
+    ['المالية', [['payments', 'الدفع الإلكتروني (Tap)', 'credit-card', 'المفاتيح، البيئة التجريبية والحقيقية، وقواعد المالية'],
+      ['commission-rules', 'قواعد العمولة', 'percentage', 'كيف تُحتسب عمولة المسوقين']]],
+    ['البريد والإشعارات', [['email', 'البريد الإلكتروني', 'mail', 'مزوّد الإرسال، تنبيه الطلبات الجديدة، ومراسلة العملاء وردودهم'],
+      ['notifications', 'الإشعارات', 'bell', 'من يُبلَّغ، وبأي قناة'],
+      ['leads', 'استقبال العملاء المحتملين', 'user-search', 'الحماية من التكرار والإرسال الآلي']]],
+    ['الربط MCP', [['claude', 'الذكاء الاصطناعي والربط', 'sparkles', 'اتصالات MCP لأي مساعد، والمنصات، وClaude API، وحالة كل ربط'],
+      ['tokens', 'مفاتيح الوصول', 'key', 'مفاتيح MCP والـ API وصلاحياتها'],
+      ['knowledge', 'قاعدة المعرفة', 'book', 'ماذا يقول عن منشأتك: الحقائق المعتمدة فقط'],
+      ['tracking', 'التتبع والإسناد', 'route', 'مدة الإسناد ومعاملات التتبع'],
+      ['integrations', 'التكاملات والبكسلات', 'plug', 'Webhooks وبكسلات الإعلانات']]],
+    ['الفريق والأمان', [['users', 'المستخدمون والأدوار', 'users', 'الحسابات والصلاحيات'],
+      ['security', 'سياسة الأمان', 'shield-lock', 'التحقق بخطوتين، مهلة الجلسة، قفل الحساب']]],
+  ];
+  async function viewSettings(key) {
     const params = new URLSearchParams((location.hash.split('?')[1] || ''));
-    const group = params.get('g') || 'identity';
-    if (group === 'legacy') return viewSettingsLegacy();
-    await section(null, 'الإعدادات',
-      'كل إعدادات منشأتك في مكان واحد، مجمعة كما في لوحة الإدارة.',
-      null, async (main) => {
+    const legacyMap = { identity: 'general', legacy: 'payments' };
+    const wanted = key || legacyMap[params.get('g')] || params.get('g') || 'storefront';
+    const items = SETTINGS.flatMap(([, it]) => it);
+    const sec = items.find(x => x[0] === wanted) || items[0];
+    const main = shell('الإعدادات', null, null);
+    const side = h('nav', { class: 'set-nav', 'aria-label': 'أقسام الإعدادات' });
+    for (const [g, list] of SETTINGS) {
+      side.appendChild(h('div', { class: 'set-h' }, g));
+      for (const [k, l, ic, d] of list) side.appendChild(h('a', {
+        href: `#/settings/${k}`, class: 'set-a' + (k === sec[0] ? ' on' : ''),
+        'aria-current': k === sec[0] ? 'page' : null },
+        h('span', { class: 'set-ic' }, icon(ic)), h('span', null, h('b', null, l), h('small', null, d))));
+    }
+    const body = h('div', { class: 'set-body' },
+      h('div', { class: 'set-head' }, h('div', null, h('h2', null, sec[1]), h('p', null, sec[3]))));
+    main.appendChild(h('div', { class: 'set-wrap' }, side, body));
+    document.title = `${sec[1]} · الإعدادات · NX Orbit`;
+    const sk = loading(body);
+    try {
       const d = await api('GET', '/api/app/settings/grouped').catch(() => ({ settings: {} }));
       const st = d.settings || {};
-      const GROUPS = [
-        ['الواجهة والهوية', [['identity', 'هوية المنشأة والتواصل', 'adjustments'],
-          ['legacy', 'بيانات المنشأة ومفاتيح الدفع وكلمة المرور', 'credit-card']]],
-        ['البريد والإشعارات', [['notifications', 'الإشعارات', 'bell'],
-          ['email', 'البريد الإلكتروني', 'mail'], ['leads', 'استقبال العملاء المحتملين', 'user-search']]],
-        ['الربط والتتبع', [['tracking', 'التتبع والإسناد', 'route']]],
-        ['صفحات مرتبطة', [['#/design', 'تصميم الصفحة', 'palette'],
-          ['#/domain', 'الدومين وصفحة المنشأة', 'world'],
-          ['#/integrations', 'التكاملات والبكسلات', 'plug'],
-          ['#/mcp', 'الذكاء الاصطناعي والربط', 'sparkles'],
-          ['#/team', 'الفريق والأدوار', 'users'],
-          ['#/account', 'حسابي والأمان', 'shield-lock'],
-          ['#/billing', 'فوترة الاشتراك والباقة', 'credit-card'],
-          ['#/audit', 'سجل التدقيق', 'history']]],
-      ];
-      const nav = h('nav', { class: 'settings-nav', 'aria-label': 'مجموعات الإعدادات' });
-      for (const [title, links] of GROUPS) {
-        nav.appendChild(h('div', { class: 'snav-h' }, title));
-        for (const [key, label, ic] of links) {
-          nav.appendChild(h('a', {
-            href: key.startsWith('#') ? key : `#/settings?g=${key}`,
-            class: group === key ? 'on' : null }, icon(ic), label));
-        }
-      }
-      const pane = h('div');
       const save = async (patch) => {
         await api('PUT', '/api/app/settings/grouped', patch);
         toast('حُفظت الإعدادات.'); route();
       };
-      if (group === 'notifications') {
+      const linkCard = (title, text, href, label) => h('div', { class: 'card' },
+        h('h3', null, title), h('p', { class: 'small muted' }, text),
+        h('a', { class: 'btn primary', href }, label));
+      const pane = [];
+      if (sec[0] === 'storefront') {
+        pane.push(linkCard('إعدادات الواجهة',
+          'القالب والألوان والشعار وترتيب أقسام صفحتك من مصمم الصفحة، واسم المنشأة من هوية المتجر.',
+          '#/design', 'فتح مصمم الصفحة'));
+        pane.push(linkCard('الدومين وصفحة المنشأة',
+          `صفحتك الحالية: ${pageUrl()} — اربط دومينك الخاص من هنا.`,
+          '#/domain', 'إعدادات الدومين'));
+      } else if (sec[0] === 'general') {
+        const i = st.identity || {};
+        pane.push(formCard('هوية المنشأة والتواصل', [
+          { key: 'contact_email', label: 'بريد التواصل', value: i.contact_email, ltr: true },
+          { key: 'contact_phone', label: 'جوال التواصل', value: i.contact_phone, ltr: true },
+          { key: 'tagline_ar', label: 'الشعار النصي لصفحتك', value: i.tagline_ar, wide: true },
+          { key: 'city', label: 'المدينة', value: i.city },
+          { key: 'address', label: 'العنوان', value: i.address, wide: true },
+        ], 'حفظ', (v) => save({ identity: v })).card);
+        pane.push(linkCard('بيانات المنشأة', 'اسم المنشأة ونوع النشاط واللون الأساسي والشعار.',
+          '#/settings/payments', 'بيانات المنشأة ومفاتيح الدفع'));
+      } else if (sec[0] === 'storage') {
+        pane.push(linkCard('التخزين والوسائط',
+          'صورك ومقاطعك محفوظة في مكتبة الصور والمقاطع على تخزين المنصة. حدود باقتك تظهر في صفحة الباقة والوحدات.',
+          '#/media', 'فتح مكتبة الصور والمقاطع'));
+      } else if (sec[0] === 'activity') {
+        const a = st.activity || {};
+        pane.push(formCard('النشاط والوحدات', [
+          { key: 'type', label: 'نوع النشاط', type: 'select', value: a.type || 'general',
+            options: [['general', 'نشاط عام'], ['services', 'خدمات'], ['store', 'متجر منتجات'],
+              ['clinic', 'عيادة وحجوزات'], ['subscriptions', 'اشتراكات']] },
+          { key: 'modules_order', label: 'ترتيب أقسام الصفحة', value: a.modules_order, wide: true,
+            hint: 'أسماء الأقسام بترتيب ظهورها، مفصولة بفواصل.' },
+        ], 'حفظ', (v) => save({ activity: v })).card);
+        pane.push(linkCard('وحدات باقتك', 'الوحدات المفعلة والمقفلة وحدود الاستخدام.',
+          '#/plan', 'الباقة والوحدات'));
+      } else if (sec[0] === 'seo') {
+        const e = st.seo || {};
+        pane.push(formCard('SEO/AEO/GEO', [
+          { key: 'title_ar', label: 'عنوان الصفحة (عربي)', value: e.title_ar, wide: true },
+          { key: 'title_en', label: 'عنوان الصفحة (إنجليزي)', value: e.title_en, wide: true, ltr: true },
+          { key: 'description_ar', label: 'وصف الصفحة (عربي)', type: 'textarea', value: e.description_ar, wide: true },
+          { key: 'description_en', label: 'وصف الصفحة (إنجليزي)', type: 'textarea', value: e.description_en, wide: true, ltr: true },
+          { key: 'keywords', label: 'الكلمات المفتاحية', value: e.keywords, wide: true },
+          { key: 'og_image', label: 'صورة المشاركة (رابط)', value: e.og_image, wide: true, ltr: true },
+        ], 'حفظ', (v) => save({ seo: v }),
+        'تُستخدم في عنوان صفحتك ووصفها عند ظهورها في البحث والمشاركة.').card);
+      } else if (sec[0] === 'payments') {
+        const fr = st.finance_rules || {};
+        pane.push(formCard('قواعد المالية', [
+          { key: 'min_net_payment', label: 'أقل دفعة صافية لاحتساب الإحالة ناجحة', type: 'number', value: fr.min_net_payment },
+          { key: 'default_currency', label: 'العملة الافتراضية', value: fr.default_currency || 'SAR', ltr: true },
+          { key: 'four_eyes', label: 'فصل المسجّل عن المؤكّد (أربع عيون)', type: 'checkbox', value: fr.four_eyes },
+        ], 'حفظ قواعد المالية', (v) => save({ finance_rules: v })).card);
+        const legacySlot = h('div'); pane.push(legacySlot);
+        settingsLegacyInto(legacySlot).catch((e) => legacySlot.appendChild(errBox(e)));
+      } else if (sec[0] === 'commission-rules') {
+        const r = st.commission_rules || {};
+        pane.push(formCard('قواعد العمولة', [
+          { key: 'type', label: 'نوع العمولة', type: 'select', value: r.type || 'percent',
+            options: [['percent', 'نسبة من قيمة الطلب'], ['fixed', 'مبلغ ثابت']] },
+          { key: 'rate', label: 'النسبة (%)', type: 'number', value: r.rate },
+          { key: 'fixed_amount', label: 'المبلغ الثابت', type: 'number', value: r.fixed_amount },
+          { key: 'scope', label: 'النطاق', value: r.scope || 'all',
+            hint: 'all لكل المنتجات، أو اسم منتج/خدمة محددة.' },
+          { key: 'first_payment_only', label: 'أول دفعة فقط', type: 'checkbox', value: r.first_payment_only },
+          { key: 'min_payment', label: 'أقل قيمة طلب', type: 'number', value: r.min_payment },
+          { key: 'holding_days', label: 'أيام الحجز قبل الاستحقاق', type: 'number', value: r.holding_days },
+          { key: 'approval', label: 'الاعتماد', type: 'select', value: r.approval || 'manual',
+            options: [['manual', 'يدوي من لوحتك'], ['auto', 'تلقائي بعد أيام الحجز']] },
+          { key: 'public_note', label: 'ملاحظة ظاهرة للمسوقين', value: r.public_note, wide: true },
+        ], 'حفظ قواعد العمولة', (v) => save({ commission_rules: v }),
+        'العمولة تُحتسب فقط على طلب مدفوع ومؤكد، وتظهر في صفحة العمولات للاعتماد والصرف.').card);
+      } else if (sec[0] === 'email') {
+        const e = st.email || {};
+        pane.push(formCard('البريد الإلكتروني', [
+          { key: 'sender_name', label: 'اسم المرسل', value: e.sender_name, wide: true },
+          { key: 'reply_to', label: 'بريد الرد', value: e.reply_to, ltr: true, wide: true },
+        ], 'حفظ', (v) => save({ email: v }),
+        'يُستخدم في مراسلاتك لعملائك وردودك على طلباتهم. إذا لم يُهيأ مزوّد الإرسال في المنصة تُسجَّل الرسالة «لم تُرسل» ولا ندّعي إرسالها.').card);
+        pane.push(linkCard('المراسلات', 'حملاتك ورسائلك لعملائك وعملائك المحتملين.',
+          '#/emails', 'فتح المراسلات'));
+      } else if (sec[0] === 'notifications') {
         const n = st.notifications || {};
-        pane.appendChild(formCard('الإشعارات', [
+        pane.push(formCard('الإشعارات', [
           { key: 'new_order', label: 'طلب جديد', type: 'checkbox', value: n.new_order },
           { key: 'new_inquiry', label: 'استفسار جديد', type: 'checkbox', value: n.new_inquiry },
           { key: 'new_booking', label: 'حجز جديد', type: 'checkbox', value: n.new_booking },
@@ -3495,52 +3965,61 @@
           { key: 'notify_email', label: 'بريد التنبيهات', value: n.notify_email, ltr: true, wide: true },
         ], 'حفظ', (v) => save({ notifications: v }),
         'تنبيهات داخل اللوحة تظهر في قسم الإشعارات والجرس أعلى اللوحة.').card);
-      } else if (group === 'email') {
-        const e = st.email || {};
-        pane.appendChild(formCard('البريد الإلكتروني', [
-          { key: 'sender_name', label: 'اسم المرسل', value: e.sender_name, wide: true },
-          { key: 'reply_to', label: 'بريد الرد', value: e.reply_to, ltr: true, wide: true },
-        ], 'حفظ', (v) => save({ email: v }),
-        'يُستخدم في مراسلاتك لعملائك وردودك على طلباتهم.').card);
-      } else if (group === 'leads') {
+      } else if (sec[0] === 'leads') {
         const l = st.leads || {};
-        pane.appendChild(formCard('استقبال العملاء المحتملين', [
+        pane.push(formCard('استقبال العملاء المحتملين', [
           { key: 'dedupe_days', label: 'نافذة منع التكرار (يوم)', type: 'number', value: l.dedupe_days },
           { key: 'auto_reply', label: 'رد تلقائي عند الاستفسار', type: 'checkbox', value: l.auto_reply },
         ], 'حفظ', (v) => save({ leads: v })).card);
-      } else if (group === 'tracking') {
-        pane.appendChild(formCard('التتبع والإسناد', [
+      } else if (sec[0] === 'claude' || sec[0] === 'tokens') {
+        pane.push(linkCard(sec[1],
+          'اتصالات مساعدك الذكي ومفاتيح الوصول وصلاحياتها وحالة كل ربط في صفحة واحدة.',
+          '#/mcp', 'فتح الذكاء الاصطناعي والربط'));
+      } else if (sec[0] === 'knowledge') {
+        const k = st.knowledge || {};
+        pane.push(formCard('قاعدة المعرفة', [
+          { key: 'facts', label: 'الحقائق المعتمدة عن منشأتك', type: 'textarea', value: k.facts, wide: true,
+            hint: 'ما يقوله مساعدك وصفحتك عنك: الخدمات والأسعار والسياسات المعتمدة فقط.' },
+          { key: 'faq', label: 'الأسئلة الشائعة وإجاباتها', type: 'textarea', value: k.faq, wide: true },
+        ], 'حفظ قاعدة المعرفة', (v) => save({ knowledge: v })).card);
+      } else if (sec[0] === 'tracking') {
+        const tp = st.tracking_policy || {};
+        pane.push(formCard('التتبع والإسناد', [
           { key: 'attribution_days', label: 'مدة الإسناد (يوم)', type: 'number',
             value: (st.tracking || {}).attribution_days || 90 },
         ], 'حفظ', (v) => save({ tracking: v }),
         'كم يومًا تُنسب زيارة العميل لمصدرها أو لرابط مسوقك.').card);
-        pane.appendChild(h('div', { class: 'row' },
+        pane.push(formCard('سياسة التتبع', [
+          { key: 'session_minutes', label: 'مدة الجلسة (دقيقة)', type: 'number', value: tp.session_minutes },
+          { key: 'suspicious_per_hour', label: 'حد النقرات المشبوهة بالساعة', type: 'number', value: tp.suspicious_per_hour },
+          { key: 'cookie_days', label: 'أيام ملف تعريف الزائر', type: 'number', value: tp.cookie_days },
+          { key: 'first_touch', label: 'الإسناد لأول لمسة', type: 'checkbox', value: tp.first_touch },
+        ], 'حفظ السياسة', (v) => save({ tracking_policy: v })).card);
+        pane.push(h('div', { class: 'row' },
           h('a', { class: 'btn', href: '#/links' }, 'روابط التتبع'),
           h('a', { class: 'btn', href: '#/integrations' }, 'البكسلات')));
-      } else {
-        const i = st.identity || {};
-        pane.appendChild(formCard('هوية المنشأة والتواصل', [
-          { key: 'contact_email', label: 'بريد التواصل', value: i.contact_email, ltr: true },
-          { key: 'contact_phone', label: 'جوال التواصل', value: i.contact_phone, ltr: true },
-          { key: 'tagline_ar', label: 'الشعار النصي لصفحتك', value: i.tagline_ar, wide: true },
-          { key: 'city', label: 'المدينة', value: i.city },
-          { key: 'address', label: 'العنوان', value: i.address, wide: true },
-        ], 'حفظ', (v) => save({ identity: v })).card);
-        pane.appendChild(h('div', { class: 'card' }, h('h3', null, 'الواجهة والهوية البصرية'),
-          h('p', { class: 'small muted' },
-            'القالب والألوان والشعار وترتيب أقسام صفحتك من مصمم الصفحة، واسم المنشأة ومفاتيح الدفع من قسمها.'),
-          h('div', { class: 'row' },
-            h('a', { class: 'btn primary', href: '#/design' }, 'تصميم الصفحة'),
-            h('a', { class: 'btn', href: '#/settings?g=legacy' }, 'بيانات المنشأة ومفاتيح الدفع'))));
+      } else if (sec[0] === 'integrations') {
+        pane.push(linkCard('التكاملات والبكسلات',
+          'Webhooks وبكسلات إعلاناتك وربط Buffer وقنواته.',
+          '#/integrations', 'فتح التكاملات والبكسلات'));
+      } else if (sec[0] === 'users') {
+        pane.push(linkCard('المستخدمون والأدوار',
+          'دعوات فريقك وأدوارهم: مالك ومدير وفريق عمل.',
+          '#/team', 'فتح الفريق والأدوار'));
+      } else if (sec[0] === 'security') {
+        const sc = st.security || {};
+        pane.push(formCard('سياسة الأمان', [
+          { key: 'session_hours', label: 'مهلة الجلسة (ساعة)', type: 'number', value: sc.session_hours },
+          { key: 'lock_after', label: 'قفل الحساب بعد محاولات فاشلة', type: 'number', value: sc.lock_after },
+        ], 'حفظ السياسة', (v) => save({ security: v })).card);
+        pane.push(linkCard('حسابي والأمان',
+          'جلساتك النشطة وإلغاؤها وتغيير كلمة المرور.',
+          '#/account', 'فتح حسابي والأمان'));
       }
-      main.appendChild(h('div', { class: 'settings-layout' }, nav, pane));
-      return null;
-    });
+      sk.remove(); add(body, pane);
+    } catch (e) { sk.remove(); body.appendChild(errBox(e)); }
   }
-
-  async function viewSettingsLegacy() {
-    await section(null, 'الإعدادات',
-      'بيانات منشأتك وهويتها ومفاتيح دفع متجرك وحسابك.', null, async (main) => {
+  async function settingsLegacyInto(main) {
       const [d, pay] = await Promise.all([
         api('GET', '/api/app/settings'),
         api('GET', '/api/app/settings/payments').catch(() => ({})),
@@ -3618,8 +4097,6 @@
         h('p', null, `${(S.me.user && S.me.user.name) || ''} · ${S.me.user && S.me.user.email} · دورك: ${STATUS_AR[myRole] || myRole}`),
         h('p', { class: 'small muted' }, `صفحة منشأتك: ${pageUrl()}`),
         h('button', { class: 'btn danger', type: 'button', onclick: logout }, icon('logout'), 'تسجيل الخروج')));
-      return null;
-    });
   }
   async function viewAudit() {
     await section(null, 'سجل التدقيق', 'من فعل ماذا في لوحة منشأتك، مرتبًا بالأحدث وقابلًا للبحث.',
@@ -4070,11 +4547,11 @@
   const ROUTES = {
     '': viewOverview, '/': viewOverview,
     '/orders': viewOrders,
-    '/services': () => catalogueView('services', 'الخدمات والمنتجات الرقمية',
+    '/services': () => catalogueView('services', 'الخدمات الرقمية',
       'خدماتك ومنتجاتك الرقمية المنشورة على صفحتك.', 'services'),
     '/products': () => catalogueView('physical', 'المنتجات',
       'منتجاتك الملموسة بمخزونها وشحنها.', 'physical'),
-    '/plans': () => catalogueView('plans', 'الاشتراكات التي تبيعها',
+    '/plans': () => catalogueView('plans', 'الاشتراكات',
       'باقات اشتراك شهرية تعرضها على عملائك.', 'subscriptions'),
     '/bookings': viewBookings,
     '/booking-services': () => catalogueView('bookings', 'خدمات الحجز',
@@ -4105,7 +4582,9 @@
     [/^\/campaigns\/(\d+)$/, viewCampaignDetail],
     [/^\/invoices\/(\d+)$/, viewInvoiceDetail],
     [/^\/payments\/(\d+)$/, viewPaymentDetail],
+    [/^\/commissions\/(\d+)$/, viewCommissionDetail],
     [/^\/forms\/(\d+)$/, viewFormSubmissions],
+    [/^\/settings\/([a-z-]+)$/, viewSettings],
   ];
   async function route() {
     const raw = (location.hash || '#/').slice(1);

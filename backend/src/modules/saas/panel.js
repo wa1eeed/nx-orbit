@@ -637,6 +637,7 @@ function mount(app, A) {
       [req.tenant.id])).rows;
     return { ok: true, items: rows.map(l => ({ id: Number(l.id), code: l.code, name: l.name,
       destination: l.destination, channel: l.channel, status: l.status, clicks: l.clicks,
+      params: l.params || {}, expires_at: l.expires_at,
       short_url: `${S.storefrontUrl(req.tenant).replace(/\/[^/]+$/, '')}/go/${l.code}`,
       created_at: l.created_at })) };
   }));
@@ -650,28 +651,38 @@ function mount(app, A) {
     if (destination.startsWith('//')) S.fail(400, 'destination must be a path on your store');
     const wantedId = b.id == null ? null : idOf(b.id);
     const status = ['active', 'paused', 'archived'].includes(b.status) ? b.status : 'active';
+    const params = {};
+    for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']) {
+      const v = S.clean(b[k], 120); if (v) params[k] = v;
+    }
+    const expiresAt = b.expires_at && !Number.isNaN(Date.parse(b.expires_at))
+      ? new Date(b.expires_at) : null;
     return tx(async (db) => {
       let row;
       if (wantedId) {
         row = (await db.query(
           `UPDATE tracking_links SET name=$3, destination=$4, channel=$5, status=$6,
-             updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`,
-          [req.tenant.id, wantedId, name, destination, S.clean(b.channel, 60), status])).rows[0];
+             params=$7, expires_at=$8, updated_at=now()
+           WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+          [req.tenant.id, wantedId, name, destination, S.clean(b.channel, 60), status,
+           params, expiresAt])).rows[0];
         if (!row) notFound('tracking link');
       } else {
         for (let i = 0; i < 5 && !row; i++) {
           const code = crypto.randomBytes(4).toString('hex');
           const ins = await db.query(
-            `INSERT INTO tracking_links(tenant_id, code, name, destination, channel, status, created_by)
-             VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (code) DO NOTHING RETURNING *`,
+            `INSERT INTO tracking_links(tenant_id, code, name, destination, channel, status,
+               params, expires_at, created_by)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (code) DO NOTHING RETURNING *`,
             [req.tenant.id, code, name, destination, S.clean(b.channel, 60), status,
-             `tenant:${req.tenantUser.email}`]);
+             params, expiresAt, `tenant:${req.tenantUser.email}`]);
           row = ins.rows[0];
         }
         if (!row) S.fail(500, 'could not allocate a link code', 'internal');
       }
       return { ok: true, item: { id: Number(row.id), code: row.code, name: row.name,
-        destination: row.destination, channel: row.channel, status: row.status } };
+        destination: row.destination, channel: row.channel, status: row.status,
+        params: row.params || {}, expires_at: row.expires_at } };
     });
   }));
   app.get('/campaigns', A(async (req) => {
@@ -689,23 +700,30 @@ function mount(app, A) {
     const slug = slugOf(b.slug || name.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
     const status = ['draft', 'active', 'paused', 'ended'].includes(b.status) ? b.status : 'draft';
     const wantedId = b.id == null ? null : idOf(b.id);
+    const startsAt = b.starts_at && !Number.isNaN(Date.parse(b.starts_at)) ? new Date(b.starts_at) : null;
+    const endsAt = b.ends_at && !Number.isNaN(Date.parse(b.ends_at)) ? new Date(b.ends_at) : null;
+    const strategy = { channel: S.clean(b.channel, 80) || '' };
     return tx(async (db) => {
       let row;
       if (wantedId) {
         row = (await db.query(
-          `UPDATE campaigns SET name=$3, slug=$4, objective=$5, status=$6,
-             cost_amount=$7, updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`,
-          [req.tenant.id, wantedId, name, slug, S.clean(b.objective, 500), status,
-           b.cost_amount === undefined ? null : Math.max(0, S.money(b.cost_amount))])).rows[0];
+          `UPDATE campaigns SET name=$3, objective=$4, status=$5,
+             cost_amount=$6, starts_at=$7, ends_at=$8, strategy=$9, updated_at=now()
+           WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+          [req.tenant.id, wantedId, name, S.clean(b.objective, 500), status,
+           b.cost_amount === undefined ? null : Math.max(0, S.money(b.cost_amount)),
+           startsAt, endsAt, strategy])).rows[0];
         if (!row) notFound('campaign');
       } else {
         row = (await db.query(
-          `INSERT INTO campaigns(tenant_id, slug, name, objective, status, cost_amount, currency)
-           VALUES ($1,$2,$3,$4,$5,$6,'SAR')
+          `INSERT INTO campaigns(tenant_id, slug, name, objective, status, cost_amount,
+             starts_at, ends_at, strategy, currency)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'SAR')
            ON CONFLICT (tenant_id, slug) DO UPDATE SET name=$3, objective=$4, status=$5,
-             cost_amount=$6, updated_at=now() RETURNING *`,
+             cost_amount=$6, starts_at=$7, ends_at=$8, strategy=$9, updated_at=now() RETURNING *`,
           [req.tenant.id, slug, name, S.clean(b.objective, 500), status,
-           b.cost_amount === undefined ? null : Math.max(0, S.money(b.cost_amount))])).rows[0];
+           b.cost_amount === undefined ? null : Math.max(0, S.money(b.cost_amount)),
+           startsAt, endsAt, strategy])).rows[0];
       }
       return { ok: true, item: presentCampaign(row) };
     });
@@ -867,7 +885,8 @@ const presentManualInvoice = (i) => ({ id: Number(i.id), ref: i.ref, number: i.n
   currency: i.currency, status: i.status, issued_at: i.issued_at, due_at: i.due_at,
   notes: i.notes, created_at: i.created_at });
 const presentCampaign = (c) => ({ id: Number(c.id), slug: c.slug, name: c.name,
-  objective: c.objective, status: c.status,
+  objective: c.objective, status: c.status, starts_at: c.starts_at, ends_at: c.ends_at,
+  channel: (c.strategy || {}).channel || '',
   cost_amount: c.cost_amount == null ? null : Number(c.cost_amount),
   currency: c.currency, created_at: c.created_at, updated_at: c.updated_at });
 
@@ -910,12 +929,14 @@ async function overview(req) {
           AND o.created_at::date=d::date) AS orders,
        (SELECT coalesce(sum(o.total),0)::float FROM orbit_orders o WHERE o.tenant_id=$1
           AND o.paid_at::date=d::date) AS revenue,
+       (SELECT count(*)::int FROM hub_leads l WHERE l.tenant_id=$1
+          AND l.created_at::date=d::date) AS leads,
        (SELECT count(*)::int FROM form_submissions s JOIN forms f ON f.id=s.form_id
           WHERE s.tenant_id=$1 AND f.key='orbit-inquiry' AND s.deleted_at IS NULL
           AND s.created_at::date=d::date) AS inquiries
      FROM generate_series(current_date - 13, current_date, interval '1 day') d ORDER BY d`,
     [tid])).rows.map(r => ({ day: String(r.day).slice(0, 10), visits: r.visits,
-      orders: r.orders, revenue: r.revenue, inquiries: r.inquiries }));
+      orders: r.orders, revenue: r.revenue, inquiries: r.inquiries, leads: r.leads }));
   const recentOrders = (await query(
     `SELECT o.submission_id AS id, s.ref_code, o.kind, o.item_kind, o.fulfillment_status,
             o.total::float AS total, o.currency, o.paid_at, o.created_at,
@@ -931,10 +952,68 @@ async function overview(req) {
     orders: stats.orders_30d,
     paid: (await query(`SELECT count(*)::int AS n FROM orbit_orders
       WHERE tenant_id=$1 AND paid_at >= now() - interval '30 days'`, [tid])).rows[0].n };
+  // Admin-overview-shaped blocks, tenant-scoped (panel parity): the client
+  // overview renders the same KPI cards/charts/panels in the same order.
+  const extra = (await query(`SELECT
+    (SELECT count(*)::int FROM hub_leads WHERE tenant_id=$1
+       AND created_at >= now() - interval '30 days') AS leads_month,
+    (SELECT count(*)::int FROM hub_leads WHERE tenant_id=$1
+       AND created_at >= now() - interval '60 days'
+       AND created_at < now() - interval '30 days') AS leads_prev,
+    (SELECT count(*)::int FROM hub_leads WHERE tenant_id=$1 AND status='qualified') AS leads_qualified,
+    (SELECT count(*)::int FROM hub_leads WHERE tenant_id=$1 AND status='converted') AS leads_converted,
+    (SELECT count(*)::int FROM affiliate_profiles WHERE tenant_id=$1 AND status='pending_approval') AS affiliates_pending,
+    (SELECT count(*)::int FROM affiliate_profiles WHERE tenant_id=$1 AND status='suspended') AS affiliates_suspended,
+    (SELECT count(*)::int FROM saas_tenant_referrals WHERE tenant_id=$1 AND status='pending') AS referrals_open,
+    (SELECT count(*)::int FROM saas_tenant_referrals WHERE tenant_id=$1 AND status IN ('approved','paid')) AS referrals_successful,
+    (SELECT coalesce(sum(commission_amount),0)::float FROM saas_tenant_referrals WHERE tenant_id=$1 AND status='approved') AS commission_payable,
+    (SELECT coalesce(sum(commission_amount),0)::float FROM saas_tenant_referrals WHERE tenant_id=$1 AND status='pending') AS commission_pending,
+    (SELECT coalesce(sum(commission_amount),0)::float FROM saas_tenant_referrals WHERE tenant_id=$1 AND status='paid') AS commission_paid,
+    (SELECT count(*)::int FROM orbit_orders WHERE tenant_id=$1 AND paid_at IS NOT NULL
+       AND paid_at >= date_trunc('month', now() AT TIME ZONE 'Asia/Riyadh') AT TIME ZONE 'Asia/Riyadh') AS paid_month_n,
+    (SELECT count(*)::int FROM orbit_plans WHERE tenant_id=$1 AND status='published') AS plans_published,
+    (SELECT count(*)::int FROM visits WHERE tenant_id=$1 AND is_bot=false
+       AND started_at >= now() - interval '30 days' AND landing_path IS NOT NULL) AS visits_landing,
+    (SELECT count(*)::int FROM visits WHERE tenant_id=$1 AND is_bot=false
+       AND started_at >= now() - interval '30 days'
+       AND (utm_source IS NOT NULL OR link_id IS NOT NULL)) AS visits_campaign`,
+  [tid])).rows[0];
+  const contentByStatus = (await query(
+    `SELECT status, count(*)::int AS n FROM content_items WHERE tenant_id=$1
+      GROUP BY status`, [tid])).rows;
+  const recentLeads = (await query(
+    `SELECT id, ref_code, name, company, interest, status, source, created_at
+       FROM hub_leads WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 8`, [tid])).rows;
+  const recentActivity = (await query(
+    `SELECT id, actor, action, detail, at FROM saas_audit WHERE tenant_id=$1
+      ORDER BY at DESC LIMIT 8`, [tid])).rows;
   return { ok: true, tenant: S.presentTenant(req.tenant), stats, series, funnel,
     usage: await S.usageFor(tid), limits: req.ent.limits, plan: req.ent.plan,
     modules: req.ent.modules, recent_orders: recentOrders,
-    upcoming_content: upcoming.map(presentContent) };
+    upcoming_content: upcoming.map(presentContent),
+    traffic: { visits: stats.visits_30d, prev: stats.visits_prev_30d,
+      visitors: stats.visitors_30d, landing: extra.visits_landing,
+      campaign: extra.visits_campaign },
+    orbit: { orders_30d: stats.orders_30d, orders_awaiting: stats.orders_awaiting_payment,
+      inquiries_30d: stats.inquiries_30d, collected_month: stats.revenue_paid_month,
+      bookings_upcoming: stats.bookings_upcoming,
+      subscriptions_active: stats.subscriptions_active,
+      catalogue_published: stats.products_published,
+      plans_published: extra.plans_published },
+    leads: { month: extra.leads_month, prev: extra.leads_prev, new: stats.leads_new,
+      unassigned: 0, qualified: extra.leads_qualified, converted: extra.leads_converted },
+    finance: { month: [{ collected: stats.revenue_paid_month, gross: stats.revenue_paid_month,
+        n: extra.paid_month_n, currency: 'SAR' }],
+      payments: { pending: stats.orders_awaiting_payment }, pending_amount: '0',
+      commissions: { under_review: extra.referrals_open, pending: 0 },
+      commission_amounts: { payable: extra.commission_payable,
+        approved: extra.commission_payable, under_review: extra.commission_pending,
+        pending: 0, paid: extra.commission_paid } },
+    affiliates: { active: stats.affiliates_active, pending: extra.affiliates_pending,
+      suspended: extra.affiliates_suspended,
+      referrals: { open: extra.referrals_open, successful: extra.referrals_successful } },
+    content_by_status: contentByStatus,
+    recent_leads: recentLeads, recent_activity: recentActivity };
 }
 async function analytics(req) {
   const o = await overview(req);

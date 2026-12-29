@@ -810,8 +810,8 @@ async function overview(actor, key) {
       editable: actor.type === 'user' && can(actor, 'content.write') });
   }
   const c = await C.raw();
-  const result = { streams: out, guides_waiting: (await query('SELECT key FROM content_guides WHERE draft_body IS NOT NULL')).rows.map(r => r.key), channels: (c.buffer.channels || []).filter(x => x.enabled).map(({ id, name, service, disconnected }) => ({ id, name, service, disconnected })),
-    queue_limit: c.buffer.queue_limit || 10, worker: await C.workerInfo(c), executors: await C.eligibleExecutors(), next_pass: (await C.workerInfo(c)).immediate ? null : nextPass(C.pollTimes(c), new Date()), claude: { linked: C.linked(c), pass_times: C.pollTimes(c), next_pass: (await C.workerInfo(c)).immediate ? null : nextPass(C.pollTimes(c), new Date()) }, synced_at: require('./engine').state.syncedAt, sync_error: require('./engine').state.syncError };
+  const result = { streams: out, guides_waiting: (await query('SELECT key FROM content_guides WHERE draft_body IS NOT NULL')).rows.map(r => r.key), channels: ((c.buffer && c.buffer.channels) || []).filter(x => x.enabled).map(({ id, name, service, disconnected }) => ({ id, name, service, disconnected })),
+    queue_limit: (c.buffer && c.buffer.queue_limit) || 10, worker: await C.workerInfo(c), executors: await C.eligibleExecutors(), next_pass: (await C.workerInfo(c)).immediate ? null : nextPass(C.pollTimes(c), new Date()), claude: { linked: C.linked(c), pass_times: C.pollTimes(c), next_pass: (await C.workerInfo(c)).immediate ? null : nextPass(C.pollTimes(c), new Date()) }, synced_at: require('./engine').state.syncedAt, sync_error: require('./engine').state.syncError };
   if (!key || key === 'blog_social') { const a = await nextToShare(); result.next_share = a; }
   return result;
 }

@@ -2487,7 +2487,7 @@
     const kind = qs.get('kind') || '';
     const tab = qs.get('tab') === 'orphans' && can('settings.manage') ? 'orphans' : 'displayed';
     const fmtBytes = (b) => (b == null ? '' : b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
-    const main = shell('مكتبة الوسائط', can('media.write') ? [h('button', { class: 'btn primary', type: 'button', onclick: uploadDialog }, icon('upload'), 'رفع ملف'),
+    const main = shell('مكتبة الصور والمقاطع', can('media.write') ? [h('button', { class: 'btn primary', type: 'button', onclick: uploadDialog }, icon('upload'), 'رفع ملف'),
       h('button', { class: 'btn', type: 'button', onclick: mediaDialog }, icon('link'), 'تسجيل رابط')] : null);
     // Tabs (owner 6.100): displayed files first, orphans second with purpose.
     if (can('settings.manage')) main.appendChild(h('nav', { class: 'tabs', 'aria-label': 'أقسام مكتبة الوسائط' },
@@ -4529,7 +4529,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
   const crmPct = (v) => (v == null || isNaN(Number(v)) ? '' : `${Math.round((Number(v) <= 1 ? Number(v) * 100 : Number(v)) * 10) / 10}%`);
   function crmMetrics(m) {
     if (!m) return null;
-    const funnel = (m.funnel || []).filter(f => CRM_STAGE[f.stage]);
+    const funnel = (Array.isArray(m.funnel) ? m.funnel : []).filter(f => CRM_STAGE[f.stage]);
     const max = Math.max(1, ...funnel.map(f => Number(f.reached) || 0));
     const fr = m.first_response || {};
     const won = (m.won_by_source || []).map(w => ({ source: w.source, n: w.n != null ? w.n : w.count })).sort((a, b) => (b.n || 0) - (a.n || 0)).slice(0, 4);
@@ -5259,7 +5259,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     main.append(h('div', { class: 'kpi-grid rq-kpis' }, [
       kpi({ title: 'طلبات آخر 30 يوماً', ic: 'inbox', value: num(st.total), rows: [['جديدة بانتظار أول رد', num(st.new)], ['متأخرة بلا رد (أكثر من يوم عمل)', num(st.stale || 0)], ['قيد المتابعة', num(st.working)], ['مكتملة', num(st.done)], ['مفتوحة الآن (كل الفترات)', num(st.open)]] }),
       kpi({ title: 'طلبات الشراء والاستفسارات (30 يوماً)', ic: 'route', value: num(st.from_landing), rows: [['من الموقع', num(st.total - st.from_landing)], ['من عملاء سابقين', num(st.known)]] }),
-      kpi({ title: 'حسب النموذج (30 يوماً)', ic: 'forms', value: num(st.by_form.length), rows: st.by_form.slice(0, 4).map(x => [x.name, num(x.n)]) }),
+      kpi({ title: 'حسب النموذج (30 يوماً)', ic: 'forms', value: num((st.by_form || []).length), rows: (st.by_form || []).slice(0, 4).map(x => [x.name, num(x.n)]) }),
     ]));
     const chip = (v, l) => { const q = new URLSearchParams(qs); q.delete('offset'); q.delete('unread'); if (v) q.set('status', v); else q.delete('status');
       return h('a', { class: 'btn sm' + ((qs.get('status') || '') === v ? ' primary' : ''), href: '#/requests?' + q }, l); };
@@ -7212,6 +7212,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     const tab = AN_TABS.some(t => t[0] === qs.get('tab')) ? qs.get('tab') : 'overview';
     const f = Object.fromEntries([...qs].filter(([k]) => AN_KEYS.includes(k)));
     const d = await api('GET', '/analytics/overview?' + new URLSearchParams(f));
+    d.recent = d.recent || []; d.channels = d.channels || []; d.devices = d.devices || []; d.countries = d.countries || []; d.range = d.range || {};
     const live = d.recent[0];
     const main = shell('التحليلات', [live ? h('span', { class: 'an-live' }, h('i'), 'آخر زيارة ', ago(live.started_at)) : null,
       h('a', { class: 'btn', href: anHash(qs, {}), title: 'تحديث', onclick: (e) => { e.preventDefault(); route(); } }, icon('refresh'), 'تحديث')]);
@@ -7798,7 +7799,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
   const cdTiles = (list) => h('div', { class: 'cd-tiles' }, list);
   const cdFlows = (n, keys) => cdTiles(keys.map(k => cdTile(n.flows[k], ...CD_FLOW[k])));
   const cdChannels = (n) => cdTiles(Object.entries(n.channels).map(([c, f]) => cdTile(f, (CT_CH[c] || [c])[0], (CT_CH[c] || [])[1] || 'world', '#/content/social')));
-  async function cdNext() { const n = await api('GET', '/content/next'); cdSkew = new Date(n.now) - Date.now(); return n; }
+  async function cdNext() { const n = await api('GET', '/content/next'); cdSkew = new Date(n.now) - Date.now(); n.flows = n.flows || {}; n.channels = n.channels || {}; n.pulse = n.pulse || { days: [], streak: 0, week: 0 }; n.pulse.days = n.pulse.days || []; for (const k of ['blog','blog_social','social']) n.flows[k] = n.flows[k] || { state: 'empty' }; return n; }
   /** The publishing room: the very next thing with its clock, every section beside it, and how steady the last four weeks were. */
   function cdRoom(n) {
     const all = Object.entries(n.flows).filter(([, f]) => f.at).sort((a, b) => a[1].at.localeCompare(b[1].at)); const top = all[0]; const f = top && top[1]; const it = f && f.item; const m = it && it.media && it.media[0]; const img = it && (it.cover || (m && m.type === 'image' && m.url)); const max = Math.max(1, ...n.pulse.days.map(d => d.n));
@@ -7819,7 +7820,8 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     const nextMonth = new Date(Date.UTC(Number(first.slice(0, 4)), Number(first.slice(5, 7)), 1)).toISOString().slice(0, 10); const from = month ? sunday(first) : first; const to = month ? add1(sunday(add1(nextMonth, -1)), 6) : add1(first, 6);
     const prev = month ? add1(first, -1) : add1(first, -7); const next = month ? nextMonth : add1(first, 7);
     const link = (o) => { const p = new URLSearchParams(); const v = { view: month ? 'month' : '', only, d: base, ...o }; for (const [k, x] of Object.entries(v)) if (x && !(k === 'd' && x === today)) p.set(k, x); return `#/content/calendar${String(p) ? `?${p}` : ''}`; };
-    const [c, o, nx] = await Promise.all([api('GET', `/content/calendar?from=${from}&to=${to}`), api('GET', '/content/overview'), cdNext()]); const write = can('content.write');
+    const [c0, o0, nx] = await Promise.all([api('GET', `/content/calendar?from=${from}&to=${to}`), api('GET', '/content/overview'), cdNext()]);
+    const c = { items: [], free: [], loose: [], min_gap_minutes: 0, ...c0 }; const o = { channels: [], streams: [], ...o0 }; o.channels = o.channels || []; o.streams = o.streams || []; const write = can('content.write');
     const main = shell('تقويم المحتوى', [write ? h('button', { class: 'btn primary', type: 'button', onclick: () => addOn(null) }, icon('plus'), 'إضافة') : null]); main.classList.add('ct-page');
     const show = (x) => !only || (only === 'blog' ? x.kind === 'article' : x.channel === only || (((x.data || {}).channels || []).includes(only)) || (x.status === 'planned' && x.stream === 'social' && !(((x.data || {}).channels || []).length))); const when = (x) => x.publish_at || x.expected_at;
     const range = month ? RY(`${first}T12:00:00+03:00`, { month: 'long', year: 'numeric' }) : `${RY(`${from}T12:00:00+03:00`, { day: 'numeric', month: 'long' })} إلى ${RY(`${to}T12:00:00+03:00`, { day: 'numeric', month: 'long' })}`;
@@ -7866,7 +7868,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
 
   // ---------- page 1: the blog ----------
   async function viewContentBlog() {
-    const tab = new URLSearchParams(location.hash.split('?')[1] || '').get('tab') || ''; const o = await api('GET', '/content/overview'); const S1 = Object.fromEntries(o.streams.map(s => [s.key, s])); const s = tab === 'social' ? S1.blog_social : S1.blog;
+    const tab = new URLSearchParams(location.hash.split('?')[1] || '').get('tab') || ''; const o = await api('GET', '/content/overview'); o.channels = o.channels || []; o.streams = o.streams || []; o.guides_waiting = o.guides_waiting || []; const S1 = Object.fromEntries(o.streams.map(s => [s.key, s])); const s = tab === 'social' ? S1.blog_social : S1.blog;
     const main = shell('المدونة', ctActions(s, tab === 'social' ? 'شارك المقال التالي' : 'اكتب مقالاً الآن', o)); main.classList.add('ct-page');
     const nx = ['', 'social'].includes(tab) ? await cdNext() : null;
     add(main, [ctSyncNote(o), nx ? cdFlows(nx, ['blog', 'blog_social']) : null, ctStrip(s, o, !!nx), tab === '' ? ctHowBlog() : tab === 'social' ? ctHowShare() : null, ctTabs('#/content/blog', [['', 'المقالات', S1.blog.counts.review], ['social', 'النشر في السوشال', S1.blog_social.counts.review], ['guides', 'التعليمات', o.guides_waiting.filter(k => k.startsWith('blog')).length], ['runs', 'السجل'], ['settings', 'الإعدادات']], tab)]);
@@ -7926,7 +7928,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
 
   // ---------- page 2: social media ----------
   async function viewContentSocial() {
-    const qs = new URLSearchParams(location.hash.split('?')[1] || ''); const tab = qs.get('tab') || ''; const o = await api('GET', '/content/overview'); const s = o.streams.find(x => x.key === 'social');
+    const qs = new URLSearchParams(location.hash.split('?')[1] || ''); const tab = qs.get('tab') || ''; const o = await api('GET', '/content/overview'); o.channels = o.channels || []; o.streams = o.streams || []; o.guides_waiting = o.guides_waiting || []; const s = o.streams.find(x => x.key === 'social') || { enabled: false, counts: {} };
     const main = shell('السوشال ميديا', ctActions(s, 'جهّز محتوى الآن', o)); main.classList.add('ct-page');
     const nx = tab ? null : await cdNext();
     add(main, [ctSyncNote(o), !s.enabled ? h('div', { class: 'notice' }, 'النشر التلقائي للسوشال متوقف حالياً: تقدر تخطط المواضيع وتجدولها هنا، ولن يُنشر شيء تلقائياً حتى تربط حساباتك وتفعّل المنفّذ من تبويب الإعدادات.') : null, nx ? cdChannels(nx) : null, ctStrip(s, o, !!nx), tab === '' ? ctHowSocial() : null, ctTabs('#/content/social', [['', 'الجدول', s.counts.review], ['guides', 'التعليمات', o.guides_waiting.filter(k => k.startsWith('social')).length], ['runs', 'السجل'], ['settings', 'الإعدادات']], tab)]);
@@ -8045,9 +8047,9 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     dialog(`إصدارات «${g.title}»`, h('div', { class: 'ct-list' }, r.items.map((v, i) => h('details', { class: 'ct-run' }, h('summary', null, h('b', null, `الإصدار ${num(v.version)}`), h('span', { class: 'small muted' }, h('bdi', null, fmtDate(v.created_at)), v.note ? ` · ${v.note}` : ''), h('span', { class: 'spacer' }), v.version === g.version ? h('span', { class: 'ct-tag ok' }, 'الحالي') : null), r.items[i + 1] ? ctDiff(r.items[i + 1].body, v.body) : h('pre', { class: 'ct-body', dir: 'auto' }, v.body),
       v.version !== g.version && can('content.manage') ? ctBtn('refresh', 'استرجاع هذا الإصدار', async () => { if (confirm(`استرجاع الإصدار ${v.version}؟`) && await act(() => api('POST', `/content/guides/${g.key}/restore`, { version: v.version }), 'استُرجع')) { const d = document.querySelector('dialog'); if (d) d.close(); route(); } }) : null))), async () => true, 'إغلاق');
   }
-  function ctTimes(list, label, hint, onChange) {
+  function ctTimes(list, label, hint) {
     const st = [...list]; const box = h('div', { class: 'ct-times' });
-    const draw = () => { clear(box); st.forEach((t, i) => box.appendChild(h('span', { class: 'ct-timebox' }, h('input', { type: 'time', value: t, required: true, 'aria-label': label, onchange: (e) => { st[i] = e.target.value; if (onChange) onChange(st.filter(Boolean)); } }), h('button', { type: 'button', class: 'btn sm', 'aria-label': 'حذف الوقت', onclick: () => { st.splice(i, 1); draw(); if (onChange) onChange(st.filter(Boolean)); } }, icon('x'))))); box.appendChild(ctBtn('plus', 'وقت', () => { st.push('12:00'); draw(); if (onChange) onChange(st.filter(Boolean)); })); }; draw();
+    const draw = () => { clear(box); st.forEach((t, i) => box.appendChild(h('span', { class: 'ct-timebox' }, h('input', { type: 'time', value: t, required: true, 'aria-label': label, onchange: (e) => { st[i] = e.target.value; } }), h('button', { type: 'button', class: 'btn sm', 'aria-label': 'حذف الوقت', onclick: () => { st.splice(i, 1); draw(); } }, icon('x'))))); box.appendChild(ctBtn('plus', 'وقت', () => { st.push('12:00'); draw(); })); }; draw();
     return { el: h('div', { class: 'f' }, h('span', null, label), box, hint ? h('small', null, hint) : null), value: () => st.filter(Boolean) };
   }
   // On/off, timing, approval and checks of one section.
@@ -8096,41 +8098,8 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     }
     const test = (w) => ctBtn('refresh', 'اختبار', async () => { const r = await act(() => api('POST', `/content/connections/${w}/test`)); if (r) toast(r.ok ? 'الاتصال يعمل' : r.error, !r.ok); });
     if (which.includes('buffer')) { const k = secretInput(c.buffer.api_key, 'content.buffer.api_key', ''); const lim = h('input', { type: 'number', min: 1, max: 2000, value: c.buffer.queue_limit }); const boxes = c.buffer.channels.map(x => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: x.id, checked: x.enabled }), h('span', null, ctChan(x.service), ' ', h('bdi', null, x.name), x.disconnected ? h('span', { class: 'ct-err' }, ' (مفصول في Buffer)') : null)));
-      // Sync settings (owner 6.178): Buffer's free plan caps API calls at 3,000 per rolling
-      // 30 days for the whole account, separate from the 10-queued-per-channel limit.
-      const sy = c.buffer.sync || { enabled: true, times: ['08:00', '14:00', '19:30', '23:40'], monthly_budget: 2400, pause_hours: 12, publish_probe_hours: 1, estimated_monthly_calls: 120, calls_30d: 0 };
-      const syncOn = h('input', { type: 'checkbox', checked: sy.enabled !== false });
-      const estimate = h('b', null, num((sy.times || []).length * 30));
-      const syncTimes = ctTimes(sy.times || [], 'أوقات المزامنة التلقائية (توقيت الرياض)', null, (list) => { estimate.textContent = num(list.length * 30); });
-      const budget = h('input', { type: 'number', min: 100, max: 100000, value: sy.monthly_budget, required: true });
-      const pauseH = h('input', { type: 'number', min: 1, max: 72, value: sy.pause_hours, required: true });
-      const probeH = h('input', { type: 'number', min: 0, max: 12, value: sy.publish_probe_hours == null ? 1 : sy.publish_probe_hours, required: true });
-      const syncStatus = [
-        h('p', { class: 'small' }, ['طلبات اللوحة إلى Buffer آخر 30 يوم: ', h('b', null, num(sy.calls_30d || 0)), ` من حدك الشهري للمزامنة التلقائية (${num(sy.monthly_budget)}). هذا عدّ اللوحة وحدها؛ حد Buffer نفسه 3,000 طلب لكل الحساب وكل ربطاته.`]),
-        sy.last_sync_at ? h('p', { class: 'small' }, ['آخر مزامنة ناجحة: ', h('bdi', null, fmtDate(sy.last_sync_at))]) : h('p', { class: 'small' }, 'لم تتم مزامنة ناجحة بعد.'),
-        sy.paused ? h('p', { class: 'small ct-err' }, ['موقّفة الآن: Buffer رد بحد الطلبات، فالمزامنة التلقائية موقّفة حتى ', h('bdi', null, fmtDate(sy.paused_until)), '. المنشورات المجدولة داخل Buffer تخرج في مواعيدها. ',
-          sy.publish_probe_hours > 0
-            ? (sy.next_publish_probe_at
-              ? (new Date(sy.next_publish_probe_at) <= new Date()
-                ? 'تجربة النشر جاهزة الآن: أول منشور معتمد ينتظر تُجرَّب مرة واحدة، ونجاحها يفك الإيقاف.'
-                : ['إن وُجد منشور معتمد ينتظر، تجرب اللوحة نشره مرة واحدة في ', h('bdi', null, fmtDate(sy.next_publish_probe_at)), '، ونجاحها يفك الإيقاف.'])
-              : 'تجربة النشر لن تسبق نهاية الإيقاف هذه المرة.')
-            : 'تجربة النشر متوقفة (صفر)، فالنشر موقّف كاملاً حتى نهاية الإيقاف.',
-          ' زر «اختبار» أو مزامنة يدوية يجرب مرة واحدة قبلها.']) : null,
-        !sy.paused && sy.budget_reached ? h('p', { class: 'small ct-err' }, 'المزامنة التلقائية موقّفة لأن طلبات اللوحة وصلت حدك الشهري. النشر مستمر، والمزامنة اليدوية تعمل، وتعود التلقائية كلما تحررت طلبات قديمة من نافذة 30 يوم.') : null];
-      main.appendChild(h('form', { class: 'card', onsubmit: (e) => { e.preventDefault(); const b = { queue_limit: Number(lim.value), sync: { enabled: syncOn.checked, times: syncTimes.value(), monthly_budget: Number(budget.value), pause_hours: Number(pauseH.value), publish_probe_hours: Number(probeH.value) } }; if (k.value) b.api_key = k.value; else if (boxes.length) b.enabled = boxes.map(l => l.querySelector('input')).filter(i => i.checked).map(i => i.value); put({ buffer: b }, 'حُفظ ربط Buffer'); } }, h('div', { class: 'nx-row' }, h('h2', null, 'Buffer'), h('span', { class: 'spacer' }), state(c.buffer.api_key.set && boxes.length)), h('p', { class: 'small muted' }, 'أنشئ مفتاح API من إعدادات حسابك في Buffer والصقه هنا. منه تنشر اللوحة وتعرض المجدول.'), fld('مفتاح Buffer', k, 'يُحفظ مشفّراً'),
-        boxes.length ? h('div', { class: 'f' }, h('span', null, `القنوات المفعّلة${c.buffer.organization ? ` (${c.buffer.organization})` : ''}`), h('div', { class: 'ct-chs' }, boxes)) : null, fld('حد المنشورات المجدولة لكل قناة في باقتك', lim, 'الباقي ينتظر في طابور اللوحة ويُرسل تلقائياً عند توفر مكان أو عند موعده.'),
-        h('h3', null, 'مزامنة Buffer وحماية حد الطلبات'),
-        h('p', { class: 'small' }, 'المزامنة تقرأ من Buffer ما نُشر وما تغيّر هناك. كل مزامنة طلب واحد، فالأوقات الأربعة الافتراضية تكلف نحو 120 طلبًا بالشهر بدل آلاف. أوقاتها بعد موجات النشر: صباحًا وظهرًا ومساءً وآخر الليل.'),
-        h('label', { class: 'check' }, syncOn, h('span', null, 'المزامنة التلقائية تعمل')),
-        syncTimes.el,
-        h('p', { class: 'small' }, ['تقدير طلبات المزامنة بالشهر بهذه الأوقات: ', estimate, ' طلبًا (عدد الأوقات × 30، طلب واحد لكل مزامنة).']),
-        h('div', { class: 'grid2' },
-          fld('حد طلبات اللوحة الشهري للمزامنة التلقائية', budget, 'عند بلوغه تقف المزامنة التلقائية وحدها، والنشر والمزامنة اليدوية يستمران. الافتراضي 2,400 من حد Buffer البالغ 3,000.'),
-          fld('مدة الإيقاف بعد رد Buffer بحد الطلبات (ساعة)', pauseH, 'خلالها تقف المزامنة التلقائية كاملة حتى لا تحرق ما يتحرر، والنشر يجرب فقط حسب «تجربة النشر» تحت. الافتراضي 12 ساعة.')),
-        fld('تجربة النشر أثناء الإيقاف كل (ساعة)', probeH, 'أثناء إيقاف حد الطلبات، إن وُجد منشور معتمد ينتظر تجرب اللوحة نشره مرة واحدة كل هذه المدة، ونجاحها يفك الإيقاف. صفر يعني إيقاف كامل حتى نهاية المدة. الافتراضي ساعة واحدة.'),
-        syncStatus,
-        h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'حفظ'), c.buffer.api_key.set ? [test('buffer'), ctBtn('refresh', 'تحديث القنوات', () => put({ buffer: { refresh: true } }, 'حُدّثت القنوات'))] : null))); }
+      main.appendChild(h('form', { class: 'card', onsubmit: (e) => { e.preventDefault(); const b = { queue_limit: Number(lim.value) }; if (k.value) b.api_key = k.value; else if (boxes.length) b.enabled = boxes.map(l => l.querySelector('input')).filter(i => i.checked).map(i => i.value); put({ buffer: b }, 'حُفظ ربط Buffer'); } }, h('div', { class: 'nx-row' }, h('h2', null, 'Buffer'), h('span', { class: 'spacer' }), state(c.buffer.api_key.set && boxes.length)), h('p', { class: 'small muted' }, 'أنشئ مفتاح API من إعدادات حسابك في Buffer والصقه هنا. منه تنشر اللوحة وتعرض المجدول.'), fld('مفتاح Buffer', k, 'يُحفظ مشفّراً'),
+        boxes.length ? h('div', { class: 'f' }, h('span', null, `القنوات المفعّلة${c.buffer.organization ? ` (${c.buffer.organization})` : ''}`), h('div', { class: 'ct-chs' }, boxes)) : null, fld('حد المنشورات المجدولة لكل قناة في باقتك', lim, 'الباقي ينتظر في طابور اللوحة ويُرسل تلقائياً عند توفر مكان أو عند موعده.'), h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'حفظ'), c.buffer.api_key.set ? [test('buffer'), ctBtn('refresh', 'تحديث القنوات', () => put({ buffer: { refresh: true } }, 'حُدّثت القنوات'))] : null))); }
     if (which.includes('blog')) {
       // Blog keys per assistant (owner 6.80): Claude's existing connector key
       // is the table's first row (untouched), assistant keys follow it.
