@@ -11,6 +11,8 @@ const { emit } = require('../../core/events');
 const { putSetting } = require('../../core/settings');
 const { HttpError } = require('../../lib/http');
 const C = require('./connections');
+const SC = require('./scope');
+const tidOf = (actor, db) => SC.scopeOf(actor, db);
 const G = require('./gates');
 const { tagText } = require('../tracking/utm');
 
@@ -72,9 +74,11 @@ function cleanSettings(key, patch, cur) {
   }
   return next;
 }
-async function stream(key, db = { query }) {
+async function stream(key, db = { query }, tenantId = null) {
   if (!STREAMS.includes(key)) throw bad(`stream must be one of ${STREAMS.join(', ')}`);
-  const r = (await db.query('SELECT * FROM content_streams WHERE key=$1', [key])).rows[0];
+  const tid = tenantId || await SC.platformTenantId(db);
+  await SC.ensureTenantContent(db, tid);
+  const r = (await db.query('SELECT * FROM content_streams WHERE tenant_id=$1 AND key=$2', [tid, key])).rows[0];
   return { key, enabled: r.enabled, settings: { ...DEFAULTS[key], ...r.settings }, updated_by: r.updated_by, updated_at: r.updated_at };
 }
 /** The next time this stream starts by itself. */
@@ -88,26 +92,30 @@ function nextRun(s, now = new Date()) {
 }
 async function updateStream(actor, key, b = {}) {
   requirePerm(actor, 'content.write');
-  const before = await stream(key);
+  const tid = await tidOf(actor);
+  const before = await stream(key, { query }, tid);
   // Who may approve, and the automatic or manual mode, are the owner's controls over the AI itself.
   if (actor.type !== 'user') for (const k of ['chat_approval', 'review', 'review_categories', 'forbidden_words', 'sizes', 'min_sources', 'min_words']) if (b.settings && b.settings[k] !== undefined) throw new HttpError(403, `${k} is changed by a person in /admin only`, 'forbidden');
   const settings = cleanSettings(key, b.settings || {}, before.settings);
   const enabled = b.enabled === undefined ? before.enabled : b.enabled === true;
   if (enabled && !before.enabled) {
-    const missing = await setupGaps(key);
+    const missing = await setupGaps(key, tid);
     if (missing.length) throw bad(`finish the setup first: ${missing.map(m => m.text).join('، ')}`, 'setup_incomplete', missing);
   }
   await tx(async (db) => {
-    await db.query(`UPDATE content_streams SET settings=$2, enabled=$3, enabled_at=CASE WHEN $3 AND NOT enabled THEN now() ELSE enabled_at END, updated_by=$4, updated_at=now() WHERE key=$1`, [key, settings, enabled, actor.label]);
+    await db.query(`UPDATE content_streams SET settings=$3, enabled=$4, enabled_at=CASE WHEN $4 AND NOT enabled THEN now() ELSE enabled_at END, updated_by=$5, updated_at=now() WHERE tenant_id=$1 AND key=$2`, [tid, key, settings, enabled, actor.label]);
     await audit(db, actor, 'content.stream_update', { entityType: 'content_stream', entityId: key, before: { enabled: before.enabled, settings: before.settings }, after: { enabled, settings } });
   });
   return overview(actor, key);
 }
 /** What is still missing before a stream can run. */
-async function setupGaps(key) {
-  const c = await C.raw(); const out = [];
-  const live = new Set((await query('SELECT key FROM content_guides WHERE live_version > 0')).rows.map(r => r.key));
-  if (key !== 'social' && !c.blog.token) out.push({ key: 'blog', text: 'ربط المدونة' });
+async function setupGaps(key, tenantId = null) {
+  const tid = tenantId || await SC.platformTenantId();
+  const c = await C.raw({ query }, tid); const out = [];
+  const live = new Set((await query('SELECT key FROM content_guides WHERE tenant_id=$1 AND live_version > 0', [tid])).rows.map(r => r.key));
+  // The platform blog is an external app needing its key; a tenant's blog
+  // is its own storefront, so there is nothing to link.
+  if (key !== 'social' && (await SC.isPlatformScope(tid)) && !c.blog.token) out.push({ key: 'blog', text: 'ربط المدونة' });
   if (!['blog', 'edit'].includes(key) && !(c.buffer.api_key && (c.buffer.channels || []).some(x => x.enabled))) out.push({ key: 'buffer', text: 'ربط Buffer وقناة مفعّلة' });
   for (const g of STREAM_GUIDES[key]) if (!live.has(g)) out.push({ key: `guide:${g}`, text: `اعتماد «${GUIDES[g]}»` });
   return out;
@@ -119,64 +127,75 @@ const guideKey = (k) => { if (!GUIDES[k]) throw bad(`key must be one of ${Object
 const normal = (b) => { const t = String(b == null ? '' : b).replace(/\r\n/g, '\n'); if (!t.trim()) throw bad('the text is empty'); if (t.length > GUIDE_MAX) throw bad('the text is too long'); if (t.includes('\u0000')) throw bad('the text has invalid characters'); return t; };
 async function listGuides(actor, key) {
   requirePerm(actor, 'content.read');
-  const rows = (await query(`SELECT g.*, v.body, v.sha256, v.note, v.created_by, v.created_at FROM content_guides g LEFT JOIN content_guide_versions v ON v.key=g.key AND v.version=g.live_version`)).rows;
+  const tid = await tidOf(actor); await SC.ensureTenantContent({ query }, tid);
+  const rows = (await query(`SELECT g.*, v.body, v.sha256, v.note, v.created_by, v.created_at FROM content_guides g LEFT JOIN content_guide_versions v ON v.tenant_id=g.tenant_id AND v.key=g.key AND v.version=g.live_version WHERE g.tenant_id=$1`, [tid])).rows;
   const keys = key ? STREAM_GUIDES[key] || [] : Object.keys(GUIDES);
   return { items: keys.map(k => { const r = rows.find(x => x.key === k); return { key: k, title: GUIDES[k], shared: Object.values(STREAM_GUIDES).filter(a => a.includes(k)).length > 1,
     version: r.live_version, body: r.body, sha256: r.sha256, note: r.note, updated_by: r.created_by, updated_at: r.created_at,
     draft: r.draft_body == null ? null : { body: r.draft_body, sha256: sha(r.draft_body), note: r.draft_note, by: r.draft_by, at: r.draft_at } }; }) };
 }
-async function insertVersion(db, actor, key, body, { note, restored_from = null }) {
-  const g = (await db.query('SELECT live_version FROM content_guides WHERE key=$1 FOR UPDATE', [key])).rows[0];
-  const last = (await db.query('SELECT coalesce(max(version),0)::int AS v FROM content_guide_versions WHERE key=$1', [key])).rows[0].v;
-  const cur = g.live_version ? (await db.query('SELECT sha256 FROM content_guide_versions WHERE key=$1 AND version=$2', [key, g.live_version])).rows[0].sha256 : null;
+async function insertVersion(db, actor, key, body, { note, restored_from = null }, tenantId = null) {
+  const tid = tenantId || await tidOf(actor, db);
+  await SC.ensureTenantContent(db, tid);
+  const g = (await db.query('SELECT live_version FROM content_guides WHERE tenant_id=$1 AND key=$2 FOR UPDATE', [tid, key])).rows[0];
+  const last = (await db.query('SELECT coalesce(max(version),0)::int AS v FROM content_guide_versions WHERE tenant_id=$1 AND key=$2', [tid, key])).rows[0].v;
+  const cur = g.live_version ? (await db.query('SELECT sha256 FROM content_guide_versions WHERE tenant_id=$1 AND key=$2 AND version=$3', [tid, key, g.live_version])).rows[0].sha256 : null;
   if (cur === sha(body)) throw bad('nothing changed');
-  await db.query(`INSERT INTO content_guide_versions(key, version, body, sha256, note, restored_from, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7)`, [key, last + 1, body, sha(body), note ? String(note).slice(0, 300) : null, restored_from, actor.label]);
-  await db.query('UPDATE content_guides SET live_version=$2 WHERE key=$1', [key, last + 1]);
+  await db.query(`INSERT INTO content_guide_versions(tenant_id, key, version, body, sha256, note, restored_from, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [tid, key, last + 1, body, sha(body), note ? String(note).slice(0, 300) : null, restored_from, actor.label]);
+  await db.query('UPDATE content_guides SET live_version=$3 WHERE tenant_id=$1 AND key=$2', [tid, key, last + 1]);
   await audit(db, actor, restored_from == null ? 'content.guide_save' : 'content.guide_restore', { entityType: 'content_guide', entityId: key, after: { version: last + 1, sha256: sha(body), length: body.length, restored_from } });
   return last + 1;
 }
-const requireEditor = (actor) => { requirePerm(actor, 'content.manage'); if (actor.type !== 'user') throw new HttpError(403, 'live instructions are changed by a signed-in person in /admin only', 'forbidden'); };
+const requireEditor = (actor) => { requirePerm(actor, 'content.manage'); if (actor.type !== 'user') throw new HttpError(403, 'live instructions are changed by a signed-in person in the panel only', 'forbidden'); };
 async function saveGuide(actor, key, b = {}) {
   requireEditor(actor); guideKey(key); const body = normal(b.body);
+  const tid = await tidOf(actor);
   await tx(async (db) => {
-    const g = (await db.query('SELECT live_version FROM content_guides WHERE key=$1 FOR UPDATE', [key])).rows[0];
+    await SC.ensureTenantContent(db, tid);
+    const g = (await db.query('SELECT live_version FROM content_guides WHERE tenant_id=$1 AND key=$2 FOR UPDATE', [tid, key])).rows[0];
     if (b.expected_version != null && Number(b.expected_version) !== g.live_version) throw new HttpError(409, `the text changed since you opened it (now version ${g.live_version}); reload and try again`, 'version_conflict');
-    await insertVersion(db, actor, key, body, { note: b.note });
+    await insertVersion(db, actor, key, body, { note: b.note }, tid);
   });
   return listGuides(actor);
 }
 async function proposeGuide(actor, key, b = {}) {
   requirePerm(actor, 'content.write'); guideKey(key); const body = normal(b.body);
+  const tid = await tidOf(actor);
   await tx(async (db) => {
-    await db.query('UPDATE content_guides SET draft_body=$2, draft_note=$3, draft_by=$4, draft_at=now() WHERE key=$1', [key, body, b.note ? String(b.note).slice(0, 300) : null, actor.label]);
+    await SC.ensureTenantContent(db, tid);
+    await db.query('UPDATE content_guides SET draft_body=$3, draft_note=$4, draft_by=$5, draft_at=now() WHERE tenant_id=$1 AND key=$2', [tid, key, body, b.note ? String(b.note).slice(0, 300) : null, actor.label]);
     await audit(db, actor, 'content.guide_propose', { entityType: 'content_guide', entityId: key, after: { sha256: sha(body), length: body.length } });
-    await emit(db, 'content.review', { aggregateType: 'content_guide', aggregateId: key, payload: { guide: key } });
+    await emit(db, 'content.review', { aggregateType: 'content_guide', aggregateId: key, payload: { tenant_id: tid, guide: key } });
   });
-  return { ok: true, key, sha256: sha(body), characters: body.length, status: 'waits for approval in /admin' };
+  return { ok: true, key, sha256: sha(body), characters: body.length, status: 'waits for approval in the panel' };
 }
 async function decideGuide(actor, key, { accept, expected_sha256 } = {}) {
   requireEditor(actor); guideKey(key);
+  const tid = await tidOf(actor);
   await tx(async (db) => {
-    const g = (await db.query('SELECT * FROM content_guides WHERE key=$1 FOR UPDATE', [key])).rows[0];
+    await SC.ensureTenantContent(db, tid);
+    const g = (await db.query('SELECT * FROM content_guides WHERE tenant_id=$1 AND key=$2 FOR UPDATE', [tid, key])).rows[0];
     if (g.draft_body == null) throw bad('there is no proposal');
     if (accept) {
       if (expected_sha256 && expected_sha256 !== sha(g.draft_body)) throw new HttpError(409, 'the proposal changed since you opened it; reload and read it again', 'version_conflict');
-      await insertVersion(db, actor, key, g.draft_body, { note: g.draft_note });
+      await insertVersion(db, actor, key, g.draft_body, { note: g.draft_note }, tid);
     } else await audit(db, actor, 'content.guide_reject', { entityType: 'content_guide', entityId: key, before: { sha256: sha(g.draft_body) } });
-    await db.query('UPDATE content_guides SET draft_body=NULL, draft_note=NULL, draft_by=NULL, draft_at=NULL WHERE key=$1', [key]);
+    await db.query('UPDATE content_guides SET draft_body=NULL, draft_note=NULL, draft_by=NULL, draft_at=NULL WHERE tenant_id=$1 AND key=$2', [tid, key]);
   });
   return listGuides(actor);
 }
 async function guideVersions(actor, key) {
   requirePerm(actor, 'content.read'); guideKey(key);
-  return { key, title: GUIDES[key], items: (await query('SELECT version, body, sha256, note, restored_from, created_by, created_at FROM content_guide_versions WHERE key=$1 ORDER BY version DESC LIMIT 100', [key])).rows };
+  const tid = await tidOf(actor);
+  return { key, title: GUIDES[key], items: (await query('SELECT version, body, sha256, note, restored_from, created_by, created_at FROM content_guide_versions WHERE tenant_id=$1 AND key=$2 ORDER BY version DESC LIMIT 100', [tid, key])).rows };
 }
 async function restoreGuide(actor, key, version) {
   requireEditor(actor); guideKey(key);
+  const tid = await tidOf(actor);
   await tx(async (db) => {
-    const v = (await db.query('SELECT body FROM content_guide_versions WHERE key=$1 AND version=$2', [key, Number(version) || 0])).rows[0];
+    const v = (await db.query('SELECT body FROM content_guide_versions WHERE tenant_id=$1 AND key=$2 AND version=$3', [tid, key, Number(version) || 0])).rows[0];
     if (!v) throw notFound('version not found');
-    await insertVersion(db, actor, key, v.body, { note: `استرجاع الإصدار ${version}`, restored_from: Number(version) });
+    await insertVersion(db, actor, key, v.body, { note: `استرجاع الإصدار ${version}`, restored_from: Number(version) }, tid);
   });
   return listGuides(actor);
 }
@@ -184,13 +203,14 @@ const partsOf = (body) => Math.max(1, Math.ceil(body.length / PART));
 /** One part of a live guide for an AI client. With a run, the read counts towards "read before submit". */
 async function readGuide(actor, { key, part = 1, run_id, claim } = {}) {
   requirePerm(actor, 'content.read'); guideKey(key);
+  const tid = await tidOf(actor);
   // Credit guard (owner 6.89): a standby assistant reading the full guides
   // outside a claimed run burns credit for work that is not its own, so it
   // gets a tiny rejection instead of the text. A claimed run (run_id, claim
   // verified below), the pinned executor, an unpinned Hub and signed-in
   // people reading manually are all unaffected.
   if (!run_id && actor.type === 'api_token' && actor.tokenId) {
-    const pinned = await C.workerInfo();
+    const pinned = await C.workerInfo(null, tid);
     if (pinned.connection_id && pinned.connection_id !== Number(actor.tokenId)) {
       return { key, title: GUIDES[key], guarded: true, mode: 'standby', part: 0, parts: 0,
         pinned_executor: { connection_id: pinned.connection_id, name: pinned.name },
@@ -198,12 +218,12 @@ async function readGuide(actor, { key, part = 1, run_id, claim } = {}) {
         instruction: 'Standby: instructions are not sent outside a claimed run. Stop now; check get_executor_status at your standby times and auto-resume when re-pinned.' };
     }
   }
-  const v = (await query('SELECT v.* FROM content_guides g JOIN content_guide_versions v ON v.key=g.key AND v.version=g.live_version WHERE g.key=$1', [key])).rows[0];
+  const v = (await query('SELECT v.* FROM content_guides g JOIN content_guide_versions v ON v.tenant_id=g.tenant_id AND v.key=g.key AND v.version=g.live_version WHERE g.tenant_id=$1 AND g.key=$2', [tid, key])).rows[0];
   if (!v) throw notFound('these instructions are not set yet');
   const parts = partsOf(v.body); const n = Number(part);
   if (!Number.isInteger(n) || n < 1 || n > parts) throw bad(`part must be 1 to ${parts}`);
   if (run_id) await tx(async (db) => {
-    const r = await claimed(db, run_id, claim); const seen = r.guide_reads[key] && r.guide_reads[key].version === v.version ? r.guide_reads[key] : { version: v.version, parts: [] };
+    const r = await claimed(db, run_id, claim, tid); const seen = r.guide_reads[key] && r.guide_reads[key].version === v.version ? r.guide_reads[key] : { version: v.version, parts: [] };
     seen.parts = [...new Set([...seen.parts, n])]; await db.query('UPDATE content_runs SET guide_reads=$2 WHERE id=$1', [r.id, { ...r.guide_reads, [key]: seen }]);
   });
   return { key, title: GUIDES[key], version: v.version, sha256: v.sha256, part: n, parts, text: v.body.slice((n - 1) * PART, n * PART) };
@@ -213,7 +233,8 @@ async function blogGuide(token) {
   const { open } = require('../../core/secrets');
   const mine = open((await C.raw()).blog.token);
   if (!mine || !token || !crypto.timingSafeEqual(Buffer.from(sha(mine)), Buffer.from(sha(String(token))))) throw new HttpError(403, 'Forbidden', 'forbidden');
-  const v = (await query(`SELECT v.version, v.body FROM content_guides g JOIN content_guide_versions v ON v.key=g.key AND v.version=g.live_version WHERE g.key='blog-guide'`)).rows[0];
+  const pid = await SC.platformTenantId();
+  const v = (await query(`SELECT v.version, v.body FROM content_guides g JOIN content_guide_versions v ON v.tenant_id=g.tenant_id AND v.key=g.key AND v.version=g.live_version WHERE g.tenant_id=$1 AND g.key='blog-guide'`, [pid])).rows[0];
   if (!v) throw notFound('not set');
   return { version: v.version, guide: v.body };
 }
@@ -224,13 +245,14 @@ const dateOnly = (d) => (d == null ? null : typeof d === 'string' ? d.slice(0, 1
 const present = (r) => ({ id: Number(r.id), stream: r.stream, kind: r.kind, status: r.status, title: r.title, planned_for: dateOnly(r.planned_for), publish_at: iso(r.publish_at), slug: r.slug, channel: r.channel, text: r.text,
   media: r.media, data: r.data, buffer_id: r.buffer_id, url: r.external_url, error: r.error, note: r.note, origin: r.origin, run_id: r.run_id == null ? null : Number(r.run_id),
   approved_by: r.approved_by, created_by: r.created_by, created_at: r.created_at, updated_at: r.updated_at });
-async function getItem(id, db = { query }, lock) {
-  const r = (await db.query(`SELECT * FROM content_items WHERE id=$1${lock ? ' FOR UPDATE' : ''}`, [Number(id) || 0])).rows[0];
+async function getItem(id, db = { query }, lock, tenantId = null) {
+  const tid = tenantId || await SC.platformTenantId(db);
+  const r = (await db.query(`SELECT * FROM content_items WHERE tenant_id=$1 AND id=$2${lock ? ' FOR UPDATE' : ''}`, [tid, Number(id) || 0])).rows[0];
   if (!r) throw notFound('item not found'); return r;
 }
 async function listItems(actor, q = {}) {
   requirePerm(actor, 'content.read');
-  const a = []; const w = ['true']; const p = (v) => { a.push(v); return `$${a.length}`; };
+  const a = [await tidOf(actor)]; const w = ['tenant_id = $1']; const p = (v) => { a.push(v); return `$${a.length}`; };
   if (q.stream) w.push(`stream = ANY(${p(String(q.stream).split(','))})`);
   if (q.kind) w.push(`kind = ${p(q.kind)}`);
   if (q.status) w.push(`status = ANY(${p(String(q.status).split(','))})`);
@@ -250,13 +272,16 @@ const checkTime = (v) => { if (v == null || v === '') return null; const d = new
 async function addTopics(actor, list) {
   requirePerm(actor, 'content.write');
   if (!Array.isArray(list) || !list.length || list.length > 200) throw bad('send 1 to 200 topics');
+  const tid = await tidOf(actor);
   return tx(async (db) => {
+    await SC.ensureTenantContent(db, tid);
     const ids = [];
     for (const b of list) {
+      if (b && b.data && 'command' in b.data) throw bad('data.command is set by the system only');
       const title = String(b.title || '').trim().slice(0, 300); if (!title) throw bad('every topic needs a title');
-      if ((await db.query(`SELECT 1 FROM content_items WHERE kind='article' AND title=$1 AND status <> 'cancelled'`, [title])).rows[0]) throw bad(`already in the plan: ${title}`);
-      ids.push(Number((await db.query(`INSERT INTO content_items(stream, kind, status, title, planned_for, publish_at, data, created_by) VALUES ('blog','article','planned',$1,$2,$3,$4,$5) RETURNING id`,
-        [title, checkDate(b.planned_for), checkTime(b.publish_at), planData(b), actor.label])).rows[0].id));
+      if ((await db.query(`SELECT 1 FROM content_items WHERE tenant_id=$1 AND kind='article' AND title=$2 AND status <> 'cancelled'`, [tid, title])).rows[0]) throw bad(`already in the plan: ${title}`);
+      ids.push(Number((await db.query(`INSERT INTO content_items(tenant_id, stream, kind, status, title, planned_for, publish_at, data, created_by) VALUES ($1,'blog','article','planned',$2,$3,$4,$5,$6) RETURNING id`,
+        [tid, title, checkDate(b.planned_for), checkTime(b.publish_at), planData(b), actor.label])).rows[0].id));
     }
     await audit(db, actor, 'content.topics_add', { entityType: 'content_item', entityId: ids[0], after: { ids } });
     return { ok: true, ids };
@@ -272,7 +297,7 @@ const isPlannedTopic = (it) => !!it && it.stream === 'social' && it.kind === 'po
 function cleanChannels(b) {
   const raw = b.channels !== undefined ? b.channels : b.channel !== undefined ? [b.channel] : undefined;
   if (raw === undefined) return undefined;
-  const list = [...new Set((Array.isArray(raw) ? raw : [raw]).map(x => String(x || '').trim()).filter(Boolean))];
+  const list = [...new Set((Array.isArray(raw) ? raw : [raw]).map(x => String(x || '').trim() === 'x' ? 'twitter' : String(x || '').trim()).filter(Boolean))];
   for (const c of list) if (!C.CHANNELS.includes(c)) throw bad(`channel must be one of ${C.CHANNELS.join(', ')}`);
   return list;
 }
@@ -280,14 +305,17 @@ function cleanChannels(b) {
 async function addSocialTopics(actor, list) {
   requirePerm(actor, 'content.write');
   if (!Array.isArray(list) || !list.length || list.length > 200) throw bad('send 1 to 200 topics');
+  const tid = await tidOf(actor);
   return tx(async (db) => {
+    await SC.ensureTenantContent(db, tid);
     const ids = [];
     for (const b of list) {
+      if (b && b.data && 'command' in b.data) throw bad('data.command is set by the system only');
       const title = String(b.title || '').trim().slice(0, 300); if (!title) throw bad('every topic needs a title');
-      if ((await db.query(`SELECT 1 FROM content_items WHERE stream='social' AND kind='post' AND status='planned' AND title=$1`, [title])).rows[0]) throw bad(`already in the social plan: ${title}`);
+      if ((await db.query(`SELECT 1 FROM content_items WHERE tenant_id=$1 AND stream='social' AND kind='post' AND status='planned' AND title=$2`, [tid, title])).rows[0]) throw bad(`already in the social plan: ${title}`);
       const channels = cleanChannels(b) || [];
-      ids.push(Number((await db.query(`INSERT INTO content_items(stream, kind, status, title, planned_for, channel, data, created_by) VALUES ('social','post','planned',$1,$2,$3,$4,$5) RETURNING id`,
-        [title, checkDate(b.planned_for), channels.length === 1 ? channels[0] : null, planData(b, { planned_topic: true, channels }), actor.label])).rows[0].id));
+      ids.push(Number((await db.query(`INSERT INTO content_items(tenant_id, stream, kind, status, title, planned_for, channel, data, created_by) VALUES ($1,'social','post','planned',$2,$3,$4,$5,$6) RETURNING id`,
+        [tid, title, checkDate(b.planned_for), channels.length === 1 ? channels[0] : null, planData(b, { planned_topic: true, channels }), actor.label])).rows[0].id));
     }
     await audit(db, actor, 'content.social_topics_add', { entityType: 'content_item', entityId: ids[0], after: { ids } });
     return { ok: true, ids };
@@ -298,7 +326,9 @@ async function addSocialTopics(actor, list) {
  *  Buffer is changed there first, so what the panel shows is what will go out. */
 async function updateItem(actor, id, b = {}) {
   requirePerm(actor, 'content.write');
-  const cur = await getItem(id);
+  if (b.data && 'command' in b.data) throw bad('data.command is set by the system only');
+  const tid = await tidOf(actor);
+  const cur = await getItem(id, { query }, false, tid);
   if (['published', 'cancelled', 'sending', 'in_progress'].includes(cur.status)) throw bad(`a ${cur.status} item cannot be edited`);
   const topic = isPlannedTopic(cur); const channels = cleanChannels(b);
   if (channels !== undefined && !topic) throw bad('channels are set on a planned social topic only');
@@ -310,15 +340,19 @@ async function updateItem(actor, id, b = {}) {
   const text = b.text !== undefined ? (cur.kind === 'post' ? tagPost(String(b.text).trim(), cur.channel, cur.stream) : String(b.text).trim()) : cur.text;
   if (cur.kind === 'post' && b.text !== undefined) {
     if ((cur.data.thread || []).length) throw bad('edit a thread by cancelling it and submitting it again');
-    const issues = G.post({ ...cur, text }, (await stream(cur.stream)).settings); if (issues.length) throw bad(issues.join('; '), 'checks_failed', issues);
+    const issues = G.post({ ...cur, text }, (await stream(cur.stream, { query }, tid)).settings); if (issues.length) throw bad(issues.join('; '), 'checks_failed', issues);
   }
-  if (cur.status === 'scheduled' && cur.kind === 'article' && moved) for (const lang of cur.data.langs || ['ar', 'en']) await outside(() => C.blog('publish_post', { slug: cur.slug, lang, publishAt: iso(when) }));
-  if (cur.status === 'scheduled' && cur.kind === 'post' && cur.buffer_id && (moved || text !== cur.text)) await outside(() => C.editPost({ id: cur.buffer_id, text, ...(moved ? { mode: 'customScheduled', schedulingType: 'automatic', dueAt: iso(when) } : {}) }));
+  const platform = await SC.isPlatformScope(tid);
+  if (cur.status === 'scheduled' && cur.kind === 'article' && moved && platform) for (const lang of cur.data.langs || ['ar', 'en']) await outside(() => C.blog('publish_post', { slug: cur.slug, lang, publishAt: iso(when) }));
+  if (cur.status === 'scheduled' && cur.kind === 'post' && cur.buffer_id && (moved || text !== cur.text)) await outside(() => C.editPost({ id: cur.buffer_id, text, ...(moved ? { mode: 'customScheduled', schedulingType: 'automatic', dueAt: iso(when) } : {}) }, tid));
   return tx(async (db) => {
-    const now = await getItem(id, db, true); if (now.status !== cur.status) throw new HttpError(409, 'the item changed meanwhile; reload', 'version_conflict');
+    const now = await getItem(id, db, true, tid); if (now.status !== cur.status) throw new HttpError(409, 'the item changed meanwhile; reload', 'version_conflict');
     const data = planData(b, cur.data); if (channels !== undefined) data.channels = channels;
-    const r = (await db.query(`UPDATE content_items SET title=$2, planned_for=$3, publish_at=$4, text=$5, data=$6, channel=$7, updated_at=now() WHERE id=$1 RETURNING *`,
-      [cur.id, (cur.kind === 'article' || topic) && b.title ? String(b.title).trim().slice(0, 300) : cur.title, b.planned_for !== undefined ? checkDate(b.planned_for) : dateOnly(cur.planned_for), when, text, data, channels !== undefined ? (channels.length === 1 ? channels[0] : null) : cur.channel])).rows[0];
+    if (!platform && cur.kind === 'article' && moved && data.article) {
+      for (const lang of Object.keys(data.article)) if (data.article[lang].status === 'published') data.article[lang] = { ...data.article[lang], date: iso(when) };
+    }
+    const r = (await db.query(`UPDATE content_items SET title=$3, planned_for=$4, publish_at=$5, text=$6, data=$7, channel=$8, updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+      [tid, cur.id, (cur.kind === 'article' || topic) && b.title ? String(b.title).trim().slice(0, 300) : cur.title, b.planned_for !== undefined ? checkDate(b.planned_for) : dateOnly(cur.planned_for), when, text, data, channels !== undefined ? (channels.length === 1 ? channels[0] : null) : cur.channel])).rows[0];
     await audit(db, actor, 'content.item_update', { entityType: 'content_item', entityId: cur.id, before: { title: cur.title, publish_at: cur.publish_at, text: cur.text }, after: { title: r.title, publish_at: r.publish_at, text: r.text } });
     return present(r);
   });
@@ -328,12 +362,13 @@ async function updateItem(actor, id, b = {}) {
 async function notePosts(actor, items) {
   requirePerm(actor, 'content.write');
   if (!Array.isArray(items) || !items.length || items.length > 100) throw bad('send 1 to 100 posts');
+  const tid = await tidOf(actor);
   return tx(async (db) => {
     for (const b of items) {
-      const it = await getItem(b && b.item, db, true); if (it.kind !== 'post') throw bad(`item ${it.id} is not a post`);
+      const it = await getItem(b && b.item, db, true, tid); if (it.kind !== 'post') throw bad(`item ${it.id} is not a post`);
       const d = {}; for (const k of ['pillar', 'concept', 'sound']) if (b[k]) d[k] = String(b[k]).trim().slice(0, 400);
       if (!Object.keys(d).length) throw bad(`item ${it.id}: send concept, sound or pillar`);
-      await db.query('UPDATE content_items SET data=data || $2, updated_at=now() WHERE id=$1', [it.id, d]);
+      await db.query('UPDATE content_items SET data=data || $3, updated_at=now() WHERE tenant_id=$1 AND id=$2', [tid, it.id, d]);
     }
     await audit(db, actor, 'content.post_notes', { entityType: 'content_item', entityId: Number(items[0].item), after: { count: items.length } });
     return { ok: true, updated: items.length };
@@ -343,17 +378,18 @@ const outside = async (fn) => { try { return await fn(); } catch (e) { throw new
 
 async function approveItem(actor, id) {
   requirePerm(actor, 'content.approve');
-  const it = await getItem(id);
+  const tid = await tidOf(actor);
+  const it = await getItem(id, { query }, false, tid);
   if (it.status !== 'review') throw bad('this item is not waiting for approval');
   if (actor.type !== 'user') {
-    if (!(await stream(it.stream)).settings.chat_approval) throw new HttpError(403, 'approval from chat is off for this section; approve it in /admin', 'forbidden');
-    const run = it.run_id && (await query('SELECT status FROM content_runs WHERE id=$1', [it.run_id])).rows[0];
+    if (!(await stream(it.stream, { query }, tid)).settings.chat_approval) throw new HttpError(403, 'approval from chat is off for this section; approve it in the panel', 'forbidden');
+    const run = it.run_id && (await query('SELECT status FROM content_runs WHERE tenant_id=$1 AND id=$2', [tid, it.run_id])).rows[0];
     if (run && OPEN_RUN.includes(run.status)) throw new HttpError(403, 'a run cannot approve its own content', 'forbidden');
   }
   if (it.kind === 'article') return publishArticle(actor, it);
   return tx(async (db) => {
     const when = it.publish_at && it.publish_at > new Date() ? it.publish_at : new Date(Date.now() + 5 * 60e3);
-    const r = (await db.query(`UPDATE content_items SET status='approved', publish_at=$3, approved_by=$2, approved_at=now(), updated_at=now() WHERE id=$1 AND status='review' RETURNING *`, [it.id, actor.label, when])).rows[0];
+    const r = (await db.query(`UPDATE content_items SET status='approved', publish_at=$4, approved_by=$3, approved_at=now(), updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status='review' RETURNING *`, [tid, it.id, actor.label, when])).rows[0];
     if (!r) throw new HttpError(409, 'the item changed meanwhile; reload', 'version_conflict');
     await audit(db, actor, 'content.approve', { entityType: 'content_item', entityId: it.id, after: { publish_at: when } });
     return present(r);
@@ -362,21 +398,29 @@ async function approveItem(actor, id) {
 async function returnItem(actor, id, { note } = {}) {
   requirePerm(actor, 'content.approve');
   const n = String(note || '').trim().slice(0, 1000); if (!n) throw bad('write what should change');
+  const tid = await tidOf(actor);
   return tx(async (db) => {
-    const it = await getItem(id, db, true); if (it.status !== 'review') throw bad('this item is not waiting for approval');
-    const r = (await db.query(`UPDATE content_items SET status=$2, note=$3, updated_at=now() WHERE id=$1 RETURNING *`, [it.id, it.kind === 'article' ? 'changes' : 'cancelled', n])).rows[0];
+    const it = await getItem(id, db, true, tid); if (it.status !== 'review') throw bad('this item is not waiting for approval');
+    const r = (await db.query(`UPDATE content_items SET status=$3, note=$4, updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`, [tid, it.id, it.kind === 'article' ? 'changes' : 'cancelled', n])).rows[0];
     await audit(db, actor, 'content.return', { entityType: 'content_item', entityId: it.id, after: { note: n } });
     return present(r);
   });
 }
 async function cancelItem(actor, id) {
   requirePerm(actor, 'content.write');
-  const it = await getItem(id);
+  const tid = await tidOf(actor);
+  const it = await getItem(id, { query }, false, tid);
   if (['published', 'cancelled', 'sending', 'in_progress'].includes(it.status)) throw bad(`a ${it.status} item cannot be cancelled`);
-  if (it.status === 'scheduled' && it.kind === 'article') for (const lang of it.data.langs || ['ar', 'en']) await outside(() => C.blog('unpublish_post', { slug: it.slug, lang }));
-  if (it.status === 'scheduled' && it.buffer_id) await outside(() => C.deletePost(it.buffer_id));
+  const platform = await SC.isPlatformScope(tid);
+  if (it.status === 'scheduled' && it.kind === 'article' && platform) for (const lang of it.data.langs || ['ar', 'en']) await outside(() => C.blog('unpublish_post', { slug: it.slug, lang }));
+  if (it.status === 'scheduled' && it.buffer_id) await outside(() => C.deletePost(it.buffer_id, tid));
   return tx(async (db) => {
-    const r = (await db.query(`UPDATE content_items SET status='cancelled', updated_at=now() WHERE id=$1 AND status=$2 RETURNING *`, [it.id, it.status])).rows[0];
+    let data = it.data;
+    if (!platform && it.kind === 'article' && data.article) {
+      data = { ...data, article: Object.fromEntries(Object.entries(data.article)
+        .map(([l, v]) => [l, { ...v, status: 'draft', date: null }])) };
+    }
+    const r = (await db.query(`UPDATE content_items SET status='cancelled', data=$4, updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status=$3 RETURNING *`, [tid, it.id, it.status, data])).rows[0];
     if (!r) throw new HttpError(409, 'the item changed meanwhile; reload', 'version_conflict');
     await audit(db, actor, 'content.cancel', { entityType: 'content_item', entityId: it.id, before: { status: it.status } });
     return present(r);
@@ -384,11 +428,12 @@ async function cancelItem(actor, id) {
 }
 async function retryItem(actor, id) {
   requirePerm(actor, 'content.approve');
-  if (actor.type !== 'user') throw new HttpError(403, 'a failed post is sent again by a person in /admin, after checking the account', 'forbidden');
+  if (actor.type !== 'user') throw new HttpError(403, 'a failed post is sent again by a person in the panel, after checking the account', 'forbidden');
+  const tid = await tidOf(actor);
   return tx(async (db) => {
-    const it = await getItem(id, db, true); if (it.status !== 'failed' || it.kind !== 'post') throw bad('only a failed post can be sent again');
-    const when = it.publish_at > new Date() ? it.publish_at : new Date(Date.now() + 5 * 60e3);
-    const r = (await db.query(`UPDATE content_items SET status='approved', error=NULL, buffer_id=NULL, sending_at=NULL, publish_at=$2, data=data - 'assets', updated_at=now() WHERE id=$1 RETURNING *`, [it.id, when])).rows[0];
+    const it = await getItem(id, db, true, tid); if (it.status !== 'failed' || it.kind !== 'post') throw bad('only a failed post can be sent again');
+    const when = it.publish_at && it.publish_at > new Date() ? it.publish_at : new Date(Date.now() + 5 * 60e3);
+    const r = (await db.query(`UPDATE content_items SET status='approved', error=NULL, buffer_id=NULL, sending_at=NULL, publish_at=$3, data=data - 'assets', updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`, [tid, it.id, when])).rows[0];
     await audit(db, actor, 'content.retry', { entityType: 'content_item', entityId: it.id });
     return present(r);
   });
@@ -396,30 +441,38 @@ async function retryItem(actor, id) {
 
 // ---------------- runs ----------------
 /** When a run should be finished: its allowed time, counted from the moment the worker can know about it. */
-async function alertAt(due, minutes, db = { query }) {
-  const c = await C.raw(db); let from = new Date(due);
-  if (!(await C.workerInfo(c)).immediate) from = nextPass(C.pollTimes(c), from);
+async function alertAt(due, minutes, db = { query }, tenantId = null) {
+  const c = await C.raw(db, tenantId); let from = new Date(due);
+  if (!(await C.workerInfo(c, tenantId)).immediate) from = nextPass(C.pollTimes(c), from);
   return new Date(+from + minutes * 60e3);
 }
 function nextPass(times, from) {
   for (let i = 0; i < 2; i++) { const d = addDays(day(from), i); for (const t of times) if (at(d, t) >= from) return at(d, t); }
   return new Date(from);
 }
-const presentRun = (r) => ({ id: Number(r.id), stream: r.stream, origin: r.origin, status: r.status, due_at: r.due_at, alert_at: r.alert_at, claimed_by: r.claimed_by, claimed_at: r.claimed_at, session_url: r.session_url, assigned_token_id: r.assigned_token_id ? Number(r.assigned_token_id) : null,
+const presentRun = (r) => ({ id: Number(r.id), stream: r.stream, origin: r.origin, status: r.status, due_at: r.due_at, alert_at: r.alert_at, claimed_by: r.claimed_by, claimed_at: r.claimed_at, session_url: r.session_url,
+  assigned_token_id: (r.assigned_token_id || r.assigned_tenant_token_id) ? Number(r.assigned_token_id || r.assigned_tenant_token_id) : null,
+  assigned_tenant_token_id: r.assigned_tenant_token_id ? Number(r.assigned_tenant_token_id) : null,
   fire_error: r.fire_error, report: r.report, error: r.error, created_by: r.created_by, created_at: r.created_at, finished_at: r.finished_at });
 async function listRuns(actor, q = {}) {
   requirePerm(actor, 'content.read');
-  return { items: (await query(`SELECT * FROM content_runs WHERE stream = ANY($1) ORDER BY id DESC LIMIT 60`, [q.stream ? String(q.stream).split(',') : STREAMS])).rows.map(presentRun) };
+  const tid = await tidOf(actor);
+  return { items: (await query(`SELECT * FROM content_runs WHERE tenant_id=$1 AND stream = ANY($2) ORDER BY id DESC LIMIT 60`, [tid, q.stream ? String(q.stream).split(',') : STREAMS])).rows.map(presentRun) };
 }
 async function runNow(actor, key, tokenId) {
   requirePerm(actor, 'content.write');
-  const s = await stream(key); const gaps = await setupGaps(key);
+  const tid = await tidOf(actor);
+  const s = await stream(key, { query }, tid); const gaps = await setupGaps(key, tid);
   if (gaps.length) throw bad(`finish the setup first: ${gaps.map(m => m.text).join('، ')}`, 'setup_incomplete', gaps);
-  const c = await C.raw(); const executor = await C.resolveExecutor(tokenId, c);
+  const c = await C.raw({ query }, tid); const executor = await C.resolveExecutor(tokenId, c, tid);
+  const tenantScope = await C.isTenantScope(tid);
   const run = await tx(async (db) => {
-    const open = (await db.query('SELECT id FROM content_runs WHERE stream=$1 AND status = ANY($2)', [key, OPEN_RUN])).rows[0];
+    await SC.ensureTenantContent(db, tid);
+    const open = (await db.query('SELECT id FROM content_runs WHERE tenant_id=$1 AND stream=$2 AND status = ANY($3)', [tid, key, OPEN_RUN])).rows[0];
     if (open) throw new HttpError(409, `run ${open.id} is already open for this section`, 'already_running');
-    const r = (await db.query(`INSERT INTO content_runs(stream, origin, alert_at, created_by, assigned_token_id) VALUES ($1,$2,$3,$4,$5) RETURNING *`, [key, actor.type === 'user' ? 'manual' : 'chat', await alertAt(new Date(), s.settings.alert_after_minutes, db), actor.label, executor.connection_id])).rows[0];
+    const r = (await db.query(`INSERT INTO content_runs(tenant_id, stream, origin, alert_at, created_by, assigned_token_id, assigned_tenant_token_id) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+      [tid, key, actor.type === 'user' ? 'manual' : 'chat', await alertAt(new Date(), s.settings.alert_after_minutes, db, tid), actor.label,
+       tenantScope ? null : executor.connection_id, tenantScope ? executor.connection_id : null])).rows[0];
     await audit(db, actor, 'content.run_start', { entityType: 'content_run', entityId: r.id, after: { stream: key, assigned_token_id: executor.connection_id, executor: executor.name } });
     return r;
   });
@@ -430,18 +483,23 @@ async function runNow(actor, key, tokenId) {
 /** Close a run that hangs, so a new one can start. */
 async function stopRun(actor, id) {
   requirePerm(actor, 'content.write');
+  const tid = await tidOf(actor);
   return tx(async (db) => {
-    const r = (await db.query(`UPDATE content_runs SET status='failed', error=$3, finished_at=now() WHERE id=$1 AND status = ANY($2) RETURNING *`, [Number(id) || 0, OPEN_RUN, `stopped by ${actor.label}`])).rows[0];
+    const cur = (await db.query('SELECT id FROM content_runs WHERE tenant_id=$1 AND id=$2', [tid, Number(id) || 0])).rows[0];
+    if (!cur) throw notFound('run not found');
+    const r = (await db.query(`UPDATE content_runs SET status='failed', error=$4, finished_at=now() WHERE tenant_id=$1 AND id=$2 AND status = ANY($3) RETURNING *`, [tid, Number(id) || 0, OPEN_RUN, `stopped by ${actor.label}`])).rows[0];
     if (!r) throw bad('this run is not open');
     await releaseItems(db, r.id); await audit(db, actor, 'content.run_stop', { entityType: 'content_run', entityId: r.id });
     return presentRun(r);
   });
 }
-const releaseItems = (db, runId) => db.query(`UPDATE content_items SET status=CASE WHEN note IS NOT NULL THEN 'changes' WHEN data->>'command'='true' THEN 'cancelled' ELSE 'planned' END, updated_at=now() WHERE run_id=$1 AND status='in_progress'`, [runId]);
+const releaseItems = (db, runId, tenantId = null) => tenantId
+  ? db.query(`UPDATE content_items SET status=CASE WHEN note IS NOT NULL THEN 'changes' WHEN data->>'command'='true' THEN 'cancelled' ELSE 'planned' END, updated_at=now() WHERE tenant_id=$1 AND run_id=$2 AND status='in_progress'`, [tenantId, runId])
+  : db.query(`UPDATE content_items SET status=CASE WHEN note IS NOT NULL THEN 'changes' WHEN data->>'command'='true' THEN 'cancelled' ELSE 'planned' END, updated_at=now() WHERE run_id=$1 AND status='in_progress'`, [runId]);
 
-async function claimed(db, runId, claim) {
+async function claimed(db, runId, claim, tenantId = null) {
   const r = (await db.query('SELECT * FROM content_runs WHERE id=$1 FOR UPDATE', [Number(runId) || 0])).rows[0];
-  if (!r) throw notFound('run not found');
+  if (!r || (tenantId && Number(r.tenant_id) !== Number(tenantId))) throw notFound('run not found');
   if (r.status !== 'claimed') throw new HttpError(409, `this run is ${r.status}; stop working on it`, 'run_closed');
   if (!claim || r.claim_hash !== sha(String(claim))) throw new HttpError(403, 'this run belongs to another session; stop working on it', 'not_yours');
   return r;
@@ -462,24 +520,41 @@ const CONTRACT = {
     'submit_social_posts (several calls are fine: send posts as they are ready). Do NOT use the Buffer connector: the Hub checks and publishes. Fix any issues it returns and submit again.',
     'complete_content_run with a short Arabic report.'],
 };
+const CONTRACT_TENANT = {
+  blog: ['Read every guide in `guides` in full (get_content_instructions with run_id and claim, all parts). Submitting is refused until you did.',
+    'Write the article of `work.topic` in Arabic and English. There is no external blog connector for this business: send both languages in submit_blog_article as langs.ar and langs.en, each {fields, body}, under one slug. Do not publish anything yourself: the panel publishes.',
+    'submit_blog_article with the slug and both languages. If it returns issues, fix them and submit again.',
+    'complete_content_run with a short Arabic report (topic, links, sources, anything the owner must do).'],
+  blog_social: ['Read every guide in `guides` in full (get_content_instructions with run_id and claim, all parts). Submitting is refused until you did.',
+    'Adapt the article of `work.article` into one post for each channel in `work.channels`. The article link (work.article.url) must be in every post text.',
+    'Media must already be on the NX media storage (upload it through the panel media library first) in the exact sizes of `rules.sizes`.',
+    'submit_social_posts with all posts in one call. Do NOT use any Buffer connector: the panel checks, picks a free time and publishes through this business Buffer account. Fix any issues it returns and submit again.',
+    'complete_content_run with a short Arabic report.'],
+  social: ['Read every guide in `guides` in full (get_content_instructions with run_id and claim, all parts). Submitting is refused until you did.',
+    'Plan and produce one post for each slot in `work.free_slots`. Use `work.planned_topics` first: a topic whose planned_for is that slot day (or earlier, or has no day) and whose channels include the slot channel (no channels means any) is made before inventing a new topic, and its pillar and angle are followed. Send its id as topic_id with each post made from it, so the panel takes it out of the plan. Invent topics only for slots no planned topic fits. Never repeat a topic, concept or soundtrack of `work.recent`.',
+    'Media must already be on the NX media storage (upload it through the panel media library first) in the exact sizes of `rules.sizes`.',
+    'submit_social_posts (several calls are fine: send posts as they are ready). Do NOT use any Buffer connector: the panel checks and publishes. Fix any issues it returns and submit again.',
+    'complete_content_run with a short Arabic report.'],
+};
 const CONTRACT_NOTE = 'These steps and the timing come from the Hub. Where a guide describes an older way to schedule, read rules or upload files through Google Drive, publish through Buffer or the blog, or log the run, these steps replace it. Everything the guides say about writing, design, sources, sound and quality stays binding.';
 
 /** Steps for a request from the Commands page: the steps of the section it belongs to, for this request only. */
-const COMMAND_STEPS = (run, flow) => {
+const COMMAND_STEPS = (run, flow, tenant = false) => {
+  const CONTRACTS = tenant ? CONTRACT_TENANT : CONTRACT;
   const q = run.request; const close = 'complete_content_run with a short Arabic report for the person who asked: the result first, then links and anything they must do.';
   if (flow === 'edit') return ['Read every guide in `guides` in full (get_content_instructions with run_id and claim, all parts). Submitting is refused until you did.',
-    '`work.article` is the article as it is now, `work.request` what a person asked for in /admin. Change only what the request needs, in `work.langs`; keep everything else letter for letter, including links, images and tables. A language that does not exist yet is written in full, as native copy.',
+    '`work.article` is the article as it is now, `work.request` what a person asked for in the panel. Change only what the request needs, in `work.langs`; keep everything else letter for letter, including links, images and tables. A language that does not exist yet is written in full, as native copy.',
     'submit_article_edit with, for each language you changed: lang, the full new body, only the fields that changed, and a one-line Arabic summary of the change. Do NOT call update_post, create_post or publish_post: a person compares and accepts the edit.',
     'complete_content_run with a short Arabic report of what changed and why.'];
-  if (!flow) return ['`work.request` is a request a signed-in manager of NX Orbit typed in /admin. Carry out this request only, with the tools of this connector (and the NX Orbit Blog connector for articles).',
+  if (!flow) return ['`work.request` is a request a signed-in manager of NX Orbit typed in the panel. Carry out this request only, with the tools of this connector (and the NX Orbit Blog connector for articles).',
     'Read what applies first: get_marketing_knowledge for facts, get_landing_design_guide for landing pages, get_content_instructions for articles and posts. Never invent facts, prices, clients or numbers.',
     'New content stays a draft. Publish, delete, cancel, send a message to a customer or change a setting only when the request itself says so in clear words; otherwise prepare it and say in the report what waits for a decision.',
     'A social post is made with the button «منشور» of the Commands page, where the Hub checks and schedules it. If this request needs one, write the ideas or texts in the report and say so.',
     `${close} When the request is a question or asks for ideas, the full answer goes in the report (up to 6000 characters). Use status failed, with the reason, when it could not be done.`];
-  const extra = flow === 'blog' ? 'This article was asked for in /admin: `work.request` is the brief. Follow it inside the rules of the guides.'
-    : flow === 'social' ? `This was asked for in /admin: \`work.request\` is the brief. Make exactly one post for each channel in \`work.channels\`${q.media === 'video' ? ', each with a video' : q.media === 'image' ? ', each with an image, no video' : ''}. Do not fill other times. Leave publish_at out: the Hub sets the time.`
-      : 'This was asked for in /admin: share the article of `work.article`, also when it was shared before (then take a new angle).';
-  return [extra, ...CONTRACT[flow].slice(0, -1).filter(x => !x.startsWith('Plan and produce one post')), close];
+  const extra = flow === 'blog' ? 'This article was asked for in the panel: `work.request` is the brief. Follow it inside the rules of the guides.'
+    : flow === 'social' ? `This was asked for in the panel: \`work.request\` is the brief. Make exactly one post for each channel in \`work.channels\`${q.media === 'video' ? ', each with a video' : q.media === 'image' ? ', each with an image, no video' : ''}. Do not fill other times. Leave publish_at out: the Hub sets the time.`
+      : 'This was asked for in the panel: share the article of `work.article`, also when it was shared before (then take a new angle).';
+  return [extra, ...CONTRACTS[flow].slice(0, -1).filter(x => !x.startsWith('Plan and produce one post')), close];
 };
 
 /** Cheap pre-check for a scheduled pass (owner 6.88, standby protocol 6.89):
@@ -489,20 +564,23 @@ const COMMAND_STEPS = (run, flow) => {
  * wasted and no pass task ever has to be rebuilt to switch back. */
 async function executorStatus(actor) {
   requirePerm(actor, 'content.read');
-  const c = await C.raw(); const pinned = await C.workerInfo(c);
+  const tid = await tidOf(actor);
+  const c = await C.raw({ query }, tid); const pinned = await C.workerInfo(c, tid);
   const mine = Number(actor.tokenId) || null;
-  await C.touchCheckin(mine);
-  const command = await C.takeOrder(mine); // STOP/START order, acknowledged on delivery
+  const tenantScope = await C.isTenantScope(tid);
+  await C.touchCheckin(mine, tenantScope ? tid : null);
+  const command = await C.takeOrder(mine, tenantScope ? tid : null); // STOP/START order, acknowledged on delivery
   const eligible = can(actor, 'content.write');
   const you = eligible && (!pinned.connection_id || pinned.connection_id === mine);
-  const entry = mine ? (await C.passRegistry(c)).find(e => e.connection_id === mine) : null;
+  const entry = mine ? (await C.passRegistry(c, tid)).find(e => e.connection_id === mine) : null;
   const standby = entry ? entry.standby_times : C.standbyTimes(c);
   const nextStandby = nextPass(standby, new Date());
+  const assignedCol = tenantScope ? 'assigned_tenant_token_id' : 'assigned_token_id';
   const due = (await query(`SELECT count(*)::int AS n FROM content_runs
-      WHERE status = ANY($1) AND (assigned_token_id = $2 OR (assigned_token_id IS NULL AND ($3::bigint IS NULL OR $3 = $2)))`,
-    [['queued', 'fired'], mine, pinned.connection_id])).rows[0].n;
+      WHERE tenant_id=$4 AND status = ANY($1) AND (${assignedCol} = $2 OR (${assignedCol} IS NULL AND ($3::bigint IS NULL OR $3 = $2)))`,
+    [['queued', 'fired'], mine, pinned.connection_id, tid])).rows[0].n;
   const runs = [];
-  for (const k of STREAMS) { const st = await stream(k); runs.push({ stream: k, enabled: st.enabled, next_run_at: nextRun(st) }); }
+  for (const k of STREAMS) { const st = await stream(k, { query }, tid); runs.push({ stream: k, enabled: st.enabled, next_run_at: nextRun(st) }); }
   return { pinned_executor: pinned.connection_id ? { connection_id: pinned.connection_id, name: pinned.name, client_type: pinned.client_type, eligible: pinned.eligible } : null,
     any_eligible: !pinned.connection_id, you_are_executor: you, mode: you ? 'active' : 'standby', command,
     pass_times: entry ? entry.pass_times : C.pollTimes(c), standby_times: standby, next_standby_check: nextStandby,
@@ -521,78 +599,92 @@ async function executorStatus(actor) {
 /** Hand one waiting run to the calling client. Only one caller can ever get it. */
 async function claimRun(actor, { run_id, stream: key } = {}) {
   requirePerm(actor, 'content.write');
-  const executor = await C.workerInfo();
+  const tid = await tidOf(actor);
+  const tenantScope = await C.isTenantScope(tid);
+  const executor = await C.workerInfo(null, tid);
   const mine = Number(actor.tokenId) || null;
   // A run assigned to this connection is claimable even when another executor is pinned;
   // unassigned runs follow the pin. The SQL filter below enforces both.
   const token = crypto.randomBytes(18).toString('base64url');
   const isExecutor = !executor.connection_id || executor.connection_id === mine;
-  if (!run_id && !key && isExecutor) await tx((db) => putSetting(db, 'content_worker', { last_pass_at: new Date().toISOString(), by: actor.label, token_id: actor.tokenId || null, client_type: actor.clientType || null })); // proof the worker came by; a non-executor pass proves nothing
+  if (!run_id && !key && isExecutor) await tx((db) => putSetting(db, tenantScope ? `content_worker_t${tid}` : 'content_worker', { last_pass_at: new Date().toISOString(), by: actor.label, token_id: actor.tokenId || null, client_type: actor.clientType || null })); // proof the worker came by; a non-executor pass proves nothing
   const run = await tx(async (db) => {
-    const a = [['queued', 'fired'], mine, executor.connection_id];
-    let w = 'status = ANY($1) AND (assigned_token_id = $2 OR (assigned_token_id IS NULL AND ($3::bigint IS NULL OR $3 = $2)))';
+    const assignedCol = tenantScope ? 'assigned_tenant_token_id' : 'assigned_token_id';
+    const a = [['queued', 'fired'], mine, executor.connection_id, tid];
+    let w = `tenant_id=$4 AND status = ANY($1) AND (${assignedCol} = $2 OR (${assignedCol} IS NULL AND ($3::bigint IS NULL OR $3 = $2)))`;
     if (run_id) { a.push(Number(run_id) || 0); w += ` AND id=$${a.length}`; }
     if (key) { a.push(key); w += ` AND stream=$${a.length}`; }
     const r = (await db.query(`SELECT * FROM content_runs WHERE ${w} ORDER BY due_at, id LIMIT 1 FOR UPDATE SKIP LOCKED`, a)).rows[0];
     if (!r) return null;
-    const mins = r.stream === 'command' ? require('./commands').MINUTES : (await stream(r.stream, db)).settings.alert_after_minutes; // full working time from the moment it is taken
+    const mins = r.stream === 'command' ? require('./commands').MINUTES : (await stream(r.stream, db, tid)).settings.alert_after_minutes; // full working time from the moment it is taken
     return (await db.query(`UPDATE content_runs SET status='claimed', claim_hash=$2, claimed_by=$3, claimed_at=now(), alert_at=GREATEST(alert_at, now() + make_interval(mins => $4)) WHERE id=$1 RETURNING *`, [r.id, sha(token), actor.label, mins])).rows[0];
   });
   if (!run) return { claimed: false, you_are_executor: isExecutor, mode: isExecutor ? 'active' : 'standby',
     message: isExecutor ? 'Nothing is waiting. Stop here and do no work.'
       : `لست المنفّذ المثبّت، المنفّذ الحالي «${executor.name || 'غير معروف'}». أنت في وضع الاحتياط: لا تعمل شيئاً هنا، واكتف بفحص get_executor_status الرخيص في مواعيد الاحتياط، وستعود تلقائياً عند إعادة تثبيتك.` };
-  await C.touchClaim(mine);
+  await C.touchClaim(mine, tenantScope ? tid : null);
   let work; try { work = await workFor(run); } catch (e) {
     await finish(run.id, 'failed', { error: `could not prepare the work: ${e.message}` }); throw new HttpError(502, e.message, 'upstream');
   }
   if (!work) { await finish(run.id, 'skipped', { report: 'لا يوجد ما يحتاج إلى عمل الآن.' }); return { claimed: false, run_id: Number(run.id), message: 'Nothing to do for this run; it was closed. Stop here.' }; }
-  const flow = flowOf(run); const s = flow ? (await stream(flow === 'edit' ? 'blog' : flow)).settings : {};
-  const guides = (await query('SELECT v.key, v.version, v.body FROM content_guides g JOIN content_guide_versions v ON v.key=g.key AND v.version=g.live_version WHERE g.key = ANY($1)', [STREAM_GUIDES[flow] || []])).rows
+  const flow = flowOf(run); const s = flow ? (await stream(flow === 'edit' ? 'blog' : flow, { query }, tid)).settings : {};
+  const guides = (await query('SELECT v.key, v.version, v.body FROM content_guides g JOIN content_guide_versions v ON v.tenant_id=g.tenant_id AND v.key=g.key AND v.version=g.live_version WHERE g.tenant_id=$1 AND g.key = ANY($2)', [tid, STREAM_GUIDES[flow] || []])).rows
     .map(g => ({ key: g.key, title: GUIDES[g.key], version: g.version, parts: partsOf(g.body) }));
   return { claimed: true, run_id: Number(run.id), claim: token, stream: run.stream, now: new Date().toISOString(), today_riyadh: day(new Date()), finish_before: run.alert_at, work,
-    rules: flow ? { sizes: s.sizes, min_words: s.min_words, min_sources: s.min_sources } : undefined, guides, steps: run.stream === 'command' ? COMMAND_STEPS(run, flow) : CONTRACT[run.stream], note: flow ? CONTRACT_NOTE : undefined };
+    rules: flow ? { sizes: s.sizes, min_words: s.min_words, min_sources: s.min_sources } : undefined, guides, steps: run.stream === 'command' ? COMMAND_STEPS(run, flow, tenantScope) : (tenantScope ? CONTRACT_TENANT : CONTRACT)[run.stream], note: flow ? CONTRACT_NOTE : undefined };
 }
 async function workFor(run) {
   const flow = flowOf(run); const q = run.request || {};
+  const tid = Number(run.tenant_id);
   if (isFree(run)) return { request: q.text, asked_by: q.by };
   if (flow === 'edit') return require('./articles').workFor(run);
   if (flow === 'blog') return tx(async (db) => {
-    const r = run.stream === 'command' ? (await db.query(`SELECT * FROM content_items WHERE run_id=$1 AND status='in_progress' FOR UPDATE`, [run.id])).rows[0] : (await db.query(`SELECT * FROM content_items WHERE kind='article' AND status IN ('changes','planned') ORDER BY (status='changes') DESC, planned_for NULLS LAST, id LIMIT 1 FOR UPDATE SKIP LOCKED`)).rows[0];
-    const published = (await db.query(`SELECT slug, title, status FROM content_items WHERE kind='article' AND slug IS NOT NULL AND status <> 'cancelled' ORDER BY publish_at DESC NULLS LAST LIMIT 120`)).rows;
+    const r = run.stream === 'command' ? (await db.query(`SELECT * FROM content_items WHERE tenant_id=$1 AND run_id=$2 AND status='in_progress' FOR UPDATE`, [tid, run.id])).rows[0] : (await db.query(`SELECT * FROM content_items WHERE tenant_id=$1 AND kind='article' AND status IN ('changes','planned') ORDER BY (status='changes') DESC, planned_for NULLS LAST, id LIMIT 1 FOR UPDATE SKIP LOCKED`, [tid])).rows[0];
+    const published = (await db.query(`SELECT slug, title, status FROM content_items WHERE tenant_id=$1 AND kind='article' AND slug IS NOT NULL AND status <> 'cancelled' ORDER BY publish_at DESC NULLS LAST LIMIT 120`, [tid])).rows;
     if (run.stream === 'command' && !r) throw new Error('the topic of this request is gone');
     let it = r;
-    if (it) await db.query(`UPDATE content_items SET status='in_progress', run_id=$2, updated_at=now() WHERE id=$1`, [it.id, run.id]);
-    else it = (await db.query(`INSERT INTO content_items(stream, kind, status, title, run_id, created_by) VALUES ('blog','article','in_progress','',$1,'engine') RETURNING *`, [run.id])).rows[0];
+    if (it) await db.query(`UPDATE content_items SET status='in_progress', run_id=$3, updated_at=now() WHERE tenant_id=$1 AND id=$2`, [tid, it.id, run.id]);
+    else it = (await db.query(`INSERT INTO content_items(tenant_id, stream, kind, status, title, run_id, created_by) VALUES ($1,'blog','article','in_progress','',$2,'engine') RETURNING *`, [tid, run.id])).rows[0];
     return { item_id: Number(it.id), topic: it.title ? { title: it.title, ...planOf(it) } : null, slug: it.slug, reviewer_note: it.note || undefined, request: q.text,
       instructions: it.title ? undefined : 'The plan is empty: choose a topic Saudi business owners search for that is not in existing_articles.', existing_articles: published };
   });
-  const channels = (await C.enabledChannels()).map(c => c.service); if (!channels.length) throw new Error('no Buffer channel is enabled');
+  const channels = (await C.enabledChannels(tid)).map(c => c.service); if (!channels.length) throw new Error('no Buffer channel is enabled');
   if (flow === 'blog_social') {
-    await require('./engine').syncBlog();
+    if (await SC.isPlatformScope(tid)) await require('./engine').syncBlog();
     const a = await toShare(run); if (!a) return null;
-    return { article: { slug: a.slug, title: a.title, url: `${siteUrl()}/ar/blog/${a.slug}/` }, channels, request: q.text || undefined };
+    const url = await articleUrl(tid, a.slug);
+    return { article: { slug: a.slug, title: a.title, url }, channels, request: q.text || undefined };
   }
-  const free = run.stream === 'command' ? [] : await freeSlots(); if (!free.length && run.stream !== 'command') return null;
-  const horizon = addDays(day(new Date()), (await stream('social')).settings.horizon_days);
-  const planned = run.stream === 'command' ? [] : (await query(`SELECT id, title, planned_for, data FROM content_items WHERE stream='social' AND kind='post' AND status='planned' AND (planned_for IS NULL OR planned_for <= $1::date) ORDER BY planned_for NULLS LAST, id LIMIT 40`, [horizon]))
+  const free = run.stream === 'command' ? [] : await freeSlots(new Date(), undefined, tid); if (!free.length && run.stream !== 'command') return null;
+  const horizon = addDays(day(new Date()), (await stream('social', { query }, tid)).settings.horizon_days);
+  const planned = run.stream === 'command' ? [] : (await query(`SELECT id, title, planned_for, data FROM content_items WHERE tenant_id=$1 AND stream='social' AND kind='post' AND status='planned' AND (planned_for IS NULL OR planned_for <= $2::date) ORDER BY planned_for NULLS LAST, id LIMIT 40`, [tid, horizon]))
     .rows.map(r => ({ id: Number(r.id), title: r.title, planned_for: dateOnly(r.planned_for), channels: r.data.channels || [], pillar: r.data.pillar || undefined, angle: r.data.angle || undefined }));
   const recent = (await query(`SELECT channel, publish_at, left(text, 160) AS text, data->>'pillar' AS pillar, data->>'concept' AS concept, data->>'sound' AS sound, status FROM content_items
-    WHERE kind='post' AND status <> 'cancelled' AND publish_at > now() - interval '14 days' ORDER BY publish_at DESC LIMIT 150`)).rows;
+    WHERE tenant_id=$1 AND kind='post' AND status <> 'cancelled' AND publish_at > now() - interval '14 days' ORDER BY publish_at DESC LIMIT 150`, [tid])).rows;
   if (run.stream === 'command') return { request: q.text, channels: q.channels.filter(c => channels.includes(c)), media: q.media, goes_out: q.publish_at || 'as soon as it is ready', recent };
   return { free_slots: free, channels, planned_topics: planned, recent };
 }
 const planOf = (it) => Object.fromEntries(PLAN_FIELDS.filter(k => it.data[k]).map(k => [k, it.data[k]]));
-/** The oldest live article that was never shared, excluding the owner's list. */
-async function nextToShare(db = { query }) {
-  const s = await stream('blog_social', db);
-  return (await db.query(`SELECT a.slug, a.title FROM content_items a WHERE a.kind='article' AND a.status='published' AND a.publish_at <= now() AND NOT (a.slug = ANY($1)) AND coalesce((a.data->>'shared_before')::boolean, false) = false
-    AND NOT EXISTS (SELECT 1 FROM content_items p WHERE p.kind='post' AND p.slug=a.slug AND p.status <> 'cancelled') ORDER BY a.publish_at, a.id LIMIT 1`, [s.settings.excluded_slugs])).rows[0] || null;
+/** Public article address inside one scope: platform blog vs tenant storefront. */
+async function articleUrl(tenantId, slug) {
+  if (await SC.isPlatformScope(tenantId)) return `${(process.env.BLOG_PUBLIC_URL || 'https://nx.sa').replace(/\/$/, '')}/ar/blog/${slug}/`;
+  const t = (await query('SELECT slug, custom_domain, domain_status FROM saas_tenants WHERE id=$1', [tenantId])).rows[0];
+  if (t && t.custom_domain && t.domain_status === 'verified') return `https://${t.custom_domain}/blog/${slug}`;
+  return `${siteUrl()}/${t ? t.slug : ''}/blog/${slug}`;
 }
-const toShare = async (run) => (run.stream === 'command' ? (await query(`SELECT slug, title FROM content_items WHERE kind='article' AND status='published' AND slug=$1`, [run.request.slug])).rows[0] || null : nextToShare());
+/** The oldest live article that was never shared, excluding the owner's list. */
+async function nextToShare(db = { query }, tenantId = null) {
+  const tid = tenantId || await SC.platformTenantId(db);
+  const s = await stream('blog_social', db, tid);
+  return (await db.query(`SELECT a.slug, a.title FROM content_items a WHERE a.tenant_id=$1 AND a.kind='article' AND a.status='published' AND a.publish_at <= now() AND NOT (a.slug = ANY($2)) AND coalesce((a.data->>'shared_before')::boolean, false) = false
+    AND NOT EXISTS (SELECT 1 FROM content_items p WHERE p.tenant_id=a.tenant_id AND p.kind='post' AND p.slug=a.slug AND p.status <> 'cancelled') ORDER BY a.publish_at, a.id LIMIT 1`, [tid, s.settings.excluded_slugs])).rows[0] || null;
+}
+const toShare = async (run) => (run.stream === 'command' ? (await query(`SELECT slug, title FROM content_items WHERE tenant_id=$1 AND kind='article' AND status='published' AND slug=$2`, [run.tenant_id, run.request.slug])).rows[0] || null : nextToShare({ query }, run.tenant_id));
 /** Posting times of the coming days that no post has taken yet. */
-async function freeSlots(now = new Date(), days) {
-  const s = (await stream('social')).settings; const channels = (await C.enabledChannels()).map(c => c.service); const out = [];
-  const busy = (await query(`SELECT channel, publish_at FROM content_items WHERE kind='post' AND status IN ('review','approved','sending','scheduled','published') AND publish_at > now()`)).rows;
+async function freeSlots(now = new Date(), days, tenantId = null) {
+  const tid = tenantId || await SC.platformTenantId();
+  const s = (await stream('social', { query }, tid)).settings; const channels = (await C.enabledChannels(tid)).map(c => c.service); const out = [];
+  const busy = (await query(`SELECT channel, publish_at FROM content_items WHERE tenant_id=$1 AND kind='post' AND status IN ('review','approved','sending','scheduled','published') AND publish_at > now()`, [tid])).rows;
   for (let i = 0; i <= (days == null ? s.horizon_days : days); i++) {
     const d = addDays(day(now), i); const part = [5, 6].includes(weekday(d)) ? 'weekend' : 'week';
     for (const ch of channels) for (const t of ((s.slots[ch] || {})[part] || [])) {
@@ -608,57 +700,104 @@ async function calendar(actor, { from, to } = {}) {
   requirePerm(actor, 'content.read');
   const a = checkDate(from); const b = checkDate(to); const span = a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 864e5) : -1;
   if (span < 0 || span > 45) throw bad('from and to: dates as YYYY-MM-DD, at most 45 days apart');
-  const now = new Date(); const today = day(now); const blogS = (await stream('blog')).settings; const socialS = (await stream('social')).settings;
-  const rows = (await query(`SELECT * FROM content_items WHERE status <> 'cancelled' AND ((publish_at >= $1 AND publish_at < $2) OR (publish_at IS NULL AND planned_for BETWEEN $3::date AND $4::date)) ORDER BY publish_at NULLS LAST, id LIMIT 1500`,
-    [at(a, '00:00'), at(addDays(b, 1), '00:00'), a, b])).rows;
-  const loose = (await query(`SELECT * FROM content_items WHERE publish_at IS NULL AND (planned_for IS NULL OR planned_for < $1::date) AND ((kind='article' AND status IN ('planned','changes')) OR (stream='social' AND kind='post' AND status='planned')) ORDER BY planned_for NULLS LAST, id LIMIT 60`, [today])).rows;
+  const tid = await tidOf(actor);
+  const now = new Date(); const today = day(now); const blogS = (await stream('blog', { query }, tid)).settings; const socialS = (await stream('social', { query }, tid)).settings;
+  const rows = (await query(`SELECT * FROM content_items WHERE tenant_id=$5 AND status <> 'cancelled' AND ((publish_at >= $1 AND publish_at < $2) OR (publish_at IS NULL AND planned_for BETWEEN $3::date AND $4::date)) ORDER BY publish_at NULLS LAST, id LIMIT 1500`,
+    [at(a, '00:00'), at(addDays(b, 1), '00:00'), a, b, tid])).rows;
+  const loose = (await query(`SELECT * FROM content_items WHERE tenant_id=$2 AND publish_at IS NULL AND (planned_for IS NULL OR planned_for < $1::date) AND ((kind='article' AND status IN ('planned','changes')) OR (stream='social' AND kind='post' AND status='planned')) ORDER BY planned_for NULLS LAST, id LIMIT 60`, [today, tid])).rows;
   const isLoose = new Set(loose.map(r => r.id)); const ahead = Math.round((Date.parse(b) - Date.parse(today)) / 864e5);
   return { from: a, to: b, today, items: rows.filter(r => !isLoose.has(r.id)).map(r => { const x = present(r); // a planned article is expected at the daily publishing time
     return { ...x, day: r.publish_at ? day(r.publish_at) : x.planned_for, expected_at: r.publish_at || r.kind !== 'article' ? null : iso(at(x.planned_for, blogS.publish_time)) }; }),
-    loose: loose.map(present), free: ahead < 0 ? [] : (await freeSlots(now, ahead)).filter(f => f.publish_at.slice(0, 10) >= a), min_gap_minutes: socialS.min_gap_minutes };
+    loose: loose.map(present), free: ahead < 0 ? [] : (await freeSlots(now, ahead, tid)).filter(f => f.publish_at.slice(0, 10) >= a), min_gap_minutes: socialS.min_gap_minutes };
 }
 /** What goes live next: one answer for each section and each channel, with the time before it (the countdowns), and how
  * steady publishing has been. `expected` is worked out from the schedule; `scheduled` already has its place. */
 async function nextUp(actor) {
   requirePerm(actor, 'content.read');
+  const tid = await tidOf(actor);
   const now = new Date(); const pick = (r) => { const x = present(r); return { id: x.id, kind: x.kind, stream: x.stream, status: x.status, title: x.title, text: x.text, channel: x.channel, slug: x.slug, url: x.url, cover: x.data.cover || null, media: x.media.slice(0, 1), publish_at: x.publish_at }; };
   const one = async (where, args = []) => {
-    const n = (await query(`SELECT * FROM content_items WHERE ${where} AND status IN ('scheduled','approved','sending') AND publish_at > now() - interval '3 minutes' ORDER BY publish_at, id LIMIT 1`, args)).rows[0];
-    const p = (await query(`SELECT max(publish_at) AS at FROM content_items WHERE ${where} AND status='published' AND publish_at <= now()`, args)).rows[0].at;
+    const n = (await query(`SELECT * FROM content_items WHERE tenant_id=$${args.length + 1} AND ${where} AND status IN ('scheduled','approved','sending') AND publish_at > now() - interval '3 minutes' ORDER BY publish_at, id LIMIT 1`, [...args, tid])).rows[0];
+    const p = (await query(`SELECT max(publish_at) AS at FROM content_items WHERE tenant_id=$${args.length + 1} AND ${where} AND status='published' AND publish_at <= now()`, [...args, tid])).rows[0].at;
     return n ? { state: 'scheduled', at: iso(n.publish_at), prev_at: iso(p), item: pick(n) } : { state: 'empty', at: null, prev_at: iso(p), item: null };
   };
-  const conf = await C.raw(); const passes = C.pollTimes(conf); const linked = (await C.workerInfo(conf)).immediate; const flows = {};
+  const conf = await C.raw({ query }, tid); const passes = C.pollTimes(conf); const linked = (await C.workerInfo(conf, tid)).immediate; const flows = {};
   for (const key of STREAMS) {
-    const f = await one(key === 'blog' ? `kind='article'` : `kind='post' AND stream='${key}'`); const s = await stream(key); f.enabled = s.enabled;
+    const f = await one(key === 'blog' ? `kind='article'` : `kind='post' AND stream='${key}'`); const s = await stream(key, { query }, tid); f.enabled = s.enabled;
     if (f.state === 'empty' && !s.enabled) f.state = 'off';
     else if (f.state === 'empty' && key !== 'social') {
       const run = nextRun(s, now); const start = run && (linked ? run : nextPass(passes, run));
-      const t = key === 'blog' ? (await query(`SELECT * FROM content_items WHERE kind='article' AND status IN ('changes','planned') ORDER BY (status='changes') DESC, planned_for NULLS LAST, id LIMIT 1`)).rows[0] : null; const a = key === 'blog_social' ? await nextToShare() : null;
+      const t = key === 'blog' ? (await query(`SELECT * FROM content_items WHERE tenant_id=$1 AND kind='article' AND status IN ('changes','planned') ORDER BY (status='changes') DESC, planned_for NULLS LAST, id LIMIT 1`, [tid])).rows[0] : null; const a = key === 'blog_social' ? await nextToShare({ query }, tid) : null;
       if (start && (key === 'blog' || a)) { const p = key === 'blog' ? at(day(start), s.settings.publish_time) : start; // a share goes out soon after Claude starts
         Object.assign(f, { state: 'expected', at: iso(p > start ? p : start), item: t ? pick(t) : a ? { kind: 'article', title: a.title, slug: a.slug, media: [] } : null }); }
     }
     flows[key] = f;
   }
-  const channels = {}; for (const c of await C.enabledChannels()) channels[c.service] = await one(`kind='post' AND channel=$1`, [c.service]);
-  const per = new Map((await query(`SELECT to_char(publish_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS d, count(*)::int AS n FROM content_items WHERE status='published' AND publish_at > now() - interval '90 days' AND publish_at <= now() GROUP BY 1`)).rows.map(r => [r.d, r.n]));
+  const channels = {}; for (const c of await C.enabledChannels(tid)) channels[c.service] = await one(`kind='post' AND channel=$1`, [c.service]);
+  const per = new Map((await query(`SELECT to_char(publish_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS d, count(*)::int AS n FROM content_items WHERE tenant_id=$1 AND status='published' AND publish_at > now() - interval '90 days' AND publish_at <= now() GROUP BY 1`, [tid])).rows.map(r => [r.d, r.n]));
   const today = day(now); const days = []; for (let i = 27; i >= 0; i--) { const d = addDays(today, -i); days.push({ day: d, n: per.get(d) || 0 }); }
   let streak = 0; for (let d = per.get(today) ? today : addDays(today, -1); per.get(d); d = addDays(d, -1)) streak++; // today still counts as open
   return { now: now.toISOString(), flows, channels, pulse: { days, streak, week: days.slice(-7).reduce((n, x) => n + x.n, 0) } };
 }
 async function assertRead(r) {
-  const live = (await query('SELECT v.key, v.version, v.body FROM content_guides g JOIN content_guide_versions v ON v.key=g.key AND v.version=g.live_version WHERE g.key = ANY($1)', [STREAM_GUIDES[flowOf(r)] || []])).rows;
+  const live = (await query('SELECT v.key, v.version, v.body FROM content_guides g JOIN content_guide_versions v ON v.tenant_id=g.tenant_id AND v.key=g.key AND v.version=g.live_version WHERE g.tenant_id=$1 AND g.key = ANY($2)', [r.tenant_id, STREAM_GUIDES[flowOf(r)] || []])).rows;
   const left = live.flatMap(g => { const seen = r.guide_reads[g.key]; const n = partsOf(g.body); const miss = [];
     for (let i = 1; i <= n; i++) if (!seen || seen.version !== g.version || !seen.parts.includes(i)) miss.push(`${g.key} part ${i}`); return miss; });
   if (left.length) throw bad(`read the instructions first (get_content_instructions with run_id and claim): ${left.join(', ')}`, 'guide_not_read', left);
 }
 
-async function submitArticle(actor, { run_id, claim, slug } = {}) {
+async function submitArticle(actor, { run_id, claim, slug, langs } = {}) {
   requirePerm(actor, 'content.write');
-  const run = await tx((db) => claimed(db, run_id, claim)); if (flowOf(run) !== 'blog') throw bad('this run is not a blog run');
+  const tid = await tidOf(actor);
+  const run = await tx((db) => claimed(db, run_id, claim, tid)); if (flowOf(run) !== 'blog') throw bad('this run is not a blog run');
   await assertRead(run);
-  const it = (await query(`SELECT * FROM content_items WHERE run_id=$1 AND kind='article' AND status='in_progress'`, [run.id])).rows[0]; if (!it) throw bad('this run already submitted its article');
+  const it = (await query(`SELECT * FROM content_items WHERE tenant_id=$1 AND run_id=$2 AND kind='article' AND status='in_progress'`, [tid, run.id])).rows[0]; if (!it) throw bad('this run already submitted its article');
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(String(slug || ''))) throw bad('slug is missing or invalid');
-  const s = (await stream('blog')).settings; const posts = {}; const missing = [];
+  const s = (await stream('blog', { query }, tid)).settings;
+  if (await C.isTenantScope(tid)) {
+    const ART = require('./articles');
+    const cur = ART.tenantLangs(it);
+    const posts = {}; const missing = [];
+    for (const lang of ['ar', 'en']) {
+      const given = langs && langs[lang];
+      if (given) {
+        const fields = ART.cleanFields(given.fields || {}, cur[lang] ? cur[lang].fields : {});
+        posts[lang] = { fields: { ...(cur[lang] ? cur[lang].fields : {}), ...fields },
+          body: given.body === undefined ? (cur[lang] ? cur[lang].body : '') : String(given.body).slice(0, 200000) };
+      } else if (cur[lang] && (cur[lang].body || cur[lang].fields.title)) posts[lang] = cur[lang];
+      else { posts[lang] = null; missing.push(lang); }
+    }
+    if (missing.length) throw bad('the article is missing a language version; both ar and en are required under the same slug', 'checks_failed',
+      missing.map(lang => `${lang === 'ar' ? 'Arabic' : 'English'}: send langs.${lang} {fields, body} in submit_blog_article, or save that language in the panel first, then submit again.`));
+    const clash = (await query(`SELECT id FROM content_items WHERE tenant_id=$1 AND kind='article' AND slug=$2 AND id<>$3`, [tid, slug, it.id])).rows[0];
+    if (clash) throw bad('another item in the plan already uses this slug');
+    const url = await articleUrl(tid, slug);
+    const issues = [...G.article(posts.ar, 'ar', { ...s, site_url: url.split('/blog/')[0] }),
+      ...G.article(posts.en, 'en', { ...s, site_url: url.split('/blog/')[0] })];
+    if (issues.length) throw bad('the article did not pass the checks; fix these and submit again', 'checks_failed', issues);
+    const f = posts.ar.fields; const now = new Date();
+    const planned = it.publish_at && it.publish_at > now ? it.publish_at : run.stream === 'command' ? now : at(day(now), s.publish_time);
+    const review = s.review === 'review' || s.review_categories.includes(f.category);
+    const newLangs = { ar: { ...posts.ar, status: 'draft', date: null, updated: now.toISOString() },
+      en: { ...posts.en, status: 'draft', date: null, updated: now.toISOString() } };
+    const r = await tx(async (db) => {
+      const x = (await db.query(`UPDATE content_items SET status='review', slug=$3, title=$4, publish_at=$5, error=NULL, note=NULL, external_url=$6, updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status='in_progress' RETURNING *`,
+        [tid, it.id, slug, f.title, planned, url])).rows[0];
+      if (!x) throw bad('this run already submitted its article');
+      for (const lang of ['ar', 'en']) await ART.addTenantVersion(db, tid, x, lang, newLangs[lang], actor);
+      const data = ART.syncLegacy(x.data || {}, newLangs, x);
+      const y = (await db.query('UPDATE content_items SET data=$3 WHERE tenant_id=$1 AND id=$2 RETURNING *', [tid, x.id, data])).rows[0];
+      await audit(db, actor, 'content.submit', { entityType: 'content_item', entityId: it.id, after: { slug, review } });
+      if (review) await emit(db, 'content.review', { aggregateType: 'content_item', aggregateId: it.id, payload: { item_id: Number(it.id), tenant_id: tid } });
+      return y;
+    });
+    if (review) return { ok: true, status: 'review', message: 'All checks passed. It waits for the owner\'s approval.', preview: r.data.preview };
+    let p; try { p = await publishArticle(actor, r); } catch (e) {
+      await query(`UPDATE content_items SET status='in_progress', updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status='review'`, [tid, it.id]); throw e;
+    }
+    return { ok: true, status: p.status, publish_at: p.publish_at, url: p.url };
+  }
+  const posts = {}; const missing = [];
   // AR/EN pair rule: the article must exist in BOTH languages under this one slug.
   // A missing version is a fixable check issue naming the language, not an upstream
   // failure, so the writer knows to create that draft and submit again.
@@ -679,28 +818,43 @@ async function submitArticle(actor, { run_id, claim, slug } = {}) {
   let r;
   try {
     r = await tx(async (db) => {
-      const x = (await db.query(`UPDATE content_items SET status='review', slug=$2, title=$3, publish_at=$4, error=NULL, note=NULL, external_url=$5, data=data || $6, updated_at=now() WHERE id=$1 AND status='in_progress' RETURNING *`,
-        [it.id, slug, f.title, planned, `${siteUrl()}/ar/blog/${slug}/`, { category: f.category, title_en: posts.en.fields.title, cover: f.cover, langs: ['ar', 'en'], preview: { ar: posts.ar.previewUrl, en: posts.en.previewUrl } }])).rows[0];
+      const x = (await db.query(`UPDATE content_items SET status='review', slug=$3, title=$4, publish_at=$5, error=NULL, note=NULL, external_url=$6, data=data || $7, updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status='in_progress' RETURNING *`,
+        [tid, it.id, slug, f.title, planned, await articleUrl(tid, slug), { category: f.category, title_en: posts.en.fields.title, cover: f.cover, langs: ['ar', 'en'], preview: { ar: posts.ar.previewUrl, en: posts.en.previewUrl } }])).rows[0];
       if (!x) throw bad('this run already submitted its article');
       await audit(db, actor, 'content.submit', { entityType: 'content_item', entityId: it.id, after: { slug, review } });
-      if (review) await emit(db, 'content.review', { aggregateType: 'content_item', aggregateId: it.id, payload: { item_id: Number(it.id) } });
+      if (review) await emit(db, 'content.review', { aggregateType: 'content_item', aggregateId: it.id, payload: { item_id: Number(it.id), tenant_id: tid } });
       return x;
     });
   } catch (e) { if (e.code === '23505') throw bad('another item in the plan already uses this slug'); throw e; }
   if (review) return { ok: true, status: 'review', message: 'All checks passed. It waits for the owner\'s approval.', preview: r.data.preview };
   let p; try { p = await publishArticle(actor, r); } catch (e) { // let this run submit again
-    await query(`UPDATE content_items SET status='in_progress', updated_at=now() WHERE id=$1 AND status='review'`, [it.id]); throw e;
+    await query(`UPDATE content_items SET status='in_progress', updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status='review'`, [tid, it.id]); throw e;
   }
   return { ok: true, status: p.status, publish_at: p.publish_at, url: p.url };
 }
 /** Hand an approved article to the blog, now or at its time (both languages). */
 async function publishArticle(actor, it) {
+  const tid = Number(it.tenant_id) || await tidOf(actor);
   const future = it.publish_at && it.publish_at > new Date(Date.now() + 60e3); const when = future ? it.publish_at : null;
+  if (await C.isTenantScope(tid)) {
+    return tx(async (db) => {
+      const ART = require('./articles');
+      const row = (await db.query('SELECT * FROM content_items WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [tid, it.id])).rows[0];
+      const langs = ART.tenantLangs(row);
+      for (const lang of ['ar', 'en']) if (langs[lang]) langs[lang] = { ...langs[lang],
+        status: 'published', date: (when || new Date()).toISOString(), updated: new Date().toISOString() };
+      const data = ART.syncLegacy(row.data || {}, langs, row);
+      const r = (await db.query(`UPDATE content_items SET status=$3, publish_at=$4, data=$5, error=NULL, approved_by=$6, approved_at=now(), updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+        [tid, it.id, when ? 'scheduled' : 'published', when || new Date(), data, actor.label])).rows[0];
+      await audit(db, actor, 'content.publish', { entityType: 'content_item', entityId: it.id, after: { slug: it.slug, publish_at: r.publish_at } });
+      return present(r);
+    });
+  }
   try { for (const lang of it.data.langs || ['ar', 'en']) await C.blog('publish_post', { slug: it.slug, lang, ...(when ? { publishAt: iso(when) } : {}) }); } catch (e) {
-    await query(`UPDATE content_items SET error=$2, updated_at=now() WHERE id=$1`, [it.id, e.message]); throw new HttpError(502, `the blog did not publish it: ${e.message}`, 'upstream');
+    await query(`UPDATE content_items SET error=$3, updated_at=now() WHERE tenant_id=$1 AND id=$2`, [tid, it.id, e.message]); throw new HttpError(502, `the blog did not publish it: ${e.message}`, 'upstream');
   }
   return tx(async (db) => {
-    const r = (await db.query(`UPDATE content_items SET status=$2, publish_at=$3, error=NULL, approved_by=$4, approved_at=now(), updated_at=now() WHERE id=$1 RETURNING *`, [it.id, when ? 'scheduled' : 'published', when || new Date(), actor.label])).rows[0];
+    const r = (await db.query(`UPDATE content_items SET status=$3, publish_at=$4, error=NULL, approved_by=$5, approved_at=now(), updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`, [tid, it.id, when ? 'scheduled' : 'published', when || new Date(), actor.label])).rows[0];
     await audit(db, actor, 'content.publish', { entityType: 'content_item', entityId: it.id, after: { slug: it.slug, publish_at: r.publish_at } });
     return present(r);
   });
@@ -708,15 +862,16 @@ async function publishArticle(actor, it) {
 
 async function submitPosts(actor, { run_id, claim, posts } = {}) {
   requirePerm(actor, 'content.write');
-  const run = await tx((db) => claimed(db, run_id, claim)); const flow = flowOf(run); if (!['social', 'blog_social'].includes(flow)) throw bad('this run does not take social posts');
+  const tid = await tidOf(actor);
+  const run = await tx((db) => claimed(db, run_id, claim, tid)); const flow = flowOf(run); if (!['social', 'blog_social'].includes(flow)) throw bad('this run does not take social posts');
   const asked = run.stream === 'command';
   await assertRead(run);
   if (!Array.isArray(posts) || !posts.length || posts.length > 40) throw bad('send 1 to 40 posts');
-  const s = (await stream(flow)).settings; const on = new Set((await C.enabledChannels()).map(c => c.service).filter(c => !asked || flow !== 'social' || run.request.channels.includes(c))); const issues = []; const ready = [];
-  if (asked && (await query(`SELECT 1 FROM content_items WHERE run_id=$1 AND kind='post' LIMIT 1`, [run.id])).rows[0]) throw bad('this request already has its posts; complete the run');
+  const s = (await stream(flow, { query }, tid)).settings; const on = new Set((await C.enabledChannels(tid)).map(c => c.service).filter(c => !asked || flow !== 'social' || run.request.channels.includes(c))); const issues = []; const ready = [];
+  if (asked && (await query(`SELECT 1 FROM content_items WHERE tenant_id=$1 AND run_id=$2 AND kind='post' LIMIT 1`, [tid, run.id])).rows[0]) throw bad('this request already has its posts; complete the run');
   const article = flow === 'blog_social' ? await toShare(run) : null;
   if (flow === 'blog_social' && !article) throw bad('this run already shared its article');
-  const free = flow === 'social' && !asked ? await freeSlots() : [];
+  const free = flow === 'social' && !asked ? await freeSlots(new Date(), undefined, tid) : [];
   const cache = new Map(); const probe = async (m) => { if (!cache.has(m.url)) cache.set(m.url, await G.probe(m.url)); return { ...cache.get(m.url), ...(m.alt ? { alt: String(m.alt).slice(0, 1000) } : {}), ...(Number.isInteger(m.thumbnail_ms) ? { thumbnail_ms: m.thumbnail_ms } : {}) }; };
   for (const [i, p] of posts.entries()) {
     const tag = `post ${i + 1} (${p && p.channel})`;
@@ -730,7 +885,8 @@ async function submitPosts(actor, { run_id, claim, posts } = {}) {
       if (p.promotional === true) x.data.promotional = true; if (x.topic_id) x.data.topic_id = x.topic_id;
       if (x.thread.length) x.data.thread = x.thread;
       const bads = G.post(x, s);
-      if (article && !x.text.includes(`/ar/blog/${article.slug}/`)) bads.push(`the text must include ${siteUrl()}/ar/blog/${article.slug}/`);
+      if (article) { const want = await articleUrl(tid, article.slug);
+        if (!x.text.includes(want) && !x.text.includes(`/blog/${article.slug}`)) bads.push(`the text must include ${want}`); }
       if (asked && flow === 'social' && run.request.media !== 'auto' && !(x.thread.length ? x.thread[0].media : x.media).some(m => m.type === run.request.media)) bads.push(`the request asks for ${run.request.media === 'video' ? 'a video' : 'an image'}`);
       if (flow === 'social' && !asked) {
         const when = checkTime(p.publish_at); const k = free.findIndex(f => when && f.channel === x.channel && +new Date(f.publish_at) === +when);
@@ -742,29 +898,30 @@ async function submitPosts(actor, { run_id, claim, posts } = {}) {
   if (article || asked) for (const c of on) if (!posts.some(p => p && p.channel === c)) issues.push(`a post for ${c} is missing`);
   if (issues.length) throw bad('nothing was saved; fix these and submit again', 'checks_failed', issues);
   const topicIds = [...new Set(ready.map(x => x.topic_id).filter(Boolean))];
-  for (const tid of topicIds) { const t = (await query(`SELECT id FROM content_items WHERE id=$1 AND stream='social' AND kind='post' AND status='planned'`, [tid])).rows[0];
-    if (!t) throw bad(`planned topic ${tid} is not in the social plan any more; submit again without its topic_id`, 'checks_failed', [`topic_id ${tid} is not a planned social topic`]); }
+  for (const topicId of topicIds) { const t = (await query(`SELECT id FROM content_items WHERE tenant_id=$1 AND id=$2 AND stream='social' AND kind='post' AND status='planned'`, [tid, topicId])).rows[0];
+    if (!t) throw bad(`planned topic ${topicId} is not in the social plan any more; submit again without its topic_id`, 'checks_failed', [`topic_id ${topicId} is not a planned social topic`]); }
   const review = s.review === 'review';
   return tx(async (db) => {
-    await db.query('SELECT pg_advisory_xact_lock(7746074)'); // one submission at a time picks times
+    await db.query('SELECT pg_advisory_xact_lock(7746074, $1)', [tid]); // one submission at a time per tenant picks times
     const out = [];
     for (const x of ready) {
       const wish = asked && run.request.publish_at ? new Date(run.request.publish_at) : null; const soon = new Date(Date.now() + 10 * 60e3);
-      const when = x.when || (wish && wish > soon ? wish : await gapAfter(db, x.channel, soon, s.min_gap_minutes));
-      const r = (await db.query(`INSERT INTO content_items(stream, kind, status, title, publish_at, slug, channel, text, media, data, run_id, created_by, approved_by, approved_at) VALUES ($1,'post',$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
-        [flow, review ? 'review' : 'approved', x.text.split('\n')[0].slice(0, 120), when, article ? article.slug : null, x.channel, x.text, JSON.stringify(x.media), x.data, run.id, actor.label, review ? null : 'automatic', review ? null : new Date()])).rows[0];
+      const when = x.when || (wish && wish > soon ? wish : await gapAfter(db, x.channel, soon, s.min_gap_minutes, tid));
+      const r = (await db.query(`INSERT INTO content_items(tenant_id, stream, kind, status, title, publish_at, slug, channel, text, media, data, run_id, created_by, approved_by, approved_at) VALUES ($1,$2,'post',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+        [tid, flow, review ? 'review' : 'approved', x.text.split('\n')[0].slice(0, 120), when, article ? article.slug : null, x.channel, x.text, JSON.stringify(x.media), x.data, run.id, actor.label, review ? null : 'automatic', review ? null : new Date()])).rows[0];
       out.push({ id: Number(r.id), channel: r.channel, status: r.status, publish_at: r.publish_at });
     }
     // A planned topic that was made leaves the plan; its row keeps where it was used.
-    for (const tid of topicIds) await db.query(`UPDATE content_items SET status='cancelled', data=data || $2, updated_at=now() WHERE id=$1 AND status='planned'`,
-      [tid, { used_at: new Date().toISOString(), used_in_run: Number(run.id), used_for_items: out.map(o => o.id) }]);
+    for (const topicId of topicIds) await db.query(`UPDATE content_items SET status='cancelled', data=data || $3, updated_at=now() WHERE tenant_id=$1 AND id=$2 AND status='planned'`,
+      [tid, topicId, { used_at: new Date().toISOString(), used_in_run: Number(run.id), used_for_items: out.map(o => o.id) }]);
     await audit(db, actor, 'content.submit', { entityType: 'content_run', entityId: run.id, after: { posts: out.map(o => o.id), review } });
-    if (review) await emit(db, 'content.review', { aggregateType: 'content_run', aggregateId: run.id, payload: { run_id: Number(run.id), posts: out.length }, idempotencyKey: `content.review:run:${run.id}` });
+    if (review) await emit(db, 'content.review', { aggregateType: 'content_run', aggregateId: run.id, payload: { run_id: Number(run.id), posts: out.length, tenant_id: tid }, idempotencyKey: `content.review:run:${run.id}` });
     return { ok: true, saved: out, free_slots_left: flow === 'social' && !asked ? free.length : undefined };
   });
 }
-async function gapAfter(db, channel, from, gap) {
-  const busy = (await db.query(`SELECT publish_at FROM content_items WHERE kind='post' AND channel=$1 AND status IN ('review','approved','sending','scheduled','published') AND publish_at BETWEEN $2::timestamptz - interval '5 hours' AND $2::timestamptz + interval '24 hours'`, [channel, from])).rows.map(r => +r.publish_at);
+async function gapAfter(db, channel, from, gap, tenantId = null) {
+  const tid = tenantId || await SC.platformTenantId(db);
+  const busy = (await db.query(`SELECT publish_at FROM content_items WHERE tenant_id=$1 AND kind='post' AND channel=$2 AND status IN ('review','approved','sending','scheduled','published') AND publish_at BETWEEN $3::timestamptz - interval '5 hours' AND $3::timestamptz + interval '24 hours'`, [tid, channel, from])).rows.map(r => +r.publish_at);
   for (let t = +from; t < +from + 20 * 3600e3; t += 5 * 60e3) if (!busy.some(b => Math.abs(b - t) < gap * 60e3)) return new Date(t);
   return from;
 }
@@ -772,16 +929,16 @@ async function gapAfter(db, channel, from, gap) {
 /** Claude hands over the edit it proposes for an article (kind `edit` of the Commands). */
 async function submitEdit(actor, { run_id, claim, edits } = {}) {
   requirePerm(actor, 'content.write');
-  const run = await tx((db) => claimed(db, run_id, claim)); if (flowOf(run) !== 'edit') throw bad('this run does not take an article edit');
+  const run = await tx(async (db) => claimed(db, run_id, claim, await tidOf(actor))); if (flowOf(run) !== 'edit') throw bad('this run does not take an article edit');
   await assertRead(run); return require('./articles').propose(actor, run, edits);
 }
 async function finish(id, status, { report, error } = {}) {
   return tx(async (db) => {
     const r = (await db.query(`UPDATE content_runs SET status=$2, report=$3, error=$4, finished_at=now() WHERE id=$1 RETURNING *`, [id, status, report || null, error || null])).rows[0];
-    await releaseItems(db, id);
-    await db.query(`DELETE FROM content_items WHERE run_id=$1 AND title='' AND slug IS NULL AND kind='article'`, [id]);
-    if (status === 'done' && r.stream === 'command') await emit(db, 'command.done', { aggregateType: 'content_run', aggregateId: id, payload: { run_id: Number(id) }, idempotencyKey: `command.done:${id}` });
-    if (status === 'failed') await emit(db, 'content.problem', { aggregateType: 'content_run', aggregateId: id, payload: { run_id: Number(id), what: 'failed' }, idempotencyKey: `content.problem:run:${id}` });
+    await releaseItems(db, id, r.tenant_id);
+    await db.query(`DELETE FROM content_items WHERE tenant_id=$1 AND run_id=$2 AND title='' AND slug IS NULL AND kind='article'`, [r.tenant_id, id]);
+    if (status === 'done' && r.stream === 'command') await emit(db, 'command.done', { aggregateType: 'content_run', aggregateId: id, payload: { run_id: Number(id), tenant_id: Number(r.tenant_id) }, idempotencyKey: `command.done:${id}` });
+    if (status === 'failed') await emit(db, 'content.problem', { aggregateType: 'content_run', aggregateId: id, payload: { run_id: Number(id), what: 'failed', tenant_id: Number(r.tenant_id) }, idempotencyKey: `content.problem:run:${id}` });
     return r;
   });
 }
@@ -789,9 +946,9 @@ async function completeRun(actor, { run_id, claim, status, report } = {}) {
   requirePerm(actor, 'content.write');
   if (!['done', 'failed'].includes(status)) throw bad('status must be done or failed');
   const text = String(report || '').trim().slice(0, 6000); if (!text) throw bad('write a short report');
-  const r = await tx((db) => claimed(db, run_id, claim));
+  const r = await tx(async (db) => claimed(db, run_id, claim, await tidOf(actor)));
   if (status === 'done' && flowOf(r) === 'edit') { if (!((r.result || {}).edits || []).length) throw bad('nothing was submitted in this run; submit the edit, or finish with status failed and say why', 'nothing_submitted'); } else if (status === 'done' && !isFree(r)) {
-    const n = Number((await query(`SELECT count(*) FROM content_items WHERE run_id=$1 AND status <> 'in_progress'`, [r.id])).rows[0].count);
+    const n = Number((await query(`SELECT count(*) FROM content_items WHERE tenant_id=$1 AND run_id=$2 AND status <> 'in_progress'`, [r.tenant_id, r.id])).rows[0].count);
     if (!n) throw bad('nothing was submitted in this run; submit the work, or finish with status failed and say why', 'nothing_submitted');
   }
   const f = await finish(r.id, status, status === 'done' ? { report: text } : { report: text, error: text.slice(0, 500) });
@@ -802,28 +959,39 @@ async function completeRun(actor, { run_id, claim, status, report } = {}) {
 // ---------------- overview ----------------
 async function overview(actor, key) {
   requirePerm(actor, 'content.read');
+  const tid = await tidOf(actor);
   const out = [];
   for (const k of key ? [key] : STREAMS) {
-    const s = await stream(k); const last = (await query('SELECT * FROM content_runs WHERE stream=$1 ORDER BY id DESC LIMIT 1', [k])).rows[0];
-    const n = Object.fromEntries((await query(`SELECT status, count(*)::int AS n FROM content_items WHERE stream=$1 GROUP BY status`, [k])).rows.map(r => [r.status, r.n]));
-    out.push({ ...s, next_run_at: nextRun(s), last_run: last ? presentRun(last) : null, counts: n, setup: await setupGaps(k),
+    const s = await stream(k, { query }, tid);
+    const last = (await query('SELECT * FROM content_runs WHERE tenant_id=$1 AND stream=$2 ORDER BY id DESC LIMIT 1', [tid, k])).rows[0];
+    const n = Object.fromEntries((await query(`SELECT status, count(*)::int AS n FROM content_items WHERE tenant_id=$1 AND stream=$2 GROUP BY status`, [tid, k])).rows.map(r => [r.status, r.n]));
+    out.push({ ...s, next_run_at: nextRun(s), last_run: last ? presentRun(last) : null, counts: n, setup: await setupGaps(k, tid),
       editable: actor.type === 'user' && can(actor, 'content.write') });
   }
-  const c = await C.raw();
-  const result = { streams: out, guides_waiting: (await query('SELECT key FROM content_guides WHERE draft_body IS NOT NULL')).rows.map(r => r.key), channels: ((c.buffer && c.buffer.channels) || []).filter(x => x.enabled).map(({ id, name, service, disconnected }) => ({ id, name, service, disconnected })),
-    queue_limit: (c.buffer && c.buffer.queue_limit) || 10, worker: await C.workerInfo(c), executors: await C.eligibleExecutors(), next_pass: (await C.workerInfo(c)).immediate ? null : nextPass(C.pollTimes(c), new Date()), claude: { linked: C.linked(c), pass_times: C.pollTimes(c), next_pass: (await C.workerInfo(c)).immediate ? null : nextPass(C.pollTimes(c), new Date()) }, synced_at: require('./engine').state.syncedAt, sync_error: require('./engine').state.syncError };
-  if (!key || key === 'blog_social') { const a = await nextToShare(); result.next_share = a; }
+  const c = await C.raw({ query }, tid);
+  const worker = await C.workerInfo(c, tid);
+  const st = require('./engine').stateFor ? require('./engine').stateFor(tid) : require('./engine').state;
+  const result = { streams: out,
+    guides_waiting: (await query('SELECT key FROM content_guides WHERE tenant_id=$1 AND draft_body IS NOT NULL', [tid])).rows.map(r => r.key),
+    channels: ((c.buffer && c.buffer.channels) || []).filter(x => x.enabled).map(({ id, name, service, disconnected }) => ({ id, name, service, disconnected })),
+    queue_limit: (c.buffer && c.buffer.queue_limit) || 10, worker,
+    executors: await C.eligibleExecutors(tid),
+    next_pass: worker.immediate ? null : nextPass(C.pollTimes(c), new Date()),
+    claude: { linked: C.linked(c), pass_times: C.pollTimes(c), next_pass: worker.immediate ? null : nextPass(C.pollTimes(c), new Date()) },
+    synced_at: st.syncedAt, sync_error: st.syncError };
+  if (!key || key === 'blog_social') result.next_share = await nextToShare({ query }, tid);
   return result;
 }
 async function setShared(actor, id, b = {}) { // an article that was shared before the Hub took over
   requirePerm(actor, 'content.write');
+  const tid = await tidOf(actor);
   return tx(async (db) => {
-    const it = await getItem(id, db, true); if (it.kind !== 'article') throw bad('not an article');
-    const r = (await db.query(`UPDATE content_items SET data=data || $2, updated_at=now() WHERE id=$1 RETURNING *`, [it.id, { shared_before: b.shared === true }])).rows[0];
+    const it = await getItem(id, db, true, tid); if (it.kind !== 'article') throw bad('not an article');
+    const r = (await db.query(`UPDATE content_items SET data=data || $3, updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING *`, [tid, it.id, { shared_before: b.shared === true }])).rows[0];
     await audit(db, actor, 'content.mark_shared', { entityType: 'content_item', entityId: it.id, after: { shared: b.shared === true } });
     return present(r);
   });
 }
 
-module.exports = { STREAMS, GUIDES, STREAM_GUIDES, DEFAULTS, OPEN_RUN, stream, updateStream, setupGaps, nextRun, overview, listGuides, saveGuide, proposeGuide, decideGuide, guideVersions, restoreGuide, readGuide, blogGuide,
+module.exports = { STREAMS, GUIDES, STREAM_GUIDES, DEFAULTS, OPEN_RUN, present, getItem, articleUrl, publishArticle, tidOf, stream, updateStream, setupGaps, nextRun, overview, listGuides, saveGuide, proposeGuide, decideGuide, guideVersions, restoreGuide, readGuide, blogGuide,
   executorStatus, listItems, addTopics, addSocialTopics, isPlannedTopic, updateItem, notePosts, calendar, nextUp, approveItem, returnItem, cancelItem, retryItem, setShared, listRuns, presentRun, flowOf, runNow, stopRun, claimRun, submitArticle, submitPosts, submitEdit, completeRun, finish, freeSlots, nextToShare, releaseItems, alertAt, nextPass, day, at, weekday, addDays, siteUrl };

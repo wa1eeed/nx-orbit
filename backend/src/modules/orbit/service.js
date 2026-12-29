@@ -1133,14 +1133,39 @@ async function tenantBlog(tenant) {
       ORDER BY COALESCE(publish_at, created_at) DESC LIMIT 100`, [tid])).rows;
   return { ok: true, items: rows.map(r => presentPublicArticle(r)) };
 }
-async function tenantBlogArticle(tenant, slug) {
+async function tenantBlogArticle(tenant, slug, previewToken = null) {
   const tid = await tenantIdOf(tenant);
   const row = (await query(
     `SELECT * FROM content_items WHERE tenant_id=$1 AND stream='blog' AND kind='article'
        AND slug=$2 AND status='published' AND (publish_at IS NULL OR publish_at <= now())`,
     [tid, String(slug || '')])).rows[0];
-  if (!row) fail(404, 'article not found', 'not_found');
-  return { ok: true, item: presentPublicArticle(row, true) };
+  if (row) return { ok: true, item: presentPublicArticle(row, true) };
+  // Signed draft preview (panel article editor): token hash + expiry stored
+  // on the item; renders the unsaved preview payload, nothing else.
+  if (previewToken) {
+    const draft = (await query(
+      `SELECT * FROM content_items WHERE tenant_id=$1 AND stream='blog' AND kind='article'
+         AND slug=$2`, [tid, String(slug || '')])).rows[0];
+    const pv = draft && draft.data && draft.data.preview_draft;
+    if (pv && pv.token_hash && new Date(pv.expires_at) > new Date()) {
+      const hash = crypto.createHash('sha256').update(String(previewToken)).digest('hex');
+      if (hash === pv.token_hash) {
+        const f = pv.fields || {};
+        const item = presentPublicArticle({ ...draft,
+          title: f.title || draft.title,
+          data: { ...(draft.data || {}),
+            title_en: pv.lang === 'en' ? f.title : (draft.data || {}).title_en,
+            excerpt_ar: pv.lang === 'ar' ? f.description : (draft.data || {}).excerpt_ar,
+            excerpt_en: pv.lang === 'en' ? f.description : (draft.data || {}).excerpt_en,
+            category: f.category || (draft.data || {}).category,
+            cover_url: f.cover || (draft.data || {}).cover_url,
+            body_ar: pv.lang === 'ar' ? pv.body : (draft.data || {}).body_ar,
+            body_en: pv.lang === 'en' ? pv.body : (draft.data || {}).body_en } }, true);
+        return { ok: true, item, preview: true };
+      }
+    }
+  }
+  fail(404, 'article not found', 'not_found');
 }
 /** First-party storefront visit for tenant statistics. No fingerprinting:
  *  a random visitor id the browser keeps, path, referrer host and UTM. */

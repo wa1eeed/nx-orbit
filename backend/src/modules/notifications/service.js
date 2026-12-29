@@ -121,9 +121,10 @@ async function describe(ev) {
       badge: `تنبيه بريد · ${q.ref_code}`, subject: `${what}: ${q.ref_code}` };
   }
   if (ev.type === 'media.orphan_expiring') {
+    const tenant = p.tenant_id && p.tenant_id !== (await require('../content/scope').platformTenantId());
     return { title: 'ملف وسائط يتيم سيُحذف تلقائيًا قريبًا', mailTitle: 'تنبيه حذف ملف يتيم',
       body: `ملف لا ترتبط به أي صفحة حية سيُحذف من R2 بعد ${p.days_left || 7} أيام ما لم تحتفظ به من مكتبة الوسائط، تبويب الملفات اليتيمة.`,
-      link: '/admin/#/media?tab=orphans', assigned: null, extraEmails: [],
+      link: tenant ? '/app/#/media?tab=orphans' : '/admin/#/media?tab=orphans', assigned: null, extraEmails: [],
       sections: [{ title: 'الملف', rows: [['الرابط', p.url], ['الأيام المتبقية', p.days_left]] }],
       badge: 'تنبيه وسائط', subject: 'ملف يتيم سيُحذف تلقائيًا من R2 قريبًا' };
   }
@@ -277,9 +278,49 @@ async function recipients(rule, info) {
   return users;
 }
 
+const TENANT_EVENTS = ['content.problem', 'content.review', 'command.done', 'executor.changed', 'media.orphan_expiring'];
+async function handleTenant(ev, info, tid) {
+  const users = (await query(
+    `SELECT id, email FROM saas_tenant_users
+      WHERE tenant_id=$1 AND role IN ('owner','admin') AND status='active'`, [tid])).rows;
+  let failed = null;
+  for (const u of users) {
+    const recipient = `tenant:${tid}:${u.id}`;
+    const seen = (await query(
+      `SELECT id FROM notification_deliveries WHERE event_id=$1 AND recipient=$2`,
+      [ev.id, recipient])).rows[0];
+    const ins = seen ? { rows: [] } : await query(
+      `INSERT INTO notification_deliveries(event_id, rule_id, channel, recipient, status, attempts, sent_at)
+       VALUES ($1, NULL, 'in_app', $2, 'sent', 1, now()) RETURNING id`,
+      [ev.id, recipient]).catch(() => ({ rows: [] }));
+    if (ins.rows[0]) {
+      await query(`INSERT INTO notifications(tenant_id, tenant_user_id, type, title, body, link)
+        VALUES ($1,$2,$3,$4,$5,$6)`, [tid, u.id, ev.type, info.title, info.body, info.link]);
+    }
+    if (u.email && FORMATS.email(u.email)) {
+      const mail = { ar: true, title: info.mailTitle || info.title, intro: info.body,
+        rows: info.rows || [], quote: info.quote || null, note: whereNote(ev.type, info.link),
+        footer: 'وصلك هذا الإشعار من لوحة تحكم متجرك لأن دورك يستقبل هذا النوع من الإشعارات.',
+        brand: 'NX Orbit', logo: `${siteUrl()}/assets/images/logo.png`, badge: info.badge || null,
+        customer: null, stats: null, quoteTitle: info.quoteTitle || null,
+        sections: info.sections || [{ rows: info.rows || [] }],
+        time: new Date(ev.occurred_at || Date.now()).toLocaleString('ar-SA-u-nu-latn',
+          { timeZone: 'Asia/Riyadh', dateStyle: 'medium', timeStyle: 'short' }) };
+      const r = await mailer.send({ to: u.email, subject: info.subject || info.title,
+        text: mailer.textOf(mail), html: mailer.noticeLayout(mail) }).catch(e => ({ ok: false, error: e.message }));
+      if (!r.ok && !r.skipped) failed = new Error(`tenant email to ${u.email} failed`);
+    }
+  }
+  if (failed) throw failed;
+}
 async function handle(ev) {
   const info = await describe(ev);
   if (!info) return;
+  const p = ev.payload || {};
+  if (TENANT_EVENTS.includes(ev.type) && p.tenant_id) {
+    const platform = await require('../content/scope').platformTenantId();
+    if (Number(p.tenant_id) !== platform) return handleTenant(ev, info, Number(p.tenant_id));
+  }
   const rules = (await query(`SELECT * FROM notification_rules WHERE event_type=$1 AND active`, [ev.type])).rows;
   let failed = null;
   for (const rule of rules) {

@@ -26,6 +26,7 @@ const S = require('./service');
 const B = require('./billing');
 const ACC = require('./accounts');
 const PANEL = require('./panel');
+const CONTENT_PANEL = require('./content-panel');
 const DESIGN = require('./design');
 
 const COOKIE = 'orbit_tenant';
@@ -170,6 +171,9 @@ app.use(asyncH(async (req, _res, next) => {
 }));
 const A = (fn) => asyncH(async (req, res) => res.json(await fn(req)));
 const notFound = (what) => S.fail(404, `${what} not found`, 'not_found');
+// Admin-shape content API first, so /content/overview etc. win over the
+// legacy /content/:id below and the thin panel surfaces.
+CONTENT_PANEL.mount(app, A);
 
 app.get('/dashboard', A(async (req) => PANEL.overview(req)));
 app.get('/entitlements', A(async (req) => ({ ok: true, plan: req.ent.plan,
@@ -451,6 +455,10 @@ app.put('/plans', A(async (req) => {
 const presentContent = (c) => ({ id: Number(c.id), stream: c.stream, kind: c.kind,
   status: c.status, title: c.title, planned_for: c.planned_for, publish_at: c.publish_at,
   slug: c.slug, channel: c.channel, text: c.text, data: c.data || {},
+  media: c.media || [], buffer_id: c.buffer_id || null, url: c.external_url || null,
+  external_url: c.external_url || null, error: c.error || null, note: c.note || null,
+  origin: c.origin || null, run_id: c.run_id == null ? null : Number(c.run_id),
+  approved_by: c.approved_by || null, created_by: c.created_by || null,
   created_at: c.created_at, updated_at: c.updated_at });
 app.get('/content', A(async (req) => {
   if (!req.ent.modules.blog.enabled && !req.ent.modules['content-calendar'].enabled
@@ -460,7 +468,7 @@ app.get('/content', A(async (req) => {
       ORDER BY planned_for NULLS LAST, id LIMIT 200`, [req.tenant.id])).rows;
   return { ok: true, items: rows.map(presentContent) };
 }));
-app.get('/content/:id', A(async (req) => {
+app.get('/content/:id(\\d+)', A(async (req) => {
   const id = idOf(req.params.id);
   const row = id && (await query(
     'SELECT * FROM content_items WHERE tenant_id=$1 AND id=$2', [req.tenant.id, id])).rows[0];
@@ -497,7 +505,8 @@ app.put('/content', A(async (req) => {
       `INSERT INTO content_items(tenant_id, stream, kind, status, title, planned_for, text, data, created_by)
        VALUES ($1,$2,$3,'planned',$4,$5,$6,$7,$8) RETURNING *`,
       [req.tenant.id, stream, kind, title, plannedFor, S.clean(b.text, 6000),
-       S.sanitizeJsonObject(b.data || {}, { name: 'data' }),
+       (() => { const d = S.sanitizeJsonObject(b.data || {}, { name: 'data' });
+         delete d.command; return d; })(),
        `tenant:${req.tenantUser.email}`])).rows[0];
     return { ok: true, item: presentContent(row) };
   });
@@ -791,6 +800,20 @@ const TENANT_MCP_TOOLS = [
   { name: 'set_header_design', description: 'Set the header block (variant synced with layout.navbar, logo size, nav align, button style/size/radius harmonized per variant, sticky/transparent/glass, mobile menu, login/register/language, CTA) on the draft. Requires design.write scope.', inputSchema: { type: 'object', properties: { header: { type: 'object' }, publish: { type: 'boolean' } } } },
   { name: 'set_motion', description: 'Set the motion block (preset none/subtle/lively/cinematic/playful, hero entrance, reveal, marquee, counters, hover, parallax, speed 0.5-2) on the draft. Requires design.write scope.', inputSchema: { type: 'object', properties: { motion: { type: 'object' }, publish: { type: 'boolean' } } } },
   { name: 'list_placeholders', description: 'Placeholder tokens for custom pages/sections ({{products}}, {{booking_form}}, ...) with what each renders. Call before writing a custom page.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'get_content_overview', description: 'Blog and social at a glance for THIS business: each section on/off, timing, next/last run, waiting counts, missing setup.', inputSchema: { type: 'object', properties: { stream: { type: 'string', enum: ['blog', 'blog_social', 'social'] } } } },
+  { name: 'list_content_items', description: 'Content plan/calendar of this business: articles and social posts with status, time, channel and link.', inputSchema: { type: 'object', properties: { stream: { type: 'string' }, kind: { type: 'string', enum: ['article', 'post'] }, status: { type: 'string' }, channel: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, q: { type: 'string' }, limit: { type: 'integer' } } } },
+  { name: 'get_executor_status', description: 'CALL FIRST at every scheduled pass: pinned executor, your mode (active/standby), pass/standby times, due runs, STOP/START order. Standby: stop at once, read nothing.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'register_executor_pass', description: 'Register how YOU pass: method scheduled|instant|standby with pass_times/standby_times HH:MM Asia/Riyadh. Only your own connection.', inputSchema: { type: 'object', required: ['method'], properties: { method: { type: 'string', enum: ['scheduled', 'instant', 'standby'] }, pass_times: { type: 'array', items: { type: 'string' } }, standby_times: { type: 'array', items: { type: 'string' } } } } },
+  { name: 'claim_content_run', description: 'Take ONE waiting run of this business. Returns work, rules, guides and exact steps plus run_id and claim. claimed:false means stop.', inputSchema: { type: 'object', properties: { run_id: { type: 'integer' }, stream: { type: 'string', enum: ['blog', 'blog_social', 'social', 'command'] } } } },
+  { name: 'get_content_instructions', description: 'Read this business live instructions one part at a time: blog-guide, blog-run, blog-social-run, social-playbook, social-run. Inside a run pass run_id and claim and read EVERY part.', inputSchema: { type: 'object', required: ['key'], properties: { key: { type: 'string', enum: ['blog-guide', 'blog-run', 'blog-social-run', 'social-playbook', 'social-run'] }, part: { type: 'integer', minimum: 1 }, run_id: { type: 'integer' }, claim: { type: 'string' } } } },
+  { name: 'propose_content_instructions', description: 'Propose new full text for one instruction. Waits for the owner in the panel; live text unchanged.', inputSchema: { type: 'object', required: ['key', 'body'], properties: { key: { type: 'string' }, body: { type: 'string' }, note: { type: 'string' } } } },
+  { name: 'submit_blog_article', description: 'Hand over the finished article of your run: BOTH languages under ONE slug as langs.ar/langs.en {fields, body}. Checked, then published at its time or sent for approval.', inputSchema: { type: 'object', required: ['run_id', 'claim', 'slug'], properties: { run_id: { type: 'integer' }, claim: { type: 'string' }, slug: { type: 'string' }, langs: { type: 'object' } } } },
+  { name: 'submit_social_posts', description: 'Hand over finished posts of your run. Checked, then scheduled through this business Buffer account or sent for approval. All or nothing.', inputSchema: { type: 'object', required: ['run_id', 'claim', 'posts'], properties: { run_id: { type: 'integer' }, claim: { type: 'string' }, posts: { type: 'array', items: { type: 'object' } } } } },
+  { name: 'submit_article_edit', description: 'Hand over an article edit a person asked for. Saved as a proposal; nothing changes until accepted in the panel.', inputSchema: { type: 'object', required: ['run_id', 'claim', 'edits'], properties: { run_id: { type: 'integer' }, claim: { type: 'string' }, edits: { type: 'array', items: { type: 'object' } } } } },
+  { name: 'complete_content_run', description: 'Close your run with a short Arabic report. status failed with the reason when it could not be finished.', inputSchema: { type: 'object', required: ['run_id', 'claim', 'status', 'report'], properties: { run_id: { type: 'integer' }, claim: { type: 'string' }, status: { type: 'string', enum: ['done', 'failed'] }, report: { type: 'string' } } } },
+  { name: 'approve_content_item', description: 'Pass on the owner explicit approval of a review item. Only when chat approval is on for the section and never for your own open run.', inputSchema: { type: 'object', required: ['item'], properties: { item: { type: 'integer' } } } },
+  { name: 'get_marketing_knowledge', description: 'This business knowledge base. Only status=approved entries are facts.', inputSchema: { type: 'object', properties: { kind: { type: 'string' }, status: { type: 'string' }, lang: { type: 'string' }, q: { type: 'string' }, key: { type: 'string' } } } },
+  { name: 'propose_knowledge_entry', description: 'Add/edit a knowledge entry of this business. Saved as needs_confirmation until a person approves it.', inputSchema: { type: 'object', required: ['key', 'kind', 'title'], properties: { key: { type: 'string' }, kind: { type: 'string' }, lang: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, data: { type: 'object' }, source: { type: 'string' } } } },
 ];
 async function tenantMcpCall(tenant, token, ent, name, args = {}) {
   const tid = tenant.id;
@@ -911,6 +934,45 @@ async function tenantMcpCall(tenant, token, ent, name, args = {}) {
     case 'preview_design': {
       S.assertModule(ent, 'design');
       return DESIGN.previewDesign(tenant, `mcp:${token.name}`);
+    }
+    case 'get_content_overview': case 'list_content_items': case 'get_executor_status':
+    case 'register_executor_pass': case 'claim_content_run': case 'get_content_instructions':
+    case 'propose_content_instructions': case 'submit_blog_article': case 'submit_social_posts':
+    case 'submit_article_edit': case 'complete_content_run': case 'approve_content_item':
+    case 'get_marketing_knowledge': case 'propose_knowledge_entry': {
+      const CT = require('../content/service');
+      const CTC = require('../content/connections');
+      const K = require('../knowledge/service');
+      const SC = require('../content/scope');
+      await SC.ensureTenantContent({ query }, tid);
+      const scopes = token.scopes || [];
+      const write = scopes.includes('content.write');
+      const perms = ['content.read', 'knowledge.read'];
+      if (write) perms.push('content.write', 'knowledge.write', 'content.approve');
+      const a = { type: 'api_token', id: `tenant-token:${token.id}`, tokenId: Number(token.id),
+        label: `mcp:${token.name}`, channel: 'tenant-mcp', roles: [],
+        permissions: new Set(perms), tenant_id: Number(tid), tenantAudit: true };
+      const contentGate = () => {
+        if (!ent.modules.blog.enabled && !ent.modules['content-calendar'].enabled
+            && !ent.modules.social.enabled) S.assertModule(ent, 'blog');
+      };
+      switch (name) {
+        case 'get_content_overview': contentGate(); return CT.overview(a, args.stream);
+        case 'list_content_items': contentGate(); return CT.listItems(a, args);
+        case 'get_executor_status': contentGate(); return CT.executorStatus(a);
+        case 'register_executor_pass': contentGate(); return CTC.registerPass(a, args);
+        case 'claim_content_run': contentGate(); return CT.claimRun(a, args);
+        case 'get_content_instructions': contentGate(); return CT.readGuide(a, args);
+        case 'propose_content_instructions': contentGate(); return CT.proposeGuide(a, args.key, args);
+        case 'submit_blog_article': S.assertModule(ent, 'blog'); return CT.submitArticle(a, args);
+        case 'submit_social_posts': S.assertModule(ent, 'social'); return CT.submitPosts(a, args);
+        case 'submit_article_edit': S.assertModule(ent, 'blog'); return CT.submitEdit(a, args);
+        case 'complete_content_run': contentGate(); return CT.completeRun(a, args);
+        case 'approve_content_item': contentGate(); return CT.approveItem(a, args.item);
+        case 'get_marketing_knowledge': contentGate(); return args.key ? K.get(a, args.key) : K.list(a, args);
+        case 'propose_knowledge_entry': contentGate(); return K.upsert(a, { ...args, approve: false });
+        default: S.fail(404, `unknown tool: ${name}`, 'unknown_tool');
+      }
     }
     default:
       S.fail(404, `unknown tool: ${name}`, 'unknown_tool');

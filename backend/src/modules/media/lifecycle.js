@@ -35,6 +35,7 @@ const { requirePerm } = require('../../core/actor');
 const { audit } = require('../../core/audit');
 const { HttpError } = require('../../lib/http');
 const MU = require('../../core/media-url');
+const SC = require('../content/scope');
 
 const GRACE_HOURS = 24; // a fresh upload may not be placed in a document yet
 const AUTO_DELETE_DAYS = 30; // orphaned this long -> scheduled deletion (owner 6.100)
@@ -92,7 +93,17 @@ function extractUrls(value, out = new Set()) {
 /** Where each referenced URL is displayed: Map<url, [{type,label,ref}]>.
  * Types: landing | site | article | social | knowledge | offers. The admin
  * media library renders these as usage tags on every file card. */
-async function collectUsage(db = { query }) {
+async function policyFor(db, tid) {
+  if (await SC.isPlatformScope(tid, db))
+    return { auto_delete_days: AUTO_DELETE_DAYS, notice_days: NOTICE_DAYS, grace_hours: GRACE_HOURS };
+  const r = (await db.query(`SELECT media_auto_delete_days, media_notice_days, media_grace_hours
+    FROM tenant_content_connections WHERE tenant_id=$1`, [tid])).rows[0];
+  return r ? { auto_delete_days: r.media_auto_delete_days, notice_days: r.media_notice_days, grace_hours: r.media_grace_hours }
+    : { auto_delete_days: AUTO_DELETE_DAYS, notice_days: NOTICE_DAYS, grace_hours: GRACE_HOURS };
+}
+async function collectUsage(db = { query }, tenantId = null) {
+  const tid = tenantId || await SC.platformTenantId(db);
+  const platform = await SC.isPlatformScope(tid, db);
   const usage = new Map();
   const add = (value, tag) => {
     for (const url of extractUrls(value)) {
@@ -101,17 +112,33 @@ async function collectUsage(db = { query }) {
       usage.set(url, list);
     }
   };
-  for (const r of (await db.query('SELECT slug, internal_name, status, doc, published_snapshot FROM landing_pages')).rows) {
-    const tag = { type: 'landing', label: r.internal_name || r.slug, ref: r.slug, status: r.status };
-    add(r.doc, tag); add(r.published_snapshot, tag);
+  if (platform) {
+    for (const r of (await db.query('SELECT slug, internal_name, status, doc, published_snapshot FROM landing_pages')).rows) {
+      const tag = { type: 'landing', label: r.internal_name || r.slug, ref: r.slug, status: r.status };
+      add(r.doc, tag); add(r.published_snapshot, tag);
+    }
+    for (const r of (await db.query('SELECT content FROM landing_hub')).rows)
+      add(r.content, { type: 'offers', label: 'Offers hub', ref: '/landing' });
+    for (const r of (await db.query('SELECT path, name, doc, live_doc FROM site_pages')).rows) {
+      const tag = { type: 'site', label: r.name || r.path, ref: r.path };
+      add(r.doc, tag); add(r.live_doc, tag);
+    }
+  } else {
+    // Tenant sources: design draft+published, branding/settings (logo),
+    // products. Plans and booking services carry no image field today.
+    for (const r of (await db.query('SELECT draft, published FROM tenant_designs WHERE tenant_id=$1', [tid])).rows) {
+      add(r.draft, { type: 'design', label: 'Design draft', ref: 'design' });
+      add(r.published, { type: 'design', label: 'Published design', ref: 'design' });
+    }
+    for (const r of (await db.query('SELECT branding, settings FROM saas_tenants WHERE id=$1', [tid])).rows) {
+      add(r.branding, { type: 'logo', label: 'Branding / logo', ref: 'branding' });
+      add(r.settings, { type: 'settings', label: 'Store settings', ref: 'settings' });
+    }
+    for (const r of (await db.query('SELECT slug, name_ar, image_url, description_ar, description_en FROM orbit_products WHERE tenant_id=$1', [tid])).rows)
+      add([r.image_url, r.description_ar, r.description_en],
+        { type: 'product', label: r.name_ar || r.slug, ref: r.slug });
   }
-  for (const r of (await db.query('SELECT content FROM landing_hub')).rows)
-    add(r.content, { type: 'offers', label: 'Offers hub', ref: '/landing' });
-  for (const r of (await db.query('SELECT path, name, doc, live_doc FROM site_pages')).rows) {
-    const tag = { type: 'site', label: r.name || r.path, ref: r.path };
-    add(r.doc, tag); add(r.live_doc, tag);
-  }
-  for (const r of (await db.query("SELECT stream, kind, status, title, slug, channel, text, media, data FROM content_items WHERE status <> 'cancelled'")).rows) {
+  for (const r of (await db.query("SELECT stream, kind, status, title, slug, channel, text, media, data FROM content_items WHERE tenant_id=$1 AND status <> 'cancelled'", [tid])).rows) {
     const isArticle = r.kind === 'article';
     const tag = { type: isArticle ? 'article' : 'social',
       label: r.title || r.slug || r.channel || r.stream, ref: r.slug || r.channel || String(r.stream), status: r.status };
@@ -119,13 +146,13 @@ async function collectUsage(db = { query }) {
   }
   // Site offers (owner 6.152) display their image on the offers hub and in
   // the marketer portal; count it as usage so it is never orphaned.
-  for (const r of (await db.query('SELECT path, service_name, image_url FROM site_offers')).rows)
-    add(r.image_url, { type: 'offers', label: r.service_name || r.path, ref: r.path });
-  // Static main-site pages reference these share images in their HTML
-  // (owner 6.154); they live outside the database, so list them here.
-  for (const [url, ref] of STATIC_SHARE_IMAGES)
-    add(url, { type: 'site', label: ref, ref });
-  for (const r of (await db.query("SELECT key, title, data, body FROM knowledge_entries WHERE status = 'approved'")).rows) {
+  if (platform) {
+    for (const r of (await db.query('SELECT path, service_name, image_url FROM site_offers')).rows)
+      add(r.image_url, { type: 'offers', label: r.service_name || r.path, ref: r.path });
+    for (const [url, ref] of STATIC_SHARE_IMAGES)
+      add(url, { type: 'site', label: ref, ref });
+  }
+  for (const r of (await db.query("SELECT key, title, data, body FROM knowledge_entries WHERE tenant_id=$1 AND status = 'approved'", [tid])).rows) {
     const tag = { type: 'knowledge', label: r.title || r.key, ref: r.key };
     add(r.data, tag); add(r.body, tag);
   }
@@ -133,22 +160,23 @@ async function collectUsage(db = { query }) {
 }
 
 /** URLs referenced by live documents (see header for what counts). */
-async function collectReferences(db = { query }) {
-  return new Set((await collectUsage(db)).keys());
+async function collectReferences(db = { query }, tenantId = null) {
+  return new Set((await collectUsage(db, tenantId)).keys());
 }
 
 /** Mark registered files orphaned/active from current references. Returns counts. */
-async function refresh(db = { query }, reason = 'unreferenced') {
-  const refs = await collectReferences(db);
-  const rows = (await db.query("SELECT id, url, lifecycle_status FROM media_assets WHERE lifecycle_status <> 'deleted'")).rows;
+async function refresh(db = { query }, reason = 'unreferenced', tenantId = null) {
+  const tid = tenantId || await SC.platformTenantId(db);
+  const refs = await collectReferences(db, tid);
+  const rows = (await db.query("SELECT id, url, lifecycle_status FROM media_assets WHERE tenant_id=$1 AND lifecycle_status <> 'deleted' AND deleted_at IS NULL", [tid])).rows;
   let orphaned = 0, reactivated = 0;
   for (const r of rows) {
     const referenced = refs.has(MU.canonical(r.url));
     if (!referenced && r.lifecycle_status === 'active') {
-      await db.query("UPDATE media_assets SET lifecycle_status='orphaned', orphaned_at=now(), orphan_reason=$2 WHERE id=$1", [r.id, reason]);
+      await db.query("UPDATE media_assets SET lifecycle_status='orphaned', orphaned_at=now(), orphan_reason=$3 WHERE tenant_id=$1 AND id=$2", [tid, r.id, reason]);
       orphaned++;
     } else if (referenced && r.lifecycle_status === 'orphaned') {
-      await db.query("UPDATE media_assets SET lifecycle_status='active', orphaned_at=NULL, orphan_reason=NULL, retained_at=NULL, retained_by=NULL, expiry_notified_at=NULL WHERE id=$1", [r.id]);
+      await db.query("UPDATE media_assets SET lifecycle_status='active', orphaned_at=NULL, orphan_reason=NULL, retained_at=NULL, retained_by=NULL, expiry_notified_at=NULL WHERE tenant_id=$1 AND id=$2", [tid, r.id]);
       reactivated++;
     }
   }
@@ -156,8 +184,8 @@ async function refresh(db = { query }, reason = 'unreferenced') {
 }
 
 /** Fire-and-forget refresh after a landing change; never breaks the change itself. */
-function refreshSoon(reason) {
-  setImmediate(() => refresh({ query }, reason).catch(() => { /* surfaced by the next admin scan */ }));
+function refreshSoon(reason, tenantId = null) {
+  setImmediate(() => refresh({ query }, reason, tenantId).catch(() => { /* surfaced by the next scan */ }));
 }
 
 /**
@@ -167,15 +195,18 @@ function refreshSoon(reason) {
  */
 async function report(actor) {
   requirePerm(actor, 'settings.manage');
+  const tid = await SC.scopeOf(actor);
+  const platform = await SC.isPlatformScope(tid);
+  const policy = await policyFor({ query }, tid);
   const S = require('./storage');
-  const summary = await refresh({ query }, 'admin scan');
-  const usage = await collectUsage({ query });
+  const summary = await refresh({ query }, 'admin scan', tid);
+  const usage = await collectUsage({ query }, tid);
   const refs = new Set(usage.keys());
-  const graceMs = GRACE_HOURS * 3600e3;
+  const graceMs = policy.grace_hours * 3600e3;
   const now = Date.now();
   const schedule = (orphanedAt, retainedAt) => {
     if (!orphanedAt || retainedAt) return { auto_delete_at: null, days_left: null };
-    const at = new Date(orphanedAt).getTime() + AUTO_DELETE_DAYS * 86400e3;
+    const at = new Date(orphanedAt).getTime() + policy.auto_delete_days * 86400e3;
     return { auto_delete_at: new Date(at).toISOString(), days_left: Math.max(0, Math.ceil((at - now) / 86400e3)) };
   };
   // Objects actually present in R2 under the Hub prefix (when configured):
@@ -186,13 +217,19 @@ async function report(actor) {
     const c = await S.effective();
     prefix = c.prefix; publicUrl = c.publicUrl;
     storageReady = !!(c.accessKeyId && c.secretAccessKey && (c.accountId || c.endpoint));
-    if (storageReady) objects = await S.listObjects(c.prefix + '/');
+    if (storageReady) {
+      const slug = platform ? null
+        : (await query('SELECT slug FROM saas_tenants WHERE id=$1', [tid])).rows[0].slug;
+      const scopePrefix = platform ? c.prefix + '/' : `${c.prefix}/tenants/${slug}/`;
+      objects = (await S.listObjects(scopePrefix))
+        .filter(o => platform ? !o.key.startsWith(`${c.prefix}/tenants/`) : true);
+    }
   } catch (e) { listError = e.message; }
   const present = objects ? new Set(objects.map(o => MU.canonical(`${publicUrl}/${o.key}`))) : null;
   const rows = (await query(
     `SELECT id, url, kind, bytes, source, created_by, created_at, lifecycle_status,
             orphaned_at, orphan_reason, retained_at, deleted_at, deleted_by, page_id
-       FROM media_assets ORDER BY created_at`)).rows;
+       FROM media_assets WHERE tenant_id=$1 ORDER BY created_at`, [tid])).rows;
   const registered = [];
   for (const r of rows) {
     const url = MU.canonical(r.url);
@@ -222,7 +259,7 @@ async function report(actor) {
       .filter(o => !known.has(MU.canonical(o.url)) && !refs.has(MU.canonical(o.url)));
   }
   const all = [...registered, ...unregistered];
-  return { summary, grace_hours: GRACE_HOURS, auto_delete_days: AUTO_DELETE_DAYS, notice_days: NOTICE_DAYS,
+  return { summary, grace_hours: policy.grace_hours, auto_delete_days: policy.auto_delete_days, notice_days: policy.notice_days,
     storage_ready: storageReady, list_error: listError,
     orphans: all, total_bytes: all.reduce((n, o) => n + Number(o.bytes || 0), 0),
     deletable: all.filter(o => o.deletable).length };
@@ -236,6 +273,9 @@ async function report(actor) {
  */
 async function deleteOrphans(actor, x = {}) {
   requirePerm(actor, 'settings.manage');
+  const tid = await SC.scopeOf(actor);
+  const platform = await SC.isPlatformScope(tid);
+  const policy = await policyFor({ query }, tid);
   if (x.confirm !== true) fail('deletion needs explicit confirmation');
   const reason = String(x.reason || '').trim().slice(0, 300);
   if (!reason) fail('deletion needs a reason');
@@ -245,12 +285,12 @@ async function deleteOrphans(actor, x = {}) {
   const S = require('./storage');
   const c = await S.effective();
   if (!(c.accessKeyId && c.secretAccessKey && (c.accountId || c.endpoint))) fail('storage is not configured', 503);
-  const refs = await collectReferences({ query });
-  const graceMs = GRACE_HOURS * 3600e3;
+  const refs = await collectReferences({ query }, tid);
+  const graceMs = policy.grace_hours * 3600e3;
   const deleted = [], skipped = [];
   const targets = [];
   if (ids.length) {
-    const rows = (await query('SELECT * FROM media_assets WHERE id = ANY($1)', [ids])).rows;
+    const rows = (await query('SELECT * FROM media_assets WHERE tenant_id=$1 AND id = ANY($2)', [tid, ids])).rows;
     for (const r of rows) targets.push({ id: r.id, url: r.url, created_at: r.created_at, status: r.lifecycle_status, retained: !!r.retained_at });
     for (const id of ids) if (!rows.some(r => Number(r.id) === id)) skipped.push({ id, why: 'not found' });
   }
@@ -263,20 +303,25 @@ async function deleteOrphans(actor, x = {}) {
     if (t.status === 'deleted') {
       // Registry cleanup for an already-deleted file (empty card): purge the row.
       await tx(async (db) => {
-        await db.query('DELETE FROM media_assets WHERE id=$1', [t.id]);
+        await db.query('DELETE FROM media_assets WHERE tenant_id=$1 AND id=$2', [tid, t.id]);
         await audit(db, actor, 'media.purge_deleted_record', { entityType: 'media_asset', entityId: t.id,
           before: { url }, meta: { reason } });
       });
       deleted.push(url); continue;
     }
     if (t.created_at && Date.now() - new Date(t.created_at) <= graceMs && x.force !== true) {
-      skipped.push({ url, why: `inside the ${GRACE_HOURS}h grace period` }); continue;
+      skipped.push({ url, why: `inside the ${policy.grace_hours}h grace period` }); continue;
     }
     const key = t.key || url.slice(c.publicUrl.length + 1);
-    if (!key.startsWith(c.prefix + '/') || key.includes('..')) { skipped.push({ url, why: 'outside the Hub folder' }); continue; }
+    const slug = platform ? null
+      : (await query('SELECT slug FROM saas_tenants WHERE id=$1', [tid])).rows[0].slug;
+    const inScope = platform
+      ? key.startsWith(c.prefix + '/') && !key.startsWith(`${c.prefix}/tenants/`)
+      : key.startsWith(`${c.prefix}/tenants/${slug}/`);
+    if (!inScope || key.includes('..')) { skipped.push({ url, why: platform ? 'outside the Hub folder' : 'outside your media folder' }); continue; }
     await S.deleteObject(key).catch(e => { if (!/404|NoSuchKey/i.test(e.message)) throw e; }); // missing object: registry cleanup
     await tx(async (db) => {
-      if (t.id) await db.query("UPDATE media_assets SET lifecycle_status='deleted', deleted_at=now(), deleted_by=$2 WHERE id=$1", [t.id, actor.label]);
+      if (t.id) await db.query("UPDATE media_assets SET lifecycle_status='deleted', deleted_at=now(), deleted_by=$3 WHERE tenant_id=$1 AND id=$2", [tid, t.id, actor.label]);
       await audit(db, actor, 'media.delete_orphan', { entityType: 'media_asset', entityId: t.id || key,
         before: { url, registered: !!t.id }, meta: { reason, forced: x.force === true } });
     });
@@ -290,6 +335,8 @@ async function deleteOrphans(actor, x = {}) {
  * or manually deleted. Unregistered objects are registered as retained. */
 async function keepOrphans(actor, x = {}) {
   requirePerm(actor, 'settings.manage');
+  const tid = await SC.scopeOf(actor);
+  const platform = await SC.isPlatformScope(tid);
   const ids = [...new Set((x.ids || []).map(Number).filter(Number.isInteger))].slice(0, 200);
   const keys = [...new Set((x.keys || []).map(String))].slice(0, 200);
   if (!ids.length && !keys.length) fail('nothing selected');
@@ -298,19 +345,24 @@ async function keepOrphans(actor, x = {}) {
   await tx(async (db) => {
     for (const id of ids) {
       const r = (await db.query(
-        `UPDATE media_assets SET retained_at=now(), retained_by=$2, expiry_notified_at=NULL
-          WHERE id=$1 AND lifecycle_status='orphaned' RETURNING url`, [id, actor.label])).rows[0];
+        `UPDATE media_assets SET retained_at=now(), retained_by=$3, expiry_notified_at=NULL
+          WHERE tenant_id=$1 AND id=$2 AND lifecycle_status='orphaned' RETURNING url`, [tid, id, actor.label])).rows[0];
       if (r) { kept.push(r.url); await audit(db, actor, 'media.keep_orphan', { entityType: 'media_asset', entityId: id, after: { url: r.url } }); }
     }
+    const slug = platform ? null
+      : (await db.query('SELECT slug FROM saas_tenants WHERE id=$1', [tid])).rows[0].slug;
     for (const key of keys) {
-      if (!key.startsWith(c.prefix + '/') || key.includes('..')) continue;
+      const inScope = platform
+        ? key.startsWith(c.prefix + '/') && !key.startsWith(`${c.prefix}/tenants/`)
+        : key.startsWith(`${c.prefix}/tenants/${slug}/`);
+      if (!inScope || key.includes('..')) continue;
       const url = `${c.publicUrl}/${key}`;
       const kind = /\.(mp4|webm)$/i.test(key) ? 'video' : /\.pdf$/i.test(key) ? 'document' : 'image';
       const r = (await db.query(
-        `INSERT INTO media_assets(url, kind, source, created_by, lifecycle_status, orphaned_at, orphan_reason, retained_at, retained_by)
-         VALUES ($1,$2,'orphan-report',$3,'orphaned',now(),'unregistered object retained by owner',now(),$3)
-         ON CONFLICT (tenant_id, url) DO UPDATE SET retained_at=now(), retained_by=$3, expiry_notified_at=NULL RETURNING id`,
-        [url, kind, actor.label])).rows[0];
+        `INSERT INTO media_assets(tenant_id, url, kind, source, created_by, lifecycle_status, orphaned_at, orphan_reason, retained_at, retained_by)
+         VALUES ($1,$2,$3,'orphan-report',$4,'orphaned',now(),'unregistered object retained by owner',now(),$4)
+         ON CONFLICT (tenant_id, url) DO UPDATE SET retained_at=now(), retained_by=$4, expiry_notified_at=NULL RETURNING id`,
+        [tid, url, kind, actor.label])).rows[0];
       kept.push(url);
       await audit(db, actor, 'media.keep_orphan', { entityType: 'media_asset', entityId: r.id, after: { url } });
     }
@@ -320,44 +372,60 @@ async function keepOrphans(actor, x = {}) {
 
 let lastTick = 0;
 /**
- * Scheduled cleanup (owner 6.100): an orphan unreferenced for AUTO_DELETE_DAYS
- * is deleted automatically, unless the owner retained it. The owner is
- * notified NOTICE_DAYS before. Referenced and recent files are never touched;
+ * Scheduled cleanup (owner 6.100), per tenant: an orphan unreferenced for
+ * that tenant's auto-delete days is deleted automatically, unless retained.
+ * The owner (platform admin, or the tenant's owner/admins) is notified
+ * notice-days before. Referenced and recent files are never touched;
  * references are re-checked immediately before deletion. Throttled to 6h.
+ * A tenant orphan is only ever judged by the tenant's own policy and usage
+ * sources; the platform policy cannot delete it.
  */
-async function tick(now = new Date()) {
-  if (Date.now() - lastTick < 6 * 3600e3 && lastTick) return { ran: false };
+async function tick(now = new Date(), force = false) {
+  if (!force && Date.now() - lastTick < 6 * 3600e3 && lastTick) return { ran: false };
   lastTick = Date.now();
   const { emit } = require('../../core/events');
   const { systemActor } = require('../../core/actor');
-  await refresh({ query }, 'scheduled scan');
-  const usage = await collectUsage({ query });
-  const refs = new Set(usage.keys());
-  const rows = (await query(
-    `SELECT * FROM media_assets WHERE lifecycle_status='orphaned' AND retained_at IS NULL
-       AND orphaned_at IS NOT NULL ORDER BY orphaned_at`)).rows;
+  const platform = await SC.platformTenantId();
+  const scopes = [platform, ...(await query(
+    `SELECT DISTINCT tenant_id FROM media_assets
+      WHERE lifecycle_status='orphaned' AND tenant_id <> $1`, [platform])).rows.map(r => Number(r.tenant_id))];
   let notified = 0, deleted = 0;
-  for (const r of rows) {
-    const url = MU.canonical(r.url);
-    if (refs.has(url)) continue; // re-referenced since marking; refresh reactivates
-    const ageDays = (now - new Date(r.orphaned_at)) / 86400e3;
-    if (ageDays >= AUTO_DELETE_DAYS - NOTICE_DAYS && ageDays < AUTO_DELETE_DAYS && !r.expiry_notified_at) {
-      await tx(async (db) => {
-        await emit(db, 'media.orphan_expiring', { aggregateType: 'media_asset', aggregateId: r.id,
-          payload: { media_id: Number(r.id), url, days_left: Math.ceil(AUTO_DELETE_DAYS - ageDays) },
-          idempotencyKey: `media.orphan_expiring:${r.id}:${new Date(r.orphaned_at).toISOString()}` });
-        await db.query('UPDATE media_assets SET expiry_notified_at=now() WHERE id=$1', [r.id]);
-      });
-      notified++;
-    }
-    if (ageDays >= AUTO_DELETE_DAYS && now - new Date(r.created_at) > GRACE_HOURS * 3600e3) {
-      const res = await deleteOrphans(systemActor('media-lifecycle'),
-        { confirm: true, reason: `scheduled cleanup: orphaned ${AUTO_DELETE_DAYS} days without owner retention`, ids: [r.id] })
-        .catch(() => ({ deleted: [] }));
-      deleted += res.deleted.length;
+  for (const tid of scopes) {
+    const policy = await policyFor({ query }, tid);
+    await refresh({ query }, 'scheduled scan', tid);
+    const refs = await collectReferences({ query }, tid);
+    const rows = (await query(
+      `SELECT * FROM media_assets WHERE tenant_id=$1 AND lifecycle_status='orphaned'
+         AND retained_at IS NULL AND orphaned_at IS NOT NULL AND deleted_at IS NULL
+       ORDER BY orphaned_at`, [tid])).rows;
+    for (const r of rows) {
+      const url = MU.canonical(r.url);
+      if (refs.has(url)) continue;
+      const ageDays = (now - new Date(r.orphaned_at)) / 86400e3;
+      if (ageDays >= policy.auto_delete_days - policy.notice_days
+          && ageDays < policy.auto_delete_days && !r.expiry_notified_at) {
+        await tx(async (db) => {
+          await emit(db, 'media.orphan_expiring', { aggregateType: 'media_asset', aggregateId: r.id,
+            payload: { media_id: Number(r.id), url, tenant_id: tid,
+              days_left: Math.ceil(policy.auto_delete_days - ageDays) },
+            idempotencyKey: `media.orphan_expiring:${r.id}:${new Date(r.orphaned_at).toISOString()}` });
+          await db.query('UPDATE media_assets SET expiry_notified_at=now() WHERE tenant_id=$1 AND id=$2', [tid, r.id]);
+        });
+        notified++;
+      }
+      if (ageDays >= policy.auto_delete_days
+          && now - new Date(r.created_at) > policy.grace_hours * 3600e3) {
+        const sys = tid === platform ? systemActor('media-lifecycle')
+          : { ...systemActor('media-lifecycle'), tenant_id: tid, tenantAudit: true };
+        const res = await deleteOrphans(sys,
+          { confirm: true, force: true,
+            reason: `scheduled cleanup: orphaned ${policy.auto_delete_days} days without retention`,
+            ids: [r.id] }).catch(() => ({ deleted: [] }));
+        deleted += res.deleted.length;
+      }
     }
   }
   return { ran: true, notified, deleted };
 }
 
-module.exports = { extractUrls, collectReferences, refresh, refreshSoon, report, deleteOrphans, keepOrphans, tick, collectUsage, GRACE_HOURS, AUTO_DELETE_DAYS, NOTICE_DAYS };
+module.exports = { extractUrls, collectReferences, refresh, refreshSoon, report, deleteOrphans, keepOrphans, tick, collectUsage, policyFor, GRACE_HOURS, AUTO_DELETE_DAYS, NOTICE_DAYS };

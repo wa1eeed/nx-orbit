@@ -7,6 +7,7 @@ const { audit } = require('../../core/audit');
 const { FORMATS } = require('../../core/schema');
 const { HttpError } = require('../../lib/http');
 const L = require('../landing/service');
+const SC = require('../content/scope');
 
 const KINDS = ['image', 'video', 'document'];
 function dim(v) {
@@ -23,7 +24,11 @@ async function register(actor, x = {}, source = actor.channel || 'api', opts = {
   if (x.url) x = { ...x, url: S.canonicalUrl(x.url) };
   if (!x.url || !FORMATS.media(String(x.url))) throw new HttpError(400, 'url must be on the media bucket (R2) or a site /assets/ path', 'bad_request');
   if (!KINDS.includes(x.kind)) throw new HttpError(400, `kind must be one of ${KINDS.join(', ')}`, 'bad_request');
+  // `alt` is the admin editor's field name; alt_ar/alt_en are the registry's.
+  if (x.alt && !x.alt_ar) x = { ...x, alt_ar: x.alt };
+  if (x.alt && !x.alt_en) x = { ...x, alt_en: x.alt };
   if (x.kind === 'image' && !x.alt_ar && !x.alt_en) throw new HttpError(400, 'images need alt text', 'bad_request');
+  if (actor.tenant_id && x.page) throw new HttpError(400, 'page belongs to the platform landing pages', 'bad_request');
   const w = dim(x.width), h = dim(x.height);
   // A file on our bucket must exist (e.g. after a get_media_upload_url PUT); size is recorded.
   const bytes = opts.stored ? undefined : await S.objectBytes(x.url);
@@ -31,28 +36,31 @@ async function register(actor, x = {}, source = actor.channel || 'api', opts = {
   const row = await tx(async (db) => {
     const pageId = x.page ? (await L.pageRow(db, x.page)).id : null;
     const { rows } = await db.query(`INSERT INTO media_assets(tenant_id, url, kind, alt_ar, alt_en, width, height, page_id, source, created_by) VALUES (COALESCE($10,(SELECT id FROM saas_tenants WHERE slug='orbit')),$1,$2,$3,$4,$5,$6,$7,$8,$9)
-      ON CONFLICT (tenant_id, url) DO UPDATE SET alt_ar=COALESCE($3, media_assets.alt_ar), alt_en=COALESCE($4, media_assets.alt_en), width=COALESCE($5, media_assets.width), height=COALESCE($6, media_assets.height), page_id=COALESCE($7, media_assets.page_id) RETURNING *`,
+      ON CONFLICT (tenant_id, url) DO UPDATE SET alt_ar=COALESCE($3, media_assets.alt_ar), alt_en=COALESCE($4, media_assets.alt_en), width=COALESCE($5, media_assets.width), height=COALESCE($6, media_assets.height), page_id=COALESCE($7, media_assets.page_id), lifecycle_status='active', deleted_at=NULL, deleted_by=NULL, orphaned_at=NULL, orphan_reason=NULL RETURNING *`,
       [x.url, x.kind, x.alt_ar || null, x.alt_en || null, w, h, pageId, source, actor.label, actor.tenant_id || null]);
     await audit(db, actor, 'media.register', { entityType: 'media_asset', entityId: rows[0].id, after: { url: x.url } });
     return rows[0];
   });
-  if (bytes) { await query('UPDATE media_assets SET bytes=$2 WHERE id=$1', [row.id, bytes]); row.bytes = bytes; }
+  if (bytes) { await query('UPDATE media_assets SET bytes=$3 WHERE tenant_id=$1 AND id=$2', [row.tenant_id, row.id, bytes]); row.bytes = bytes; }
   return row;
 }
 
 async function list(actor, x = {}) {
   requirePerm(actor, 'landing.read');
-  const args = []; let where = '';
+  const tid = await SC.scopeOf(actor);
+  const args = [tid]; let where = ' AND tenant_id=$1';
   if (x.page) { args.push((await L.pageRow({ query }, x.page)).id); where += ` AND page_id=$${args.length}`; }
   if (x.kind) { args.push(String(x.kind)); where += ` AND kind=$${args.length}`; }
   const limit = Math.min(Math.max(parseInt(x.limit, 10) || 50, 1), 200);
   // Displayed/approved tab (owner 6.100): orphaned and deleted records live
   // in the orphan tab, never as empty cards here or in media pickers.
-  const lifecycle = ['active', 'orphaned', 'deleted'].includes(x.lifecycle) ? x.lifecycle : 'active';
-  args.push(lifecycle);
-  const rows = (await query(`SELECT * FROM media_assets WHERE lifecycle_status=$${args.length} ${where} ORDER BY created_at DESC LIMIT ${limit}`, args)).rows;
+  const tab = { displayed: 'active', active: 'active', orphans: 'orphaned', orphaned: 'orphaned', deleted: 'deleted' }[x.tab || x.lifecycle];
+  const lifecycle = tab === undefined && (x.tab === 'all' || x.lifecycle === 'all') ? null : tab || 'active';
+  if (lifecycle) { args.push(lifecycle); where += ` AND lifecycle_status=$${args.length}`; }
+  if (lifecycle !== 'deleted') where += ' AND deleted_at IS NULL';
+  const rows = (await query(`SELECT * FROM media_assets WHERE true ${where} ORDER BY created_at DESC LIMIT ${limit}`, args)).rows;
   const MU = require('../../core/media-url');
-  const usage = await require('./lifecycle').collectUsage({ query }).catch(() => new Map());
+  const usage = await require('./lifecycle').collectUsage({ query }, tid).catch(() => new Map());
   return { items: rows.map(r => ({ ...r, usages: usage.get(MU.canonical(r.url)) || [] })) };
 }
 

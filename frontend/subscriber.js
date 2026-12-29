@@ -2,7 +2,8 @@
  * Vanilla JS, no build step. DOM built with createElement/textContent only:
  * no server or user data is ever parsed as HTML.
  * The panel mirrors the super-admin dashboard, scoped to the subscriber's
- * business: overview statistics, content (blog/calendar/social/media),
+ * business: overview statistics, content (blog/calendar/social/media —
+ * the admin pages copied verbatim, see the content parity block),
  * sales (orders, services, products, subscriptions, bookings, leads,
  * customers), marketing (analytics, tracking links, campaigns,
  * verification), affiliate partners, finance, subscription billing,
@@ -154,8 +155,16 @@
     ai_key_missing: 'اربط مفتاح الذكاء حقك أولًا عشان تشتغل محادثة التصميم.',
     ai_key_invalid: 'المفتاح مرفوض من المزود. تأكد منه ومن اسم النموذج ثم حاول مرة أخرى.',
   };
-  const errText = (e) => (e && ERR_AR[e.code]) || (e && e.message) || 'حدث خطأ غير متوقع. حاول مرة أخرى.';
-  const errBox = (e) => h('div', { class: 'alert err', role: 'alert' }, errText(e));
+  const errText = (e) => (e && ERR_AR[e.code]) || (e && e.status === 409
+    ? 'تعذّر إتمام الإجراء لأن حالة السجل تغيّرت أو لا تسمح به الآن. حدّث الصفحة وراجع الحالة ثم أعد المحاولة.'
+    : (e && e.message) || 'حدث خطأ غير متوقع. حاول مرة أخرى.');
+  function errBox(e) {
+    const details = (e && e.details && (Array.isArray(e.details) ? e.details : e.details.critical_issues)) || [];
+    const ar = e && (ERR_AR[e.code] || e.status === 409);
+    return h('div', { class: 'msg err', role: 'alert' }, h('strong', null, errText(e)),
+      ar && e.message && e.message !== errText(e) ? h('div', { class: 'small muted nx-err-detail', dir: 'ltr' }, e.message) : null,
+      details.length ? h('ul', { class: 'issues' }, details.slice(0, 20).map(d => h('li', null, String(d)))) : null);
+  }
   const itemsOf = (d, ...keys) => {
     if (Array.isArray(d)) return d;
     for (const k of ['items', ...keys]) if (d && Array.isArray(d[k])) return d[k];
@@ -224,7 +233,7 @@
     { key: 'forms', label: 'النماذج', icon: 'forms', href: '#/forms',
       desc: 'نماذج مخصصة بحقولك، وردودها محفوظة عندك.' },
     { key: 'integrations', label: 'التكاملات والبكسلات', icon: 'plug', href: '#/integrations',
-      desc: 'Webhooks وبكسلات إعلاناتك وربط Buffer وقنواته.' },
+      desc: 'Webhooks وبكسلات إعلاناتك ومدة الإسناد.' },
     { key: 'commands', label: 'الأوامر', icon: 'bolt', href: '#/commands',
       desc: 'اطلب عملًا من مساعدك المرتبط بلوحتك وتابع تنفيذه وتقريره.' },
     { key: 'design', label: 'تصميم الصفحة بالذكاء', icon: 'palette', href: '#/design',
@@ -533,7 +542,7 @@
       h('tbody', null, rows)));
   }
   const td = (label, ...kids) => h('td', { 'data-label': label }, kids);
-  const fld = (label, el, hint) => h('label', { class: 'f' }, h('span', null, label), el,
+  const fld = (label, el, hint, req) => h('label', { class: 'f' }, h('span', null, label, req ? h('b', { class: 'req', 'aria-hidden': 'true' }, ' *') : null), el,
     hint ? h('small', null, hint) : null);
   const textIn = (v, ph, ltr) => h('input', { type: 'text', value: v || '', placeholder: ph || null, class: ltr ? 'ltr' : null });
   const numIn = (v, ph) => h('input', { type: 'number', min: 0, step: '0.01', value: v == null ? '' : v, placeholder: ph || null, class: 'ltr' });
@@ -736,27 +745,10 @@
           'العمولة لا تُحتسب إلا على طلب مدفوع ومؤكد.'),
         h('span', { class: 'spacer' }), h('span', { class: 'btn sm' }, 'راجعها')));
     }
-    // next publishing tiles (admin cd-tiles pattern), tenant content only
-    const up = (d.upcoming_content || []);
-    const tile = (title, ic, href, item) => h('button', { type: 'button',
-      class: 'cd-tile ' + (item ? 'cd-scheduled' : 'cd-empty'), onclick: () => { location.hash = href; } },
-      h('span', { class: 'cd-ringbox' }, (() => {
-        const svg = document.createElementNS(SVGNS, 'svg');
-        svg.setAttribute('viewBox', '0 0 40 40'); svg.setAttribute('class', 'cd-ring');
-        svg.setAttribute('aria-hidden', 'true');
-        const bg = document.createElementNS(SVGNS, 'circle');
-        for (const [k, v] of Object.entries({ cx: 20, cy: 20, r: 17, fill: 'none', pathLength: 100, class: 'bg' })) bg.setAttribute(k, v);
-        svg.appendChild(bg); return svg;
-      })(), icon(ic)),
-      h('span', { class: 'cd-tile-b' },
-        h('span', { class: 'cd-tile-t' }, title),
-        h('span', { class: 'cd-mini' }, item
-          ? fmtDate(item.publish_at || item.planned_for) : 'لا يوجد شيء مجدول'),
-        item ? h('span', { class: 'cd-tile-x', dir: 'auto' }, item.title || 'موضوع يختاره المنفّذ') : null));
-    main.appendChild(h('div', { class: 'cd-tiles' },
-      tile('مقال الموقع', 'book', '#/blog', up.find(c => c.stream === 'blog')),
-      tile('مشاركة المقالات', 'repeat', '#/social', up.find(c => c.stream === 'blog_social')),
-      tile('السوشال ميديا', 'device-mobile', '#/social', up.find(c => c.stream === 'social'))));
+    // Next-publishing tiles: the admin overview cdFlows, tenant data only.
+    const nx = ['blog', 'social', 'content-calendar'].some(k => moduleEnabled(k) !== false)
+      ? await cdNext().catch(() => null) : null;
+    if (nx) main.appendChild(cdFlows(nx, ['blog', 'blog_social', 'social']));
     const allZero = (!o.traffic || !o.traffic.visits) && (!o.leads || !o.leads.month) &&
       (!o.orbit || (!o.orbit.orders_30d && !o.orbit.inquiries_30d && !o.orbit.bookings_upcoming));
     if (allZero) main.appendChild(h('div', { class: 'attn-bar' }, icon('info-circle'),
@@ -1080,434 +1072,1031 @@
     });
   }
 
-  async function viewBlog() {
-    await section('blog', 'المدونة', 'مقالاتك المنشورة على صفحة منشأتك. المسودة لا تظهر للعملاء.',
-      h('a', { class: 'btn', href: pageUrl() + '/blog', target: '_blank', rel: 'noopener' },
-        icon('external-link'), 'مدونتي'), async (main) => {
-      let items = itemsOf(await api('GET', '/api/app/blog'));
-      const wrap = h('div'), formWrap = h('div');
-      const renderList = () => {
-        clear(wrap);
-        if (!items.length) {
-          wrap.appendChild(emptyCard('book', 'لا مقالات بعد',
-            'اكتب أول مقال وارفعه منشورًا ليظهر في مدونة صفحتك ويجلب عملاء من البحث.'));
-          return;
-        }
-        wrap.appendChild(dataTable(['العنوان', 'التصنيف', 'الحالة', 'النشر', 'إجراءات'],
-          items.map(a => h('tr', null,
-            td('العنوان', h('b', null, a.title),
-              h('div', { class: 'mono small muted', dir: 'ltr' }, a.slug)),
-            td('التصنيف', a.category || '—'),
-            td('الحالة', flowBadge(a.status === 'draft' ? 'planned' : a.status)),
-            td('النشر', fmtDay(a.publish_at)),
-            td('إجراءات', h('div', { class: 'row' },
-              a.status === 'published'
-                ? h('a', { class: 'btn sm', href: `${pageUrl()}/blog/${a.slug}`, target: '_blank', rel: 'noopener' }, 'عرض')
-                : null,
-              h('button', { class: 'btn sm', type: 'button', onclick: () => showForm(a) }, icon('pencil'), 'تحرير'),
-              workflowBtns({ ...a, status: a.status === 'draft' ? 'planned' : a.status }),
-              h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
-                if (!confirm(`حذف مقال «${a.title}»؟`)) return;
-                try { await api('DELETE', `/api/app/blog/${a.id}`); toast('حُذف المقال.'); route(); }
-                catch (e) { toast(errText(e), true); }
-              } }, icon('trash'), 'حذف')))))));
-      };
-      const showForm = (a) => {
-        const editing = a && a.id;
-        const dt = a && a.publish_at ? new Date(a.publish_at).toISOString().slice(0, 16) : '';
-        const { card } = formCard(editing ? `تحرير: ${a.title}` : 'مقال جديد', [
-          { key: 'title', label: 'العنوان بالعربية', value: a && a.title, wide: true },
-          { key: 'title_en', label: 'العنوان بالإنجليزية', value: a && a.title_en, ltr: true, wide: true },
-          { key: 'slug', label: 'الرابط المختصر (إنجليزي)', value: a && a.slug, ltr: true,
-            hint: 'يظهر في رابط المقال. اتركه فارغًا ليُنشأ من العنوان الإنجليزي.' },
-          { key: 'category', label: 'التصنيف', value: a && a.category },
-          { key: 'status', label: 'الحالة', type: 'select', value: (a && a.status) || 'draft',
-            options: [['draft', 'مسودة — لا تظهر'], ['scheduled', 'مجدولة للنشر'],
-              ['published', 'منشورة الآن']] },
-          { key: 'publish_at', label: 'وقت النشر (للمجدولة)', type: 'datetime', value: dt },
-          { key: 'cover_url', label: 'رابط صورة الغلاف', value: a && a.cover_url, ltr: true, wide: true,
-            hint: 'ارفع الصورة من مكتبة الصور والمقاطع ثم الصق رابطها هنا.' },
-          { key: 'excerpt_ar', label: 'ملخص بالعربية', type: 'textarea', wide: true, value: a && a.excerpt_ar },
-          { key: 'body_ar', label: 'نص المقال بالعربية', type: 'textarea', wide: true, value: a && a.body_ar,
-            hint: 'سطر فارغ بين الفقرات. يُعرض كما هو في صفحتك.' },
-          { key: 'body_en', label: 'نص المقال بالإنجليزية', type: 'textarea', ltr: true, wide: true, value: a && a.body_en },
-        ], editing ? 'حفظ المقال' : 'إنشاء المقال', async (v) => {
-          if (!v.title) throw new Error('أدخل عنوان المقال.');
-          v.slug = slugify(v.slug) || slugify(v.title_en) || `article-${Date.now().toString(36)}`;
-          if (v.publish_at) v.publish_at = new Date(v.publish_at).toISOString();
-          else delete v.publish_at;
-          if (editing) v.id = a.id;
-          await api('PUT', '/api/app/blog', v);
-          toast('حُفظ المقال.'); clear(formWrap);
-          items = itemsOf(await api('GET', '/api/app/blog')); renderList();
-        });
-        clear(formWrap).appendChild(card);
-        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      };
-      const byStatus = (st) => items.filter(a => a.status === st).length;
-      main.appendChild(statStrip([
-        ['clock', 'التشغيل القادم', items.find(a => a.status === 'scheduled') ? fmtDate(items.find(a => a.status === 'scheduled').publish_at) : 'لا شيء مجدول'],
-        ['check', 'ينتظر اعتمادك', num(byStatus('draft'))],
-        ['calendar', 'جاهز ومجدول', num(byStatus('scheduled'))],
-        ['book', 'منشور', num(byStatus('published'))]]));
-      main.appendChild(howCard(null, [
-        'المسودة لا تظهر لعملائك، والمجدولة تُنشر في وقتها، والمنشورة ظاهرة في مدونة صفحتك.',
-        'اكتب مقالًا بنفسك أو خطط موضوعًا في تقويم المحتوى.']));
-      main.appendChild(tabsRow([['articles', 'المقالات'], ['social', 'النشر في السوشال'],
-        ['guide', 'التعليمات'], ['log', 'السجل'], ['settings', 'الإعدادات']], 'articles',
-        (k) => { location.hash = { social: '#/social', guide: '#/calendar',
-          log: '#/audit', settings: '#/settings' }[k] || '#/blog'; }));
-      main.appendChild(h('div', { class: 'row', style: 'margin-bottom:16px' },
-        h('button', { class: 'btn primary', type: 'button', onclick: () => showForm(null) },
-          icon('plus'), 'مقال جديد')));
-      main.appendChild(formWrap); main.appendChild(wrap); renderList();
+  // ==================== content parity: copied from the admin panel ====================
+  // The subscriber content pages below are the admin pages themselves (same
+  // structure, classes, order, dialogs and workflow), copied because admin.js
+  // is not loaded here and must not be edited from this side. Only the API
+  // base (/api/app/...), the hash routes, shell() arity and tenant wording
+  // differ; plan/role gates stay visible as locks with an upgrade prompt.
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  // Admin permission names mapped onto the tenant plan + role: content/media
+  // writing follows the module, approval and settings follow the role.
+  const can = (p) => {
+    const role = (S.me && S.me.user && S.me.user.role) || 'staff';
+    const mgr = role === 'owner' || role === 'admin';
+    const anyContent = ['blog', 'social', 'content-calendar'].some(k => moduleEnabled(k) !== false);
+    if (p === 'content.write') return anyContent;
+    if (p === 'content.approve' || p === 'content.manage') return mgr && anyContent;
+    if (p === 'media.write') return moduleEnabled('media') !== false || anyContent;
+    if (p === 'settings.manage') return mgr;
+    return mgr;
+  };
+  // Plan gate for the copied views (they build their own shell like admin):
+  // a locked module shows the same lock + upgrade hero as every other page.
+  const ctGate = (key) => {
+    if (moduleEnabled(key) === false) { lockedView(modByKey(key)); return true; }
+    return false;
+  };
+  const badge = (s, label) => h('span', { class: 'badge ' + s }, label || STATUS_AR[s] || s);
+  async function act(fn, okMsg, slot) {
+    if (slot) clear(slot);
+    try { const r = await fn(); if (okMsg) toast(okMsg); return r; } catch (e) {
+      if (e.status === 401) return null;
+      if (slot) { slot.appendChild(errBox(e)); if (e.code === 'money_attached' || e.code === 'on_hold') toast(errText(e), true); }
+      else toast(errText(e), true);
       return null;
+    }
+  }
+  function dialog(title, body, onOk, okLabel) {
+    const err = h('div');
+    const dlg = h('dialog', null, h('form', { method: 'dialog', onsubmit: async (e) => {
+      e.preventDefault();
+      const r = await act(() => onOk(), null, err);
+      if (r !== null && r !== undefined) dlg.close();
+    } }, h('div', { class: 'dlg-head' }, h('h2', null, title), h('button', { class: 'dlg-x', type: 'button', 'aria-label': 'إغلاق', onclick: () => dlg.close() }, icon('x'))),
+      h('div', { class: 'dlg-body' }, err, body), h('div', { class: 'row end dlg-foot' },
+      ['إغلاق', 'تم'].includes(okLabel) ? null : h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'إلغاء'), h('button', { class: 'btn primary', type: 'submit' }, okLabel || 'حفظ'))));
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.appendChild(dlg); dlg.showModal();
+    return dlg;
+  }
+  async function copy(text) { try { await navigator.clipboard.writeText(text); toast('نُسخ'); } catch (_) { toast(text); } }
+  function copyRow(text) { return h('div', { class: 'copyrow' }, h('div', { class: 'mono' }, text), h('button', { class: 'btn sm', type: 'button', onclick: () => copy(text) }, icon('copy'), 'نسخ')); }
+  function secretInput(meta, id, ph, revealFn) {
+    const set = meta && meta.set;
+    const inp = h('input', { type: 'password', class: 'ltr', autocomplete: 'off', spellcheck: 'false', placeholder: ph || '' });
+    const shown = h('input', { type: 'text', class: 'ltr mono sec-shown', readonly: true, value: set ? `••••••••••••••••${meta.last4 || ''}` : '', 'aria-label': 'القيمة المحفوظة' });
+    const wrap = h('div', { class: 'sec-field' + (set ? ' is-set' : ' is-new') });
+    Object.defineProperty(wrap, 'value', { get: () => (wrap.classList.contains('is-new') ? inp.value.trim() : ''), configurable: true });
+    let timer = null;
+    const hide = () => { clearTimeout(timer); shown.value = `••••••••••••••••${meta.last4 || ''}`; eyeBtn.replaceChildren(icon('eye')); eyeBtn.title = 'إظهار'; shown.type = 'text'; wrap.classList.remove('revealed'); };
+    const eyeBtn = h('button', { type: 'button', class: 'btn sm sec-btn', title: 'إظهار', 'aria-label': 'إظهار المفتاح', onclick: async (e) => {
+      e.preventDefault();
+      if (wrap.classList.contains('revealed')) return hide();
+      const pw = await askPassword(); if (!pw) return;
+      const r = await act(() => revealFn ? revealFn(pw) : api('POST', '/api/app/content/connections/secrets/reveal', { id, password: pw }));
+      if (!r) return;
+      shown.value = r.value; wrap.classList.add('revealed'); eyeBtn.replaceChildren(icon('eye-off')); eyeBtn.title = 'إخفاء';
+      timer = setTimeout(hide, 60000);
+    } }, icon('eye'));
+    const copyBtn = h('button', { type: 'button', class: 'btn sm sec-btn sec-copy', title: 'نسخ', onclick: async (e) => { e.preventDefault(); try { await navigator.clipboard.writeText(shown.value); toast('نُسخ'); } catch (_) { shown.select(); } } }, icon('copy'));
+    const typeEye = h('button', { type: 'button', class: 'btn sm sec-btn', title: 'إظهار ما تكتب', onclick: (e) => { e.preventDefault(); inp.type = inp.type === 'password' ? 'text' : 'password'; typeEye.replaceChildren(icon(inp.type === 'password' ? 'eye' : 'eye-off')); } }, icon('eye'));
+    const changeBtn = h('button', { type: 'button', class: 'btn sm', onclick: (e) => { e.preventDefault(); hide(); wrap.classList.remove('is-set'); wrap.classList.add('is-new'); inp.focus(); } }, icon('pencil'), 'تغيير');
+    const cancelBtn = h('button', { type: 'button', class: 'btn sm', onclick: (e) => { e.preventDefault(); inp.value = ''; wrap.classList.remove('is-new'); wrap.classList.add('is-set'); } }, 'إلغاء');
+    wrap.append(
+      set ? h('div', { class: 'sec-row sec-saved' }, h('span', { class: 'sec-badge' }, icon('lock'), ' محفوظ'), shown, eyeBtn, copyBtn, changeBtn) : '',
+      h('div', { class: 'sec-row sec-edit' }, inp, typeEye, set ? cancelBtn : null));
+    return wrap;
+  }
+  function askPassword() {
+    return new Promise((resolve) => {
+      const pw = h('input', { type: 'password', autocomplete: 'current-password', required: true });
+      let done = false;
+      const dlg = dialog('تأكيد كلمة المرور', [h('p', { class: 'small muted' }, 'لإظهار مفتاح محفوظ أكّد كلمة مرور حسابك. يُسجَّل الإظهار في سجل التدقيق، ويُخفى المفتاح تلقائياً بعد دقيقة.'), fld('كلمة المرور', pw)],
+        async () => { done = true; resolve(pw.value); return true; }, 'إظهار');
+      const end = () => { if (!done) resolve(null); };
+      if (dlg && dlg.addEventListener) dlg.addEventListener('close', end); else setTimeout(() => {}, 0);
+      setTimeout(() => pw.focus(), 50);
     });
   }
-  async function viewCalendar() {
-    await section('content-calendar', 'تقويم المحتوى',
-      'كل محتواك المخطط والمراجَع والمجدول والمنشور — عرض شهري وأسبوعي وقائمة، نفس تقويم لوحة الإدارة.',
-      null, async (main) => {
-      const d = await api('GET', '/api/app/calendar');
-      const items = itemsOf(d);
-      let mode = 'month', cursor = new Date(), fStream = 'all', fStatus = 'all', q = '';
-      const formWrap = h('div');
-      const dayOf = (c) => String(c.planned_for || c.publish_at || c.created_at || '').slice(0, 10);
-      const filtered = () => searchFilter(items.filter(c =>
-        (fStream === 'all' || c.stream === fStream) &&
-        (fStatus === 'all' || c.status === fStatus)), q, ['title', 'text', 'channel']);
-      const addForm = (day) => {
-        const { card } = formCard('عنصر محتوى جديد', [
-          { key: 'title', label: 'العنوان', wide: true },
-          { key: 'stream', label: 'النوع', type: 'select',
-            options: [['blog', 'مقال مدونة'], ['social', 'منشور سوشال']] },
-          { key: 'channel', label: 'القناة (للسوشال)', type: 'select',
-            options: [['', '—'], ['x', 'X'], ['instagram', 'إنستغرام'], ['tiktok', 'تيك توك'],
-              ['linkedin', 'لينكدإن'], ['facebook', 'فيسبوك'], ['youtube', 'يوتيوب']] },
-          { key: 'scheduled_at', label: 'الموعد المخطط', type: 'datetime',
-            value: day ? `${day}T09:00` : '' },
-          { key: 'body_ar', label: 'النص أو الملخص', type: 'textarea', wide: true },
-        ], 'إضافة للتقويم', async (v) => {
-          if (!v.title) throw new Error('أدخل العنوان.');
-          if (v.scheduled_at) v.scheduled_at = new Date(v.scheduled_at).toISOString();
-          if (v.stream === 'social') await api('PUT', '/api/app/social/posts',
-            { text: v.body_ar || v.title, channel: v.channel || 'x',
-              publish_at: v.scheduled_at || undefined,
-              status: v.scheduled_at ? 'scheduled' : 'planned' });
-          else await api('PUT', '/api/app/blog', { title: v.title, body_ar: v.body_ar,
-            status: v.scheduled_at ? 'scheduled' : 'draft',
-            publish_at: v.scheduled_at || undefined,
-            slug: `article-${Date.now().toString(36)}` });
-          toast('أُضيف إلى تقويمك.'); route();
-        }, 'يبدأ مخططًا، ثم يمر بالمراجعة والاعتماد والجدولة حتى النشر — نفس سير المحتوى في لوحة الإدارة.');
-        clear(formWrap).appendChild(card); card.scrollIntoView({ behavior: 'smooth' });
-      };
-      const itemCard = (c) => h('div', { class: 'card' },
-        h('div', { class: 'row' },
-          h('span', { class: 'badge info' }, c.stream === 'social' ? 'سوشال' : 'مدونة'),
-          c.channel ? h('span', { class: 'badge' }, c.channel) : null,
-          flowBadge(c.status)),
-        h('b', { style: 'display:block;margin-top:8px' }, c.title),
-        c.text ? h('p', { class: 'small muted' }, String(c.text).slice(0, 140)) : null,
-        h('small', { class: 'muted' }, fmtDate(c.publish_at || c.planned_for || c.created_at)),
-        workflowBtns(c),
-        h('div', { class: 'row' },
-          h('a', { class: 'btn sm', href: c.stream === 'social' ? '#/social' : '#/blog' },
-            'فتح في قسمه')));
-      const wrap = h('div');
-      const draw = () => {
-        clear(wrap);
-        const list = filtered();
-        const search = h('input', { type: 'search', placeholder: 'ابحث في المحتوى…',
-          'aria-label': 'بحث في المحتوى', value: q });
-        search.addEventListener('input', () => { q = search.value; draw(); });
-        const streamSel = selIn([['all', 'كل الأنواع'], ['blog', 'مدونة'], ['social', 'سوشال']], fStream);
-        streamSel.addEventListener('change', () => { fStream = streamSel.value; draw(); });
-        const statusSel = selIn([['all', 'كل الحالات'], ['planned', 'مخطط'],
-          ['in_progress', 'قيد العمل'], ['review', 'بانتظار المراجعة'],
-          ['approved', 'معتمد'], ['scheduled', 'مجدول'], ['published', 'منشور'],
-          ['failed', 'فشل']], fStatus);
-        statusSel.addEventListener('change', () => { fStatus = statusSel.value; draw(); });
-        wrap.appendChild(toolbar(
-          h('button', { class: 'btn primary', type: 'button', onclick: () => addForm(null) },
-            icon('plus'), 'عنصر جديد'),
-          tabsRow([['month', 'شهري'], ['week', 'أسبوعي'], ['list', 'قائمة']], mode,
-            (k) => { mode = k; draw(); }),
-          search, streamSel, statusSel));
-        if (mode === 'list') {
-          if (!list.length) {
-            wrap.appendChild(emptyCard('calendar-event', 'لا محتوى مطابق',
-              'غيّر الفلاتر أو أضف عنصر محتوى جديدًا.'));
-            return;
-          }
-          const groups = new Map();
-          for (const c of list) {
-            const day = dayOf(c) || 'بدون موعد';
-            if (!groups.has(day)) groups.set(day, []);
-            groups.get(day).push(c);
-          }
-          for (const [day, rows] of [...groups.entries()].sort()) {
-            wrap.appendChild(h('h3', { class: 'cal-day' },
-              day === 'بدون موعد' ? day : fmtDay(day)));
-            wrap.appendChild(h('div', { class: 'grid3' }, rows.map(itemCard)));
-          }
-          return;
-        }
-        const byDay = new Map();
-        for (const c of list) {
-          const day = dayOf(c);
-          if (!byDay.has(day)) byDay.set(day, []);
-          byDay.get(day).push(c);
-        }
-        const iso = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-        let start, count, title;
-        if (mode === 'month') {
-          start = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
-          start.setDate(start.getDate() - start.getDay());
-          count = 42;
-          title = cursor.toLocaleDateString('ar-SA-u-nu-latn', { month: 'long', year: 'numeric' });
-        } else {
-          start = new Date(cursor); start.setDate(start.getDate() - start.getDay());
-          count = 7;
-          title = `أسبوع ${fmtDay(iso(start))}`;
-        }
-        const step = mode === 'month'
-          ? (n) => { cursor = new Date(cursor.getFullYear(), cursor.getMonth() + n, 1); draw(); }
-          : (n) => { cursor = new Date(cursor); cursor.setDate(cursor.getDate() + 7 * n); draw(); };
-        wrap.appendChild(toolbar(
-          h('button', { class: 'btn sm', type: 'button', onclick: () => step(-1) }, 'السابق'),
-          h('b', { class: 'grow' }, title),
-          h('button', { class: 'btn sm', type: 'button',
-            onclick: () => { cursor = new Date(); draw(); } }, 'اليوم'),
-          h('button', { class: 'btn sm', type: 'button', onclick: () => step(1) }, 'التالي')));
-        const grid = h('div', { class: 'cal-grid' },
-          ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']
-            .map(x => h('div', { class: 'cal-dow' }, x)));
-        const today = iso(new Date());
-        for (let i = 0; i < count; i++) {
-          const dt = new Date(start); dt.setDate(start.getDate() + i);
-          const day = iso(dt);
-          const cell = h('div', { class: 'cal-cell' +
-              (mode === 'month' && dt.getMonth() !== cursor.getMonth() ? ' out' : '') +
-              (day === today ? ' today' : '') },
-            h('div', { class: 'row' }, h('span', { class: 'dnum grow' }, num(dt.getDate())),
-              h('button', { class: 'btn sm', type: 'button', title: 'إضافة في هذا اليوم',
-                'aria-label': `إضافة محتوى في ${day}`, onclick: () => addForm(day) }, '+')));
-          for (const c of (byDay.get(day) || []).slice(0, 4)) {
-            cell.appendChild(h('button', { class: 'cal-chip ' + c.stream, type: 'button',
-              title: `${c.title} — ${FLOW_AR[c.status] || STATUS_AR[c.status] || c.status}`,
-              onclick: () => {
-                clear(formWrap).appendChild(itemCard(c));
-                formWrap.scrollIntoView({ behavior: 'smooth' });
-              } }, c.title));
-          }
-          const extra = (byDay.get(day) || []).length - 4;
-          if (extra > 0) cell.appendChild(h('small', { class: 'muted' }, `+${num(extra)} أخرى`));
-          grid.appendChild(cell);
-        }
-        wrap.appendChild(grid);
-      };
-      main.appendChild(formWrap);
-      main.appendChild(wrap);
-      draw();
-      return null;
-    });
-  }
-  async function viewSocial() {
-    await section('social', 'السوشال ميديا',
-      'حساباتك الاجتماعية ومنشوراتك. النشر الفعلي على المنصات يتم من حساباتك؛ هنا تخطط وتجدول وتوثّق.',
-      null, async (main) => {
-      const soc = await api('GET', '/api/app/social');
-      const accounts = soc.accounts || [], list = soc.posts || [];
-      const formWrap = h('div');
-      const accountForm = (a) => {
-        const { card } = formCard(a && a.id ? `تحرير حساب ${a.handle}` : 'ربط حساب اجتماعي', [
-          { key: 'platform', label: 'المنصة', type: 'select', value: a && a.platform,
-            options: [['x', 'X'], ['instagram', 'إنستغرام'], ['tiktok', 'تيك توك'],
-              ['linkedin', 'لينكدإن'], ['facebook', 'فيسبوك'], ['youtube', 'يوتيوب'],
-              ['snapchat', 'سناب شات'], ['whatsapp', 'واتساب'], ['other', 'أخرى']] },
-          { key: 'handle', label: 'اسم المستخدم', value: a && a.handle, ltr: true },
-          { key: 'url', label: 'رابط الحساب', value: a && a.url, ltr: true, wide: true },
-          { key: 'status', label: 'الحالة', type: 'select', value: (a && a.status) || 'active',
-            options: [['active', 'نشط'], ['paused', 'متوقف']] },
-        ], 'حفظ الحساب', async (v) => {
-          if (!v.handle) throw new Error('أدخل اسم المستخدم.');
-          await api('PUT', '/api/app/social/accounts', v);
-          toast('حُفظ الحساب.'); route();
-        });
-        clear(formWrap).appendChild(card); card.scrollIntoView({ behavior: 'smooth' });
-      };
-      const postForm = (p) => {
-        const dt = p && p.publish_at ? new Date(p.publish_at).toISOString().slice(0, 16) : '';
-        const { card } = formCard(p && p.id ? 'تحرير منشور' : 'منشور جديد', [
-          { key: 'text', label: 'نص المنشور', type: 'textarea', wide: true, value: p && p.text },
-          { key: 'channel', label: 'القناة', type: 'select', value: p && p.channel,
-            options: [['x', 'X'], ['instagram', 'إنستغرام'], ['tiktok', 'تيك توك'],
-              ['linkedin', 'لينكدإن'], ['facebook', 'فيسبوك'], ['youtube', 'يوتيوب']] },
-          { key: 'status', label: 'الحالة', type: 'select', value: (p && p.status) || 'planned',
-            options: [['planned', 'مخطط'], ['scheduled', 'مجدول'], ['published', 'منشور']] },
-          { key: 'publish_at', label: 'موعد النشر', type: 'datetime', value: dt },
-        ], 'حفظ المنشور', async (v) => {
-          if (!v.text) throw new Error('أدخل نص المنشور.');
-          if (v.publish_at) v.publish_at = new Date(v.publish_at).toISOString();
-          else delete v.publish_at;
-          if (p && p.id) v.id = p.id;
-          await api('PUT', '/api/app/social/posts', v);
-          toast('حُفظ المنشور.'); route();
-        });
-        clear(formWrap).appendChild(card); card.scrollIntoView({ behavior: 'smooth' });
-      };
-      main.appendChild(statStrip([
-        ['clock', 'التشغيل القادم', list.find(x => x.status === 'scheduled') ? fmtDate(list.find(x => x.status === 'scheduled').publish_at) : 'لا شيء مجدول'],
-        ['check', 'ينتظر اعتمادك', num(list.filter(x => x.status === 'planned').length)],
-        ['calendar', 'جاهز ومجدول', num(list.filter(x => x.status === 'scheduled').length)],
-        ['device-mobile', 'منشور', num(list.filter(x => x.status === 'published').length)]]));
-      main.appendChild(howCard(null, [
-        'هنا تخطط منشوراتك وتجدولها وتوثّقها. النشر الفعلي على المنصات يتم من حساباتك ما لم يُربط حسابك بأداة نشر.',
-        'اربط حساباتك أولًا ثم أضف منشورًا وحدد قناته وموعد نشره.']));
-      main.appendChild(tabsRow([['schedule', 'الجدول'], ['guide', 'التعليمات'],
-        ['log', 'السجل'], ['settings', 'الإعدادات']], 'schedule',
-        (k) => { location.hash = { guide: '#/calendar', log: '#/audit',
-          settings: '#/settings' }[k] || '#/social'; }));
-      main.appendChild(h('div', { class: 'row', style: 'margin-bottom:16px' },
-        h('button', { class: 'btn primary', type: 'button', onclick: () => postForm(null) }, icon('plus'), 'منشور جديد'),
-        h('button', { class: 'btn', type: 'button', onclick: () => accountForm(null) }, icon('plus'), 'ربط حساب')));
-      main.appendChild(formWrap);
-      main.appendChild(h('h2', { class: 'sec-h' }, 'حساباتي'));
-      main.appendChild(accounts.length
-        ? h('div', { class: 'grid3' }, accounts.map(a => h('div', { class: 'card' },
-            h('div', { class: 'row' }, icon('device-mobile'), h('b', null, a.platform),
-              h('span', { class: 'spacer' }), statusBadge(a.status)),
-            h('p', { class: 'mono', dir: 'ltr' }, a.handle),
-            h('p', { class: 'small muted' }, a.url || ''),
-            h('div', { class: 'row' },
-              a.url ? h('a', { class: 'btn sm', href: a.url, target: '_blank', rel: 'noopener' }, 'فتح الحساب') : null,
-              h('button', { class: 'btn sm', type: 'button', onclick: () => accountForm(a) }, 'تحرير'),
-              h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
-                if (!confirm(`حذف حساب ${a.handle}؟`)) return;
-                try { await api('DELETE', `/api/app/social/accounts/${a.id}`); toast('حُذف الحساب.'); route(); }
-                catch (e) { toast(errText(e), true); }
-              } }, 'حذف')))))
-        : emptyCard('device-mobile', 'لا حسابات مربوطة', 'اربط حسابات منشأتك لتظهر في صفحتك وتخطط منشوراتها هنا.'));
-      main.appendChild(h('h2', { class: 'sec-h' }, 'المنشورات'));
-      main.appendChild(list.length
-        ? dataTable(['المنشور', 'القناة', 'الحالة', 'الموعد', 'إجراءات'],
-          list.map(p => h('tr', null,
-            td('المنشور', h('b', null, p.title),
-              p.text ? h('div', { class: 'small muted' }, String(p.text).slice(0, 120)) : null),
-            td('القناة', p.channel || '—'), td('الحالة', statusBadge(p.status)),
-            td('الموعد', fmtDate(p.publish_at)),
-            td('إجراءات', h('div', { class: 'row' },
-              h('button', { class: 'btn sm', type: 'button', onclick: () => postForm(p) }, 'تحرير'),
-              h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
-                if (!confirm('حذف هذا المنشور؟')) return;
-                try { await api('DELETE', `/api/app/social/posts/${p.id}`); toast('حُذف المنشور.'); route(); }
-                catch (e) { toast(errText(e), true); }
-              } }, 'حذف'))))))
-        : emptyCard('speakerphone', 'لا منشورات بعد', 'خطط منشوراتك وجدولها، وستظهر في تقويم المحتوى.'));
-      const queue = list.filter(x => ['scheduled', 'approved', 'review'].includes(x.status))
-        .sort((a, b) => String(a.publish_at || '').localeCompare(String(b.publish_at || '')));
-      main.appendChild(h('h2', { class: 'sec-h' }, 'قائمة النشر'));
-      main.appendChild(h('p', { class: 'small muted' },
-        soc.publishing_note_ar || 'المنشورات المجدولة مرتبة بموعدها؛ انشرها من حساباتك أو عبر Buffer عند اكتمال ربطه من التكاملات.'));
-      main.appendChild(queue.length
-        ? dataTable(['الترتيب', 'المنشور', 'القناة', 'الموعد', 'الحالة', 'سير العمل'],
-          queue.map((x, i) => h('tr', null,
-            td('الترتيب', num(i + 1)), td('المنشور', String(x.text || x.title).slice(0, 100)),
-            td('القناة', x.channel || '—'), td('الموعد', fmtDate(x.publish_at)),
-            td('الحالة', flowBadge(x.status)),
-            td('سير العمل', h('div', { class: 'row' }, workflowBtns(x),
-              h('button', { class: 'btn sm', type: 'button', onclick: async () => {
-                try { await api('POST', `/api/app/social/posts/${x.id}/duplicate`, {});
-                  toast('نُسخ المنشور مخططًا.'); route(); }
-                catch (e) { toast(errText(e), true); }
-              } }, 'نسخ'))))))
-        : emptyCard('calendar-event', 'قائمة النشر فارغة',
-            'جدول منشورًا معتمدًا وسيظهر هنا بترتيب موعده.'));
-      main.appendChild(h('div', { class: 'row' },
-        h('a', { class: 'btn', href: '#/integrations' }, 'ربط Buffer وقنواته'),
-        h('a', { class: 'btn', href: '#/verification' }, 'مركز التحقق والرصد')));
-      return null;
-    });
-  }
+  const MCP_CLIENT_AR = { muse: 'Muse', claude: 'Claude', chatgpt: 'ChatGPT', custom: 'مساعد آخر', env: 'Claude' };
+  const executorScope = () => h('div', { class: 'exec-scope' },
+    h('p', { class: 'small exec-scope-line' }, h('b', null, 'نطاق المنفّذ: '), 'يحدد من ينفّذ العمل المجدول فقط، ولا يمنح تحكماً بالمنصة.'),
+    h('div', { class: 'exec-scope-cols' },
+      h('div', null, h('span', { class: 'exec-scope-h ok' }, 'يشمل'),
+        h('div', { class: 'row exec-scope-chips' }, ['مقالات المدونة', 'مشاركة المقالات', 'منشورات السوشال', 'طلبات «إنشاء الآن» ومنها صفحات الهبوط'].map(x => h('span', { class: 'ct-tag ok' }, x)))),
+      h('div', null, h('span', { class: 'exec-scope-h bad' }, 'لا يشمل'),
+        h('div', { class: 'row exec-scope-chips' }, ['الإعدادات', 'المستخدمون والمفاتيح', 'المالية', 'تغيير البيانات خارج صلاحيات الاتصال'].map(x => h('span', { class: 'ct-tag bad' }, x))))),
+    h('p', { class: 'small muted' }, 'صلاحيات كل مساعد هي حزمة صلاحيات اتصال MCP الخاصة به، والتثبيت يقرر فقط من يستلم العمل المجدول.'));
+
   async function viewMedia() {
-    await section('media', 'مكتبة الصور والمقاطع',
-      'صور منشأتك ومقاطعها وملفاتها. انسخ رابط أي ملف لاستخدامه في مقال أو منتج أو منشور.',
-      null, async (main) => {
-      const d = await api('GET', '/api/app/media');
-      const items = itemsOf(d);
-      const out = h('div');
-      const urlForm = formCard('إضافة ملف برابط', [
-        { key: 'url', label: 'رابط الصورة أو المقطع (https)', ltr: true, wide: true },
-        { key: 'alt_ar', label: 'وصف بديل للصورة', wide: true },
-      ], 'إضافة للمكتبة', async (v) => {
-        if (!v.url) throw new Error('الصق رابط الملف.');
-        await api('PUT', '/api/app/media', v); toast('أُضيف الملف إلى مكتبتك.'); route();
+    if (ctGate('media')) return null;
+    dirtyCheck = null;
+    const qs = new URLSearchParams((location.hash.split('?')[1]) || '');
+    const kind = qs.get('kind') || '';
+    const tab = qs.get('tab') === 'orphans' && can('settings.manage') ? 'orphans' : 'displayed'; const mediaHref = (t, k) => { const p = new URLSearchParams(); p.set('tab', t); if (k) p.set('kind', k); return `#/media?${p}`; };
+    const fmtBytes = (b) => (b == null ? '' : b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+    const main = shell('مكتبة الصور والمقاطع', null, can('media.write') ? [h('button', { class: 'btn primary', type: 'button', onclick: uploadDialog }, icon('upload'), 'رفع ملف'),
+      h('button', { class: 'btn', type: 'button', onclick: mediaDialog }, icon('link'), 'تسجيل رابط')] : null);
+    // Tabs (owner 6.100): displayed files first, orphans second with purpose.
+    if (can('settings.manage')) main.appendChild(h('nav', { class: 'tabs', 'aria-label': 'أقسام مكتبة الوسائط' },
+      h('a', { href: mediaHref('displayed', kind), class: tab === 'displayed' ? 'on' : '', 'aria-current': tab === 'displayed' ? 'page' : null }, 'الملفات المعروضة'),
+      h('a', { href: mediaHref('orphans', kind), class: tab === 'orphans' ? 'on' : '', 'aria-current': tab === 'orphans' ? 'page' : null }, 'الملفات اليتيمة')));
+    const USAGE_AR = { landing: 'صفحة هبوط', site: 'صفحة أساسية', article: 'مقال', social: 'سوشال ميديا', knowledge: 'معرفة معتمدة', offers: 'صفحة العروض', product: 'منتج', service: 'خدمة', booking: 'حجز', page: 'صفحة المنشأة', design: 'تصميم الصفحة' };
+    const usageTags = (m) => (m.usages && m.usages.length)
+      ? h('div', { class: 'media-tags' }, m.usages.map(u =>
+          h('span', { class: 'media-tag media-tag-' + u.type, title: u.ref || '' }, `${USAGE_AR[u.type] || u.type}: ${u.label}`)))
+      : h('div', { class: 'media-tags' }, h('span', { class: 'media-tag media-tag-none' }, 'غير معروض حاليًا'));
+    if (tab === 'displayed') {
+      const list = await api('GET', '/api/app/media?limit=200&tab=displayed' + (kind ? '&kind=' + kind : ''));
+      main.appendChild(h('p', { class: 'small text-secondary' },
+        'الملفات المعروضة أو المعتمدة في صفحات حية. الوسم على كل ملف يوضح أين يُعرض، والملفات غير المرتبطة بأي صفحة تنتقل إلى تبويب الملفات اليتيمة.'));
+      main.appendChild(h('div', { class: 'nx-row chips' }, [['', 'الكل'], ['image', 'صور'], ['video', 'فيديو'], ['document', 'مستندات']].map(([k, l]) =>
+        h('a', { class: 'btn sm' + (k === kind ? ' primary' : ''), href: mediaHref(tab, k) }, l))));
+      if (!list.items.length) main.appendChild(h('div', { class: 'card' }, h('div', { class: 'empty' }, icon('photo'), h('span', null, 'لا توجد ملفات معروضة بعد. ارفع أول صورة لصفحات الهبوط.'))));
+      main.appendChild(h('div', { class: 'media-grid' }, list.items.map(m => h('div', { class: 'card raw media-card' },
+        h('div', { class: 'media-thumb' }, m.kind === 'image'
+          ? h('img', { src: m.url, alt: m.alt_ar || m.alt_en || '', loading: 'lazy',
+              onerror: (e) => { e.target.replaceWith(h('span', { class: 'small' }, 'الملف غير موجود في التخزين، راجع تبويب اليتيمة')); } })
+          : m.kind === 'video' ? h('video', { src: m.url, preload: 'metadata', muted: true, playsinline: true })
+          : icon('file-text')),
+        h('div', { class: 'media-meta' }, h('div', { class: 'media-alt' }, m.alt_ar || m.alt_en || h('span', { class: 'text-secondary' }, 'بدون نص بديل')),
+          usageTags(m),
+          h('div', { class: 'small text-secondary' }, [m.width ? `${m.width}×${m.height}` : null, fmtBytes(m.bytes), fmtDate(m.created_at)].filter(Boolean).join(' · ')),
+          h('div', { class: 'nx-row' }, h('button', { class: 'btn sm', type: 'button', onclick: () => copy(m.url) }, icon('copy'), 'نسخ الرابط'),
+            h('a', { class: 'btn sm', href: m.url, target: '_blank', rel: 'noopener' }, icon('external-link'))))))));
+    } else {
+      // Orphans: why they exist + deletion policy, stated plainly.
+      const box = h('div', { class: 'card' }, h('h2', null, 'الملفات اليتيمة في التخزين'),
+        h('p', { class: 'small' },
+          'لماذا توجد؟ أثناء تطوير صفحة تُرفع صور وفيديوهات تجريبية وتُعرض في المسودة لاعتمادك. إن استُبدلت أو حُذف قسمها أو نُشرت الصفحة دونها صارت يتيمة: لا ترتبط بأي صفحة أو محتوى حي. هذا التبويب يجمعها مع السجلات المحذوفة سابقًا والملفات المفقودة من التخزين، حتى يبقى التخزين نظيفًا ولا تتراكم تجارب غير معتمدة.'),
+        h('p', { class: 'small' },
+          'سياسة الحذف: لا تحتاج حذفها بنفسك. اليتيم يُحذف تلقائيًا بعد 30 يومًا من صيرورته يتيمًا، ويصلك تنبيه قبل الحذف بسبعة أيام. يمكنك حذف أي ملف فورًا من هنا، أو الاحتفاظ به فيُستثنى من الحذف التلقائي. الملف المعروض في أي صفحة حية لا يُحذف أبدًا، والحديث محمي بفترة سماح 24 ساعة، وكل حذف مسجل في التدقيق.'));
+      const body = h('div', null, h('p', { class: 'small muted' }, 'جارٍ الفحص…'));
+      box.appendChild(body); main.appendChild(box);
+      api('GET', '/api/app/media/orphans').then(rep => {
+        clear(body);
+        if (!rep.storage_ready) body.appendChild(h('p', { class: 'small' }, 'التخزين غير مهيأ، فلا يمكن فحص ملفات التخزين غير المسجلة أو المفقودة.'));
+        if (!rep.orphans.length) { body.appendChild(h('p', { class: 'small' }, 'لا ملفات يتيمة. التخزين نظيف.')); return; }
+        const checks = rep.orphans.map(o => {
+          const c = h('input', { type: 'checkbox', disabled: !o.deletable ? true : null });
+          return { o, c };
+        });
+        const stateOf = (o) => o.deleted ? 'محذوف سابقًا، سجل فقط'
+          : o.missing ? (o.referenced ? 'مفقود من التخزين لكنه مرتبط بصفحة، يحتاج إصلاحًا' : 'مفقود من التخزين')
+          : o.retained_at ? 'محتفظ به، مستثنى من الحذف التلقائي'
+          : o.auto_delete_at ? `حذف تلقائي بعد ${o.days_left} يوم`
+          : o.registered ? 'مسجل' : 'غير مسجل';
+        body.appendChild(h('p', { class: 'small' }, `${rep.orphans.length} ملفًا يتيمًا (${fmtBytes(rep.total_bytes)})، منها ${rep.deletable} قابلة للحذف الآن.`));
+        body.appendChild(h('div', null, checks.map(({ o, c }) => h('label', { class: 'nx-row small media-orphan-row' }, c,
+          h('span', { class: 'mono ltr' }, o.url.split('/').slice(-2).join('/')),
+          h('span', { class: 'media-tag ' + (o.deleted || o.missing ? 'media-tag-missing' : 'media-tag-none') }, stateOf(o)),
+          o.usages && o.usages.length ? usageTags(o) : null,
+          h('span', { class: 'text-secondary' }, [fmtBytes(o.bytes), `${o.age_hours} ساعة`, o.deletable ? null : 'غير قابل للحذف الآن'].filter(Boolean).join(' · '))))));
+        const selected = () => checks.filter(x => x.c.checked).map(x => x.o);
+        body.appendChild(h('div', { class: 'nx-row' },
+          h('button', { class: 'btn danger', type: 'button', onclick: async () => {
+            const sel = selected();
+            if (!sel.length) { toast('اختر ملفًا واحدًا على الأقل', true); return; }
+            const reason = prompt('سبب الحذف (يُسجل في التدقيق):', 'تنظيف ملفات تجريبية غير معتمدة');
+            if (!reason) return;
+            if (!confirm(`حذف ${sel.length} ملفًا نهائيًا من التخزين؟ لا يمكن التراجع، والملفات المرتبطة بأي صفحة حية لن تُحذف.`)) return;
+            const r = await act(() => api('POST', '/api/app/media/orphans/delete', { confirm: true, reason,
+              ids: sel.filter(o => o.registered).map(o => o.id), keys: sel.filter(o => !o.registered).map(o => o.key) }), 'حُذفت الملفات اليتيمة');
+            if (r) { toast(`حُذف ${r.deleted.length}، وتُخطي ${r.skipped.length}`); viewMedia(); }
+          } }, icon('trash'), 'حذف المحدد الآن'),
+          h('button', { class: 'btn', type: 'button', onclick: async () => {
+            const sel = selected().filter(o => !o.deleted);
+            if (!sel.length) { toast('اختر ملفًا يتيمًا واحدًا على الأقل للاحتفاظ به', true); return; }
+            const r = await act(() => api('POST', '/api/app/media/orphans/keep', {
+              ids: sel.filter(o => o.registered).map(o => o.id), keys: sel.filter(o => !o.registered).map(o => o.key) }), 'احتُفظ بالملفات المحددة');
+            if (r) { toast(`احتُفظ بـ${r.kept.length} ملفًا، لن تُحذف تلقائيًا`); viewMedia(); }
+          } }, icon('shield-check'), 'الاحتفاظ بالمحدد')));
+      }).catch(e => { clear(body); body.appendChild(h('p', { class: 'small' }, 'تعذر فحص الملفات اليتيمة: ' + e.message)); });
+    }
+    function uploadDialog() {
+      const file = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp,image/avif,image/svg+xml,image/gif,video/mp4,video/webm,application/pdf', required: true });
+      const altAr = h('input', { type: 'text', maxlength: 200, placeholder: 'وصف ما في الصورة لمن لا يراها' });
+      const altEn = h('input', { type: 'text', class: 'ltr', maxlength: 200, placeholder: 'What the image shows' });
+      const prev = h('div', { class: 'upload-prev' }, icon('photo'), h('span', null, 'اختر ملفاً (حتى 25 MB): JPG، PNG، WebP، AVIF، SVG، MP4، PDF'));
+      const dims = {};
+      file.addEventListener('change', () => {
+        const f = file.files[0]; clear(prev); dims.width = dims.height = null;
+        const info = h('div', { class: 'small text-secondary' });
+        if (!f) return;
+        if (f.type.startsWith('image/')) {
+          const rd = new FileReader(); rd.onload = () => { const img = h('img', { src: rd.result, alt: '' }); img.onload = () => { dims.width = img.naturalWidth; dims.height = img.naturalHeight; info.textContent = `${f.name} · ${img.naturalWidth}×${img.naturalHeight} · ${Math.round(f.size / 1024)} KB`; }; prev.append(img, info); }; rd.readAsDataURL(f);
+        } else prev.append(icon(f.type.startsWith('video') ? 'player-play' : 'file-text'), h('span', null, `${f.name} · ${Math.round(f.size / 1024)} KB`));
       });
-      const fileIn = h('input', { type: 'file', accept: 'image/*,video/mp4,application/pdf',
-        'aria-label': 'اختيار ملف للرفع' });
-      const upBtn = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
-        const file = fileIn.files && fileIn.files[0];
-        if (!file) { toast('اختر ملفًا أولًا.', true); return; }
-        if (file.size > 3.5 * 1024 * 1024) { toast('الملف أكبر من 3.5 ميغابايت؛ ارفعه برابط بدلًا من ذلك.', true); return; }
-        upBtn.disabled = true; clear(out);
-        try {
-          const dataUrl = await new Promise((res, rej) => {
-            const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej;
-            r.readAsDataURL(file);
-          });
-          await api('PUT', '/api/app/media',
-            { filename: file.name, content_type: file.type, data: String(dataUrl) });
-          toast('رُفع الملف إلى مكتبتك.'); route();
-        } catch (e) { out.appendChild(errBox(e)); upBtn.disabled = false; }
-      } }, icon('upload'), 'رفع الملف');
-      main.appendChild(h('div', { class: 'grid2' }, urlForm.card,
-        h('div', { class: 'card' }, h('h3', null, 'رفع ملف من جهازك'),
-          h('p', { class: 'small muted' }, d.upload_ready
-            ? 'صورة أو مقطع MP4 أو PDF حتى 3.5 ميغابايت.'
-            : 'التخزين المباشر غير مفعّل في المنصة بعد؛ أضف ملفاتك بروابطها من البطاقة المجاورة.'),
-          out, fld('الملف', fileIn), upBtn)));
-      main.appendChild(h('h2', { class: 'sec-h' }, `ملفاتي (${num(items.length)})`));
-      const mediaWrap = h('div');
-      let mq = '', mkind = 'all';
-      const drawMedia = () => {
-        clear(mediaWrap);
-        const rows = searchFilter(items.filter(m => mkind === 'all' || m.kind === mkind),
-          mq, ['alt_ar', 'alt_en', 'url', 'kind']);
-        mediaWrap.appendChild(rows.length
-          ? h('div', { class: 'media-grid' }, rows.map(m => h('div', { class: 'card media-card' },
-            m.kind === 'image'
-              ? h('img', { src: m.url, alt: m.alt_ar || '', loading: 'lazy' })
-              : h('div', { class: 'media-ph' }, icon(m.kind === 'video' ? 'video' : 'file')),
-            h('p', { class: 'small mono', dir: 'ltr' }, String(m.url).split('/').pop().slice(0, 40)),
-            h('p', { class: 'small muted' }, m.alt_ar || m.kind || ''),
-            h('div', { class: 'row' }, copyBtn(m.url, 'نسخ الرابط'),
-              h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
-                if (!confirm('حذف هذا الملف من مكتبتك؟')) return;
-                try { await api('DELETE', `/api/app/media/${m.id}`); toast('حُذف الملف.'); route(); }
-                catch (e) { toast(errText(e), true); }
-              } }, 'حذف'),
-              h('button', { class: 'btn sm', type: 'button', onclick: async () => {
-                const alt = prompt('الوصف البديل للصورة', m.alt_ar || '');
-                if (alt == null) return;
-                try { await api('PUT', `/api/app/media/${m.id}`, { alt_ar: alt });
-                  toast('حُفظ الوصف.'); route(); }
-                catch (e) { toast(errText(e), true); }
-              } }, 'تحرير الوصف')))))
-          : emptyCard('photo', 'لا ملفات مطابقة', 'غيّر البحث أو النوع، أو أضف ملفًا جديدًا.'));
-      };
-      const mSearch = h('input', { type: 'search', placeholder: 'ابحث في مكتبتك…',
-        'aria-label': 'بحث في المكتبة' });
-      mSearch.addEventListener('input', () => { mq = mSearch.value; drawMedia(); });
-      const mKind = selIn([['all', 'كل الأنواع'], ['image', 'صور'], ['video', 'مقاطع'],
-        ['document', 'ملفات']], 'all');
-      mKind.addEventListener('change', () => { mkind = mKind.value; drawMedia(); });
-      main.appendChild(toolbar(mSearch, mKind));
-      main.appendChild(mediaWrap);
-      drawMedia();
-      return null;
-    });
+      dialog('رفع ملف إلى التخزين', [prev, fld('الملف', file, null, true), h('div', { class: 'nx-grid2' }, fld('النص البديل (عربي)', altAr, 'إلزامي للصور: يقرؤه قارئ الشاشة ومحركات البحث'), fld('النص البديل (English)', altEn))],
+        async () => {
+          const f = file.files[0]; if (!f) throw new Error('اختر ملفاً');
+          const q = new URLSearchParams({ filename: f.name, alt_ar: altAr.value, alt_en: altEn.value }); if (dims.width) { q.set('width', dims.width); q.set('height', dims.height); }
+          const r = await fetch('/api/app/media/upload?' + q, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': f.type || 'application/octet-stream' }, body: f });
+          const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+          if (!r.ok || j.ok === false) throw new ApiError(j, r.status);
+          toast('رُفع الملف'); copy(j.url); viewMedia(); return j;
+        }, 'رفع');
+    }
+    function mediaDialog() {
+      const url = h('input', { type: 'url', class: 'ltr', dir: 'ltr', required: true, maxlength: 500, placeholder: 'https://…' });
+      const kind = h('select', null, [['image', 'صورة'], ['video', 'فيديو'], ['document', 'مستند']].map(([k, l]) => h('option', { value: k }, l)));
+      const altAr = h('input', { type: 'text', maxlength: 200 });
+      const altEn = h('input', { type: 'text', class: 'ltr', maxlength: 200 });
+      const width = h('input', { type: 'number', min: 1, step: 1 });
+      const height = h('input', { type: 'number', min: 1, step: 1 });
+      dialog('تسجيل ملف موجود على التخزين', [fld('رابط الملف', url, null, true), fld('النوع', kind, null, true),
+        h('div', { class: 'nx-grid2' }, fld('النص البديل (عربي)', altAr), fld('النص البديل (English)', altEn)),
+        h('div', { class: 'nx-grid2' }, fld('العرض', width), fld('الارتفاع', height))],
+        async () => {
+          let u; try { u = new URL(url.value.trim()); } catch (_) { throw new Error('أدخل رابط ملف صحيحاً يبدأ بـ https://'); }
+          if (u.protocol !== 'https:') throw new Error('رابط الملف يجب أن يبدأ بـ https://');
+          const st = { url: u.href, kind: kind.value };
+          if (altAr.value.trim()) st.alt_ar = altAr.value.trim();
+          if (altEn.value.trim()) st.alt_en = altEn.value.trim();
+          if (width.value) st.width = Number(width.value);
+          if (height.value) st.height = Number(height.value);
+          const r = await api('POST', '/api/app/media', st); toast('سُجّل الملف'); viewMedia(); return r; });
+    }
   }
+
+
+  // ==================== content engine: blog and social (owner 6.74) ====================
+  // Two pages, each with its own tabs (the owner asked for settings as a tab of the page they control).
+  const CT_ST = { planned: ['في الخطة', ''], in_progress: ['قيد الكتابة', 'info'], changes: ['يُعاد تعديله', 'warn'], review: ['ينتظر اعتمادك', 'warn'], approved: ['جاهز في الطابور', 'info'], sending: ['يُرسل الآن', 'info'], scheduled: ['مجدول', 'ok'], published: ['منشور', 'done'], failed: ['فشل', 'bad'], cancelled: ['ملغى', ''] };
+  const CT_RUN = { queued: ['بانتظار المنفّذ', 'info'], fired: ['بدأ المنفّذ', 'info'], claimed: ['يعمل الآن', 'info'], done: ['اكتمل', 'ok'], skipped: ['لا يوجد عمل', ''], failed: ['لم يُنجز', 'bad'], missed: ['لم يكتمل في وقته', 'bad'] };
+  const CT_CH = { twitter: ['إكس', 'x'], instagram: ['إنستقرام', 'photo'], tiktok: ['تيك توك', 'player-play'], linkedin: ['لينكدإن', 'building'], facebook: ['فيسبوك', 'users'], threads: ['ثريدز', 'message-2'] };
+  const CT_CAT = { 'digital-transformation': 'التحول الرقمي', fintech: 'التقنية المالية', 'government-integration': 'الربط الحكومي', compliance: 'الامتثال وحماية البيانات', ecommerce: 'التجارة الإلكترونية', automation: 'الأتمتة', 'customer-experience': 'تجربة العملاء', logistics: 'اللوجستيات والنقل', 'business-growth': 'نمو الأعمال', 'tech-news': 'أخبار التقنية' };
+  const CT_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+  const ctTag = (m, s) => h('span', { class: 'ct-tag ' + ((m[s] || [])[1] || '') }, (m[s] || [s])[0]);
+  const ctChan = (c) => h('span', { class: 'ct-chan ' + c }, icon((CT_CH[c] || [])[1] || 'world'), (CT_CH[c] || [c])[0]);
+  const RY = (v, o) => new Date(v).toLocaleString('ar-SA-u-nu-latn-ca-gregory', { timeZone: 'Asia/Riyadh', ...o });
+  const ctWhen = (v) => (v ? h('bdi', null, RY(v, { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })) : '—');
+  const ctTime = (v) => h('bdi', { class: 'ct-time' }, RY(v, { hour: 'numeric', minute: '2-digit' }));
+  const ctDay = (v) => new Date(new Date(v).getTime() + 3 * 3600e3).toISOString().slice(0, 10);
+  const ctDayName = (d) => { const t = ctDay(Date.now()); const n = Math.round((Date.parse(d) - Date.parse(t)) / 864e5); const full = RY(`${d}T12:00:00+03:00`, { weekday: 'long', day: 'numeric', month: 'long' }); return n === 0 ? `اليوم، ${full}` : n === 1 ? `غداً، ${full}` : n === -1 ? `أمس، ${full}` : full; };
+  // Date and time are always typed and read as Riyadh time, wherever the browser is.
+  const ctLocal = (v) => (v ? new Date(new Date(v).getTime() + 3 * 3600e3).toISOString().slice(0, 16) : '');
+  const ctIso = (v) => (v ? `${v}:00+03:00` : null);
+  const ctAct = async (fn, msg) => { const r = await act(fn, msg); if (r) route(); return r; };
+  const ctBtn = (ic, label, onclick, cls) => h('button', { class: 'btn sm ' + (cls || ''), type: 'button', onclick }, icon(ic), label);
+
+  function ctTabs(base, tabs, cur) { return h('nav', { class: 'tabs', 'aria-label': 'أقسام الصفحة' }, tabs.map(([k, l, n]) => h('a', { href: k ? `${base}?tab=${k}` : base, class: k === cur ? 'on' : '', 'aria-current': k === cur ? 'page' : null }, l, n ? h('span', { class: 'ct-n' }, num(n)) : null))); }
+
+  // «كيف يعمل هذا القسم؟» collapsible explanation per content page (owner, 2026-12-18):
+  // professional, collapsed by default so daily work stays uncluttered.
+  const ctHow = (sections) => h('details', { class: 'adv ct-how' }, h('summary', null, icon('info-circle'), ' كيف يعمل هذا القسم؟'),
+    sections.map(([title, lines]) => h('div', { class: 'ct-how-s' }, h('b', null, title), h('ul', null, lines.map(l => h('li', null, l))))));
+  const ctHowBlog = () => ctHow([
+    ['الجدولة والتنفيذ', [
+      'تُنشأ تشغيلة المدونة يومياً 05:37 بتوقيت الرياض، ويستلمها المساعد المنفّذ عند مروره المجدول، ثم يكتب المقال ويسلّمه.',
+      'المنفّذ هو المساعد المثبّت في «الذكاء الاصطناعي والربط» ← اتصالات MCP، ويمكن تغييره من هناك في أي وقت.']],
+    ['من أين تأتي المواضيع؟', [
+      'من خطة المواضيع المحفوظة في اللوحة، وتظهر في هذه الصفحة وفي تقويم المحتوى، ويأخذ المنفّذ أقدم موضوع مخطط أولاً.',
+      'إذا انتهت الخطة، يختار المنفّذ موضوعاً يبحث عنه أصحاب الأعمال في السعودية، يتحقق منه ببحث الويب، ولا يكرر مقالاً موجوداً، ويذكر اختياره في تقرير التشغيلة.',
+      'لإضافة موضوع أو تعديله: زر إضافة موضوع في هذه الصفحة أو من تقويم المحتوى.']],
+    ['الكتابة والنشر', [
+      'يكتب المنفّذ المقال بالعربية والإنجليزية وفق الدليل التحريري المحفوظ في تبويب التعليمات، ويحفظ المسودتين في تطبيق المدونة ثم يسلّمهما عبر اللوحة.',
+      'النشر تلقائي 08:00 دون مراجعة حسب الإعداد الحالي، ويمكن تغيير الاعتماد والمواعيد من تبويب الإعدادات.',
+      'زر «اكتب مقالاً الآن» يطلب تشغيلة فورية من المنفّذ المثبّت بعد رسالة تأكيد تسمّيه، مع إمكان اختيار مساعد آخر لهذه المرة.']],
+    ['إذا توقف المنفّذ', [
+      'تبقى التشغيلة منتظرة حتى تنتهي مهلة التنبيه فتُغلق فائتة ويصلك إشعار، والموضوع يبقى في الخطة ولا يضيع.',
+      'الحل تغيير المنفّذ المثبّت إلى مساعد يعمل، أو تركه لأي اتصال مؤهل يستلم العمل أولاً. المقالات المجدولة فعلاً تُنشر في موعدها حتى دون منفّذ.']]]);
+  const ctHowShare = () => ctHow([
+    ['ماذا يفعل هذا القسم؟', [
+      'يشارك مقالات المدونة المنشورة على إنستغرام وإكس وتيك توك عبر Buffer، مقالاً واحداً في كل تشغيلة بالترتيب.',
+      'التشغيلتان يومياً 10:55 و18:55 بتوقيت الرياض، ويستلمهما المساعد المنفّذ عند مروره المجدول ويجهز نصوص المشاركة وتصاميمها وفق تعليمات هذا القسم المحفوظة في تبويب التعليمات.']],
+    ['الجدولة والاستبعاد', [
+      'تُجدول المنشورات في Buffer بفاصل لا يقل عن 30 دقيقة عن غيرها حتى لا تتزاحم مع منشورات السوشال ميديا.',
+      'يمكن استبعاد مقال من المشاركة من قائمة المقالات أسفل هذه الصفحة، ويظهر المقال التالي في الدور أعلى القائمة.',
+      'زر «شارك المقال التالي» يطلب تشغيلة فورية من المنفّذ المثبّت بعد رسالة تأكيد تسمّيه، مع إمكان اختيار مساعد آخر لهذه المرة.']],
+    ['إذا توقف المنفّذ', [
+      'لا تُجهز مشاركات جديدة حتى يعود منفّذ، وما جُدول في Buffer يخرج في موعده. تغيير المنفّذ المثبّت من «الذكاء الاصطناعي والربط» ← اتصالات MCP.']]]);
+  const ctHowSocial = () => ctHow([
+    ['من يختار المواضيع؟', [
+      'من خطة مواضيع السوشال في هذه الصفحة أولاً: الموضوع المستحق في يومه أو قبله، أو الذي بلا موعد، يُنفَّذ قبل ابتكار موضوع جديد، مع الالتزام بقنواته وركيزته وزاويته. الموضوع بلا قنوات محددة يصلح لأي قناة، وبعد تنفيذه يخرج من الخطة.',
+      'إذا لم تغطِّ الخطة كل الأوقات، يبتكر المساعد المنفّذ الباقي كل ليلة داخل إطار دليل المحتوى المحفوظ في تبويب التعليمات.',
+      'لإضافة موضوع أو تعديله أو حذفه: قسم خطة مواضيع السوشال في هذه الصفحة، أو تقويم المحتوى حيث تظهر المواضيع المؤرخة في أيامها وغير المؤرخة تحت «مواضيع بلا موعد».',
+      'الإطار يشمل ركائز المحتوى ونسبها الأسبوعية، وقاعدة 80% قيمة صافية مقابل 20% كحد أقصى لذكر نشاطك دون إعلانات، وتدوير خدماتك ومنتجاتك دون تكرار الحل نفسه خلال سبعة أيام.']],
+    ['الجدولة والنشر', [
+      'التشغيلة ليلية 23:10 بتوقيت الرياض، يستلمها المنفّذ عند مروره ويجهز منشورات الأيام الثلاثة التالية ويجدولها في Buffer، بحد أقصى عشرة منشورات مجدولة لكل قناة.',
+      'ثلاثة منشورات يومياً لكل قناة: إكس 07:45 و13:15 و21:30 أيام العمل و13:30 و17:00 و21:30 في نهاية الأسبوع، إنستغرام 13:00 و17:00 و21:00، تيك توك 17:00 و20:30 و22:30 فيديوهات عمودية فقط.',
+      'التصميم والصياغة وفق الهوية البصرية وقواعد كل منصة وبوابة الجودة في الدليل، والمنشورات المجدولة والمنشورة تظهر في هذه الصفحة وفي تقويم المحتوى.']],
+    ['إذا توقف المنفّذ', [
+      'لا تُجهز منشورات جديدة، وما جُدول في Buffer يخرج في موعده حتى تنفد الجدولة. تغيير المنفّذ المثبّت من «الذكاء الاصطناعي والربط» ← اتصالات MCP، وزر «جهّز محتوى الآن» يطلب تشغيلة فورية منه بعد تأكيد يسمّيه.']]]);
+  const ctHowCalendar = () => ctHow([
+    ['ماذا يعرض التقويم؟', [
+      'صورة واحدة لكل أقسام المحتوى: مواضيع المدونة والسوشال المخططة، والمقالات المجدولة والمنشورة، ومنشورات السوشال ومشاركة المقالات بحالاتها، ومنها ما ينتظر اعتمادك.',
+      'الموضوع المخطط ليس محتوى مجدولاً: هو فكرة في خطة المدونة أو السوشال تنتظر يومها وينفّذها المساعد المنفّذ أولاً، أما المجدول فمحتوى جاهز بموعد نشر محدد في المدونة أو Buffer. المواضيع بلا موعد أو التي فات موعدها تظهر تحت التقويم في «مواضيع بلا موعد».']],
+    ['كيف يعمل التنفيذ؟', [
+      'اللوحة تنشئ التشغيلات في مواعيدها ولا تكتب بنفسها؛ المساعد المنفّذ المثبّت يستلمها عند مروره المجدول وينفذها وفق التعليمات المحفوظة في تبويب التعليمات بكل قسم.',
+      'المدونة يومياً 05:37 وتنشر 08:00، ومشاركة المقالات 10:55 و18:55، والسوشال 23:10 يجهز جدول ثلاثة أيام قادمة. كل المواعيد بتوقيت الرياض.']],
+    ['إذا توقف المنفّذ', [
+      'تبقى التشغيلة منتظرة ثم تُغلق فائتة مع إشعار، ومواضيع المدونة والسوشال تبقى في الخطة ولا تضيع. الحل تغيير المنفّذ المثبّت من «الذكاء الاصطناعي والربط» ← اتصالات MCP أو تركه لأي اتصال مؤهل.',
+      'ما جُدول فعلاً في المدونة أو Buffer يُنشر في موعده حتى لو توقف كل المساعدين. إعدادات كل قسم وتعليماته في صفحته: المدونة والسوشال من القائمة الجانبية تحت «المحتوى».']]]);
+
+  function ctStrip(s, o, slim) {
+    const last = s.last_run; const ready = (s.counts.scheduled || 0) + (s.counts.approved || 0); const run = last && ['queued', 'fired', 'claimed'].includes(last.status);
+    return h('div', { class: 'kpi-grid ct-kpi' + (slim ? ' slim' : '') },
+      kpi({ title: 'التشغيل القادم', ic: 'clock', value: s.enabled ? (s.next_run_at ? RY(s.next_run_at, { hour: 'numeric', minute: '2-digit' }) : '—') : 'متوقف', small: !s.enabled, foot: s.enabled ? (s.next_run_at ? ctDayName(ctDay(s.next_run_at)) : 'لا توجد مواعيد') : 'شغّله من الإعدادات', tone: s.enabled ? '' : 'attn' }),
+      kpi({ title: 'ينتظر اعتمادك', ic: 'checks', value: num(s.counts.review || 0), tone: s.counts.review ? 'attn' : '', foot: s.counts.review ? 'لن يُنشر قبل موافقتك' : 'لا شيء الآن' }),
+      kpi({ title: 'جاهز ومجدول', ic: 'calendar', value: num(ready), foot: s.key === 'blog_social' ? `منشور: ${num(s.counts.published || 0)}` : `في الخطة: ${num((s.counts.planned || 0) + (s.counts.changes || 0))} موضوع` }),
+      kpi({ title: run ? 'التشغيل الحالي' : 'آخر تشغيل', ic: 'history', value: last ? (CT_RUN[last.status] || [last.status])[0] : 'لم يعمل بعد', small: true, foot: last ? RY(last.created_at, { weekday: 'long', hour: 'numeric', minute: '2-digit' }) : '', tone: last && ['failed', 'missed'].includes(last.status) ? 'attn' : '' }));
+  }
+
+  // Executor chooser for run-now/create buttons (owner 6.81): the pinned executor is the
+  // default and is named explicitly; another eligible connection can take this run only.
+  function executorChooser(o) {
+    const list = (o && o.executors) || [];
+    const pinned = o && o.worker && o.worker.connection_id ? Number(o.worker.connection_id) : null;
+    const sel = h('select', null, list.map(e => h('option', { value: String(e.connection_id) },
+      `${e.name} (${MCP_CLIENT_AR[e.client_type] || e.client_type})${Number(e.connection_id) === pinned ? '، المنفّذ المثبّت' : ''}`)));
+    if (pinned && list.some(e => Number(e.connection_id) === pinned)) sel.value = String(pinned);
+    const pinnedName = pinned ? ((list.find(e => Number(e.connection_id) === pinned) || {}).name || (o.worker && o.worker.name)) : null;
+    const methodEl = h('p', { class: 'small' });
+    const paintMethod = () => { const e = list.find(x => Number(x.connection_id) === Number(sel.value));
+      methodEl.textContent = e && e.method === 'instant'
+        ? `سيبدأ «${e.name}» فوراً عبر رابط التشغيل المربوط به.`
+        : `سينتظر التنفيذ مرور «${e ? e.name : 'المساعد المنفّذ'}» المجدول القادم${o && o.next_pass ? `: ${RY(o.next_pass, { weekday: 'long', hour: 'numeric', minute: '2-digit' })}` : ''}، لأنه لا رابط تشغيل مربوطاً به.`; };
+    sel.addEventListener('change', paintMethod); paintMethod();
+    const node = h('div', null,
+      h('p', { class: 'small' }, pinnedName
+        ? `سيتم التواصل مع المنفّذ المثبّت «${pinnedName}» لتنفيذ هذا الطلب. يمكنك اختيار مساعد آخر لهذا الطلب فقط من القائمة.`
+        : 'لا يوجد منفّذ مثبّت حالياً. اختر المساعد الذي سيتم التواصل معه لتنفيذ هذا الطلب.'),
+      list.length ? fld('المساعد المنفّذ', sel) : h('p', { class: 'msg err' }, 'لا يوجد اتصال مساعد مؤهل لتنفيذ العمل. أنشئ اتصالاً بصلاحية كتابة المحتوى أولاً.'),
+      methodEl,
+      h('p', { class: 'small muted' }, 'لتغيير المنفّذ المثبّت دائماً: «الذكاء الاصطناعي والربط» ← اتصالات MCP ← بطاقة «المنفّذ والمرور»، وربط رابط التشغيل من بطاقة «البدء الفوري» في الصفحة نفسها.'));
+    return { node, list, value: () => (sel.value ? Number(sel.value) : null),
+      name: () => { const e = list.find(x => Number(x.connection_id) === Number(sel.value)); return e ? e.name : null; } };
+  }
+  function ctActions(s, label, o) {
+    const busy = s.last_run && ['queued', 'fired', 'claimed'].includes(s.last_run.status);
+    return [h('button', { class: 'btn', type: 'button', onclick: async () => { const r = await act(() => api('POST', '/api/app/content/sync')); if (r) { toast(r.ok ? 'تم التحديث من المدونة والسوشال ميديا' : r.error, !r.ok); route(); } } }, icon('refresh'), 'تحديث'),
+      can('content.write') ? h('button', { class: 'btn primary', type: 'button', disabled: busy || s.setup.length > 0, title: s.setup.length ? 'أكمل الإعداد أولاً' : null, onclick: () => {
+        const ch = executorChooser(o);
+        dialog(label, [ch.node], async () => {
+          if (!ch.list.length) return null;
+          const r = await api('POST', `/api/app/content/streams/${s.key}/run`, { token_id: ch.value() });
+          toast(r.starts === 'now' ? `بدأ «${(r.executor && r.executor.name) || 'المساعد المنفّذ'}» التنفيذ الآن` : `سُجِّل الطلب لدى «${(r.executor && r.executor.name) || ch.name() || 'المساعد المنفّذ'}» وينفّذه عند مروره المجدول القادم`);
+          route(); return r;
+        }, 'تأكيد التنفيذ');
+      } }, icon('bolt'), busy ? (s.last_run.status === 'queued' ? 'بانتظار المنفّذ' : 'يعمل الآن') : label) : null];
+  }
+  const ctSyncNote = (o) => (o.sync_error ? h('div', { class: 'notice' }, `تعذر التحديث: ${o.sync_error}`) : null);
+
+  // ==================== article editor (owner 6.77) ====================
+  // The article is a list of blocks. Each block keeps its own Markdown, and only a block that was touched is written again,
+  // so opening and saving never changes the rest. A block the visual editor cannot show exactly is edited as text.
+  const AE_LI = /^([-*+]|\d+[.)])\s+/; let aeId = 0;
+  function aeSplit(md) {
+    const L = String(md || '').replace(/\r\n/g, '\n').split('\n'); const out = []; let buf = []; let fence = null; const push = () => { if (buf.length) out.push(buf.join('\n').replace(/\s+$/, '')); buf = []; };
+    L.forEach((l, i) => {
+      const f = /^\s{0,3}(`{3,}|~{3,})(.*)$/.exec(l);
+      if (fence) { buf.push(l); if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !f[2].trim()) { fence = null; push(); } return; }
+      if (f) { push(); fence = f[1]; buf.push(l); return; }
+      if (!l.trim()) { const n = L.slice(i + 1).find(x => x.trim()); if (buf.length && AE_LI.test(buf[0]) && n !== undefined && (/^\s{2,}\S/.test(n) || AE_LI.test(n))) buf.push(l); else push(); return; }
+      if (/^#{1,6}\s/.test(l)) { push(); out.push(l.trim()); return; } buf.push(l); });
+    push(); return out;
+  }
+  const AE_IMG = /^!\[([^\]]*)\]\(\s*([^\s)"<>]+)(?:\s+"([^"]*)")?\s*\)$/; const AE_VID = /^https?:\/\/\S+\.(mp4|webm)(\?\S*)?(\s+https?:\/\/\S+)?$/i; const AE_YT = /^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\/\S+$/;
+  function aeType(raw) {
+    const L = raw.split('\n'); if (/^\s{0,3}(`{3,}|~{3,})/.test(raw)) return 'raw'; if (L.length === 1 && /^#{2,4}\s+\S|^#{2,4}\s*$/.test(raw)) return 'heading'; if (AE_IMG.test(raw)) return 'image'; if (AE_VID.test(raw) || AE_YT.test(raw)) return 'video'; if (/^(-{3,}|\*{3,}|_{3,})$/.test(raw)) return 'hr';
+    if (L.length > 1 && L.every(l => /^\s*\|.*\|\s*$/.test(l)) && /^\s*\|[\s:|-]+\|\s*$/.test(L[1])) return 'table'; if (L.every(l => AE_LI.test(l)) && new Set(L.map(l => /^\d/.test(l))).size === 1) return 'list'; if (L.every(l => /^>\s?/.test(l))) return 'quote';
+    return /^\s*<|^#|^\s{4}/.test(raw) || L.some(l => AE_LI.test(l) || /^>|^\s*\|/.test(l)) ? 'raw' : 'text';
+  }
+  function aeIn(text) { // inline Markdown → nodes
+    const f = document.createDocumentFragment(); const re = /\\([*`])|\*\*(?=\S)([^*]+?)\*\*|\*(?=\S)([^*]+?)\*|`([^`]+)`|\[([^\[\]]*)\]\(([^()\s]+(?:\([^()\s]*\)[^()\s]*)*)(?:\s+"([^"]*)")?\)|&lt;/g; let at = 0; let m;
+    while ((m = re.exec(text))) { if (m.index > at) f.append(text.slice(at, m.index)); at = re.lastIndex;
+      if (m[1]) f.append(m[1]); else if (m[2]) f.append(h('strong', null, aeIn(m[2]))); else if (m[3]) f.append(h('em', null, aeIn(m[3]))); else if (m[4]) f.append(h('code', null, m[4])); else if (m[6]) f.append(h('a', { href: m[6], title: m[7] }, aeIn(m[5]))); else f.append('<'); }
+    if (at < text.length) f.append(text.slice(at)); return f;
+  }
+  function aeOut(node) { // nodes → inline Markdown
+    let o = ''; const wrap = (t, x) => { const a = /^(\s*)([\s\S]*?)(\s*)$/.exec(x); return a[2] ? `${a[1]}${t}${a[2]}${t}${a[3]}` : x; };
+    for (const n of node.childNodes) {
+      if (n.nodeType === 3) { o += n.data.replace(/\u00a0/g, ' ').replace(/[*`]/g, '\\$&').replace(/<(?=[a-zA-Z/!?])/g, '&lt;'); continue; } if (n.nodeType !== 1) continue; const x = n.tagName === 'CODE' ? '' : aeOut(n);
+      if (n.tagName === 'BR') o += '\n'; else if (['STRONG', 'B'].includes(n.tagName)) o += wrap('**', x); else if (['EM', 'I'].includes(n.tagName)) o += wrap('*', x); else if (n.tagName === 'CODE') o += `\`${n.textContent}\``; else if (n.tagName === 'A' && n.getAttribute('href')) o += x.trim() ? `[${x}](${n.getAttribute('href')}${n.title ? ` "${n.title}"` : ''})` : x; else o += (n.tagName === 'DIV' || n.tagName === 'P') && o ? `\n${x}` : x;
+    } return o;
+  }
+  const aeExact = (t) => { const d = document.createElement('div'); d.append(aeIn(t)); return aeOut(d) === t; };
+  const aeCells = (l) => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(x => x.trim());
+  const aeLine = (x) => x.replace(/\s*\n\s*/g, ' ').trim();
+  const aeSafe = (x) => x.replace(/^(#{1,6}\s|[-+]\s|>|\|)/, '\\$1').replace(/^(\d+)([.)]\s)/, '$1\\$2');
+
+  async function uploadMedia(f, alt) {
+    const q = new URLSearchParams({ filename: f.name, alt_ar: alt || '', alt_en: alt || '' });
+    if (f.type.startsWith('image/')) { const url = await new Promise((r) => { const x = new FileReader(); x.onload = () => r(x.result); x.readAsDataURL(f); }); await new Promise((r) => { const i = new Image(); i.onload = () => { q.set('width', i.naturalWidth); q.set('height', i.naturalHeight); r(); }; i.onerror = r; i.src = url; }); }
+    const r = await fetch('/api/app/media/upload?' + q, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': f.type || 'application/octet-stream' }, body: f }); const j = await r.json().catch(() => ({ error: `HTTP ${r.status}` })); if (!r.ok || j.ok === false) throw new ApiError(j, r.status); return j;
+  }
+  /** Pick a file from the library or upload one → done({ url, alt }). */
+  function pickMedia(kind, done) {
+    const grid = h('div', { class: 'ae-pick' }, h('p', { class: 'muted small' }, 'جارٍ التحميل…')); const alt = h('input', { type: 'text', maxlength: 200, placeholder: kind === 'image' ? 'وصف قصير لما في الصورة' : 'وصف قصير للفيديو' }); const file = h('input', { type: 'file', accept: kind === 'image' ? 'image/jpeg,image/png,image/webp' : 'video/mp4,video/webm' });
+    const take = (x) => { dlg.close(); done(x); };
+    const dlg = dialog(kind === 'image' ? 'اختر صورة' : 'اختر فيديو', [can('media.write') ? h('div', { class: 'ae-up' }, h('div', { class: 'nx-grid2' }, fld('رفع ملف جديد', file), fld('الوصف (النص البديل)', alt, 'يقرؤه قارئ الشاشة ومحركات البحث')), ctBtn('upload', 'رفع واستخدام', async () => { const f = file.files[0]; if (!f) { toast('اختر ملفاً أولاً', true); return; } if (kind === 'image' && !alt.value.trim()) { toast('اكتب وصف الصورة', true); alt.focus(); return; } const r = await act(() => uploadMedia(f, alt.value.trim()), 'رُفع الملف'); if (r) take({ url: r.url, alt: alt.value.trim() }); }, 'primary')) : null, grid], async () => true, 'إغلاق');
+    api('GET', `/api/app/media?kind=${kind}&tab=displayed&limit=60`).then(r => grid.replaceChildren(...(r.items.length ? r.items.map(m => h('button', { type: 'button', class: 'ae-pk', title: m.alt_ar || '', onclick: () => take({ url: m.url, alt: m.alt_ar || m.alt_en || '' }) }, kind === 'image' ? h('img', { src: m.url, alt: m.alt_ar || '', loading: 'lazy' }) : h('span', null, icon('player-play'), m.alt_ar || m.url.split('/').pop()))) : [h('p', { class: 'muted small' }, 'المكتبة فارغة. ارفع أول ملف.')]))).catch(() => grid.replaceChildren(h('p', { class: 'muted small' }, 'المكتبة غير متاحة لحسابك.')));
+  }
+  function ctNewArticle() {
+    const t = h('input', { type: 'text', required: true, maxlength: 200, placeholder: 'كيف تختار بوابة دفع لمتجرك؟' }); const s = h('input', { type: 'text', class: 'ltr', dir: 'ltr', required: true, maxlength: 80, pattern: '[a-z0-9]+(-[a-z0-9]+)*', placeholder: 'payment-gateway-guide' }); const c = h('select', { required: true }, h('option', { value: '' }, 'اختر'), Object.entries(CT_CAT).map(([k, v]) => h('option', { value: k }, v)));
+    dialog('مقال جديد أكتبه بنفسي', [fld('العنوان', t, null, true), fld('الرابط بالإنجليزية', s, 'كلمات إنجليزية بينها شرطة. يظهر في عنوان الصفحة ولا يُفضّل تغييره بعد النشر.', true), fld('التصنيف', c, null, true)], async () => { const r = await api('POST', '/api/app/content/articles', { title: t.value, slug: s.value, category: c.value }); location.hash = `#/blog/article/${r.slug}`; return r; }, 'ابدأ الكتابة');
+  }
+  const AE_MISS = { description: 'الوصف في قوقل', summary: 'الملخص', cover: 'صورة الغلاف', text: 'نص المقال' };
+
+  async function viewArticle(slug) {
+    if (ctGate('blog')) return null;
+    dirtyCheck = null; let st = await api('GET', `/api/app/content/articles/${slug}`); const qs = new URLSearchParams(location.hash.split('?')[1] || ''); let lang = qs.get('lang') === 'en' ? 'en' : st.langs.ar ? 'ar' : 'en';
+    const main = shell('محرر المقال', null, [h('a', { class: 'btn', href: '#/blog' }, icon('arrow-right'), 'المدونة')]); main.classList.add('ct-page', 'ae'); const W = {}; // W[lang] = working copy
+    const load = (l, src) => { const v = src || st.langs[l] || { fields: { title: '', category: (st.langs.ar || st.langs.en).fields.category, cover: (st.langs.ar || st.langs.en).fields.cover }, body: '' }; W[l] = { f: clone(v.fields), b: aeSplit(v.body).map(raw => ({ id: ++aeId, raw })) }; return W[l]; };
+    const body = (w) => w.b.map(x => x.raw).filter(x => x.trim()).join('\n\n'); const snap = (w) => JSON.stringify([w.f, body(w)]); for (const l of ['ar', 'en']) { load(l); W[l].saved = snap(W[l]); }
+    const dirty = (l) => snap(W[l]) !== W[l].saved; dirtyCheck = () => dirty('ar') || dirty('en'); const key = (l) => `nxart:${tenantOf().slug || ''}:${slug}:${l}`; const keep = (fn, d) => { try { return fn(); } catch (_) { return d; } };
+    const ro = !st.can_write || st.busy || false; const hist = []; let focus = null; let timer = null;
+    const root = h('div'); main.appendChild(root); const w = () => W[lang]; const cur = () => st.langs[lang]; const published = () => cur() && cur().status === 'published'; const locked = () => ro || (published() && !st.can_publish);
+
+    // ---- what is still missing, counted while writing ----
+    const checks = () => { const f = w().f; const t = body(w()); const r = st.rules; const links = [...t.matchAll(/\]\((https?:\/\/[^)\s]+|\/[^)\s]+)/g)].map(m => m[1]).filter(u => !u.startsWith(st.media_url)); const inside = links.filter(u => u.startsWith('/') || u.startsWith(pageUrl())); const imgs = [...t.matchAll(/!\[([^\]]*)\]\(/g)]; const words = t.replace(/[#>*_`|-]/g, ' ').split(/\s+/).filter(Boolean).length; const all = [f.title, f.description, f.summary, ...(f.takeaways || []), ...(f.faq || []).flatMap(x => [x.q, x.a]), t].join('\n'); const bad = (r.forbidden_words || []).find(x => x && all.toLowerCase().includes(x.toLowerCase())); const dl = (f.description || '').length;
+      return [[f.title && f.title.length <= 70, `العنوان واضح وأقل من 70 حرفاً (${num((f.title || '').length)})`], [dl >= 110 && dl <= 170, `وصف قوقل بين 110 و170 حرفاً (${num(dl)})`], [!!f.summary, 'ملخص يجيب عن السؤال الرئيسي'], [f.cover && f.coverAlt, 'غلاف مع وصفه'], [words >= r.min_words, `${num(r.min_words)} كلمة على الأقل (${num(words)})`], [imgs.length >= 2 && imgs.every(m => m[1].trim()), `صورتان داخل المقال مع وصفهما (${num(imgs.length)})`], [new Set(links.filter(u => !inside.includes(u))).size >= r.min_sources, `مصادر خارجية: ${num(r.min_sources)} على الأقل`], [inside.length >= 2, `رابطان لصفحات الموقع (${num(inside.length)})`], [(f.takeaways || []).length >= 3, 'ثلاث نقاط رئيسية'], [(f.faq || []).length >= 3, 'ثلاثة أسئلة شائعة'], [!/[–—]/.test(all) && !bad, bad ? `احذف العبارة الممنوعة: ${bad}` : 'بدون شرطات طويلة']]; };
+    const scoreBox = h('div'); const bar = h('div', { class: 'ae-bar' });
+    const paintScore = () => { const c = checks(); const ok = c.filter(x => x[0]).length; const p = Math.round(ok / c.length * 100); const svg = cdRing({}, ok === c.length ? 'circle-check' : 'clipboard-list'); const ring = document.createElementNS(SVGNS, 'circle'); for (const [k, v] of Object.entries({ cx: 20, cy: 20, r: 17, fill: 'none', pathLength: 100, class: 'fg', 'stroke-dasharray': 100, 'stroke-dashoffset': 100 - p, transform: 'rotate(-90 20 20)' })) ring.setAttribute(k, String(v)); svg.firstChild.appendChild(ring);
+      const left = c.filter(x => !x[0]); scoreBox.replaceChildren(h('div', { class: 'ae-score' }, svg, h('div', null, h('b', null, ok === c.length ? 'المقال جاهز' : `الجاهزية ${num(p)}%`), h('span', { class: 'small muted' }, left.length ? `بقي ${num(left.length)} من ${num(c.length)}` : 'كل الفحوصات مكتملة'))), ...(left.length ? [h('ul', { class: 'ae-checks' }, left.map(x => h('li', null, icon('point'), x[1])))] : [])); };
+    const changed = () => { paintBar(); clearTimeout(timer); timer = setTimeout(() => { paintScore(); if (dirty(lang)) keep(() => localStorage.setItem(key(lang), JSON.stringify({ at: Date.now(), base: cur() ? cur().base : null, f: w().f, body: body(w()) }))); else keep(() => localStorage.removeItem(key(lang))); }, 500); };
+    const mark = () => { const s = JSON.stringify([w().f, w().b.map(x => x.raw)]); if (hist[hist.length - 1] !== s) { hist.push(s); if (hist.length > 60) hist.shift(); } };
+    const undo = () => { const now = JSON.stringify([w().f, w().b.map(x => x.raw)]); let s = hist.pop(); while (s === now) s = hist.pop(); if (!s) { toast('لا يوجد ما يُتراجع عنه'); return; } const [f, b] = JSON.parse(s); w().f = f; w().b = b.map(raw => ({ id: ++aeId, raw })); draw(); };
+
+    // ---- blocks ----
+    const doc = h('div', { class: 'ae-doc' });
+    const edit = (tag, cls, md, save, o = {}) => { const el = h(tag, { class: `ae-e ${cls || ''}`, contenteditable: locked() ? null : 'true', role: 'textbox', 'data-ph': o.ph, 'aria-label': o.label || o.ph || 'نص' }); el.append(aeIn(md)); let first = true;
+      el.addEventListener('focus', () => { first = true; }); el.addEventListener('beforeinput', () => { if (first) { mark(); first = false; } }); el.addEventListener('input', () => { if (!el.textContent.trim() && !el.querySelector('br')) clear(el); save(aeOut(el)); changed(); }); el.addEventListener('click', (e) => { if (e.target.closest('a')) e.preventDefault(); });
+      el.addEventListener('paste', (e) => { e.preventDefault(); const t = e.clipboardData.getData('text/plain').replace(/\r\n/g, '\n'); const parts = t.split(/\n{2,}/).map(x => x.trim()).filter(Boolean); document.execCommand('insertText', false, o.split ? (parts[0] || '') : t.replace(/\s*\n\s*/g, ' ')); if (o.split && parts.length > 1) { mark(); const i = w().b.indexOf(o.block); w().b.splice(i + 1, 0, ...parts.slice(1).map(x => ({ id: ++aeId, raw: aeSafe(x.replace(/[*`]/g, '\\$&').replace(/<(?=[a-zA-Z/!?])/g, '&lt;')) }))); drawDoc(); changed(); } });
+      el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && o.enter) { e.preventDefault(); o.enter(el); } else if (e.key === 'Enter' && e.shiftKey && o.split) { e.preventDefault(); document.execCommand('insertLineBreak'); } else if (e.key === 'Backspace' && o.split && !el.textContent) { e.preventDefault(); drop(o.block, true); } }); return el; };
+    const tail = (el) => { const s = window.getSelection(); if (!s.rangeCount) return ''; const r = s.getRangeAt(0); r.deleteContents(); const e = document.createRange(); e.selectNodeContents(el); e.setStart(r.endContainer, r.endOffset); const d = document.createElement('div'); d.append(e.extractContents()); return aeOut(d).trim(); };
+    const insert = (raws, after) => { mark(); const at = after ? w().b.indexOf(after) + 1 : focus && w().b.includes(focus) ? w().b.indexOf(focus) + 1 : w().b.length; const nb = raws.map(raw => ({ id: ++aeId, raw })); w().b.splice(at, 0, ...nb); drawDoc(nb[0]); changed(); };
+    const drop = (b, back) => { mark(); const i = w().b.indexOf(b); w().b.splice(i, 1); drawDoc(back && i ? w().b[i - 1] : null, true); changed(); };
+    const shift = (b, d) => { const i = w().b.indexOf(b); if (i + d < 0 || i + d >= w().b.length) return; mark(); w().b.splice(i, 1); w().b.splice(i + d, 0, b); drawDoc(b); changed(); };
+    const rawBox = (b, why) => { const t = h('textarea', { class: 'ae-raw', rows: Math.min(18, b.raw.split('\n').length + 1), dir: 'auto', value: b.raw, readonly: locked(), onfocus: mark, oninput: () => { b.raw = t.value; changed(); } }); return h('div', null, h('p', { class: 'small muted' }, why || 'تنسيق خاص، يُعدَّل كنص.'), t); };
+    const blockBody = (b) => { const t = b.kind || aeType(b.raw); const set = (v) => { b.raw = v; };
+      if (t === 'heading') { const m = /^(#{2,4})\s*(.*)$/.exec(b.raw); let lv = m[1]; if (!aeExact(m[2])) return rawBox(b); const el = edit(`h${lv.length}`, '', m[2], (x) => set(`${lv} ${aeLine(x)}`), { ph: lv.length === 2 ? 'عنوان رئيسي' : 'عنوان فرعي', enter: () => insert([''], b) }); return el; }
+      if (t === 'text') { if (!aeExact(b.raw)) return rawBox(b, 'فقرة فيها تنسيق خاص، تُعدَّل كنص.'); return edit('p', '', b.raw, (x) => set(aeSafe(x.trim())), { ph: 'اكتب هنا…', split: true, block: b, enter: (el) => { mark(); const rest = tail(el); set(aeSafe(aeOut(el).trim())); insert([rest ? aeSafe(rest) : ''], b); } }); }
+      if (t === 'quote') { const x = b.raw.split('\n').map(l => l.replace(/^>\s?/, '')).join('\n'); if (!aeExact(x)) return rawBox(b); return edit('blockquote', '', x, (v) => set(v.trim().split('\n').map(l => `> ${l}`.trim()).join('\n')), { ph: 'اقتباس', enter: () => insert([''], b) }); }
+      if (t === 'list') { const L = b.raw.split('\n'); const num1 = /^\d/.test(L[0]); const mk = num1 ? null : L[0][0]; const its = L.map(l => l.replace(AE_LI, '')); if (!its.every(aeExact)) return rawBox(b); const box = h(num1 ? 'ol' : 'ul', { class: 'ae-list' }); const write = () => { b.raw = [...box.children].map((li, i) => `${num1 ? `${i + 1}.` : mk} ${aeLine(aeOut(li.firstChild))}`).join('\n'); };
+        const row = (md) => { const li = h('li'); const el = edit('div', '', md, write, { ph: 'نقطة', enter: (x) => { if (!x.textContent.trim()) { mark(); if (box.children.length > 1) { li.remove(); write(); } insert([''], b); return; } mark(); const n = row(tail(x)); li.after(n); write(); changed(); n.firstChild.focus(); } }); el.addEventListener('keydown', (e) => { if (e.key === 'Backspace' && !el.textContent && box.children.length > 1) { e.preventDefault(); mark(); const p = li.previousElementSibling || li.nextElementSibling; li.remove(); write(); changed(); p.firstChild.focus(); } }); li.append(el); return li; }; its.forEach(x => box.append(row(x))); return box; }
+      if (t === 'table') { let R = b.raw.split('\n').map(aeCells); const n = R[0].length; if (!R.every(r => r.length === n) || !R.flat().every(aeExact)) return rawBox(b, 'جدول بتنسيق خاص، يُعدَّل كنص.'); let sep = R[1]; const line = b.raw.split('\n')[1]; R = [R[0], ...R.slice(2)]; const box = h('div', { class: 'ae-tbl' }); let at = [0, 0]; const write = () => { const row = (r) => `| ${r.join(' | ')} |`; b.raw = [row(R[0]), sep.join() === aeCells(line).join() ? line : row(sep), ...R.slice(1).map(row)].join('\n'); };
+        const paint = () => box.replaceChildren(h('table', null, h('tbody', null, R.map((r, i) => h('tr', null, r.map((c, j) => { const el = edit(i ? 'td' : 'th', '', c, (x) => { R[i][j] = aeLine(x).replace(/(?<!\\)\|/g, '\\|'); write(); }, { ph: i ? '' : 'عنوان', label: `صف ${i + 1} عمود ${j + 1}` }); el.addEventListener('focus', () => { at = [i, j]; }); return el; }))))), ...(locked() ? [] : [h('div', { class: 'row ae-tools' }, [['plus', 'صف', () => R.splice(at[0] + 1, 0, sep.map(() => ''))], ['plus', 'عمود', () => { R.forEach(r => r.splice(at[1] + 1, 0, '')); sep.splice(at[1] + 1, 0, '---'); }], ['x', 'حذف الصف', () => { if (at[0] && R.length > 2) R.splice(at[0], 1); else toast('لا يمكن حذف هذا الصف', true); }], ['x', 'حذف العمود', () => { if (sep.length > 2) { R.forEach(r => r.splice(at[1], 1)); sep.splice(at[1], 1); at[1] = 0; } else toast('أقل عدد عمودان', true); }]].map(([ic, l, fn]) => ctBtn(ic, l, () => { mark(); fn(); write(); paint(); changed(); })))])); paint(); return box; }
+      if (t === 'image') { let [, alt, url, cap] = AE_IMG.exec(b.raw); const clean = (x) => x.replace(/[\[\]"]/g, '').trim(); const write = () => { b.raw = `![${clean(alt)}](${url}${cap && clean(cap) ? ` "${clean(cap)}"` : ''})`; }; const img = h('img', { src: url, alt, loading: 'lazy' }); const i1 = h('input', { type: 'text', value: alt, placeholder: 'وصف الصورة لمن لا يراها', disabled: locked(), onfocus: mark, oninput: () => { alt = i1.value; write(); changed(); } }); const i2 = h('input', { type: 'text', value: cap || '', placeholder: 'تعليق يظهر تحت الصورة (اختياري)', disabled: locked(), onfocus: mark, oninput: () => { cap = i2.value; write(); changed(); } });
+        return h('figure', { class: 'ae-fig' }, img, locked() ? null : ctBtn('photo', 'استبدال', () => pickMedia('image', (m) => { mark(); url = m.url; if (m.alt) { alt = m.alt; i1.value = alt; } img.src = url; write(); changed(); })), h('div', { class: 'nx-grid2' }, i1, i2)); }
+      if (t === 'video') { const u = b.raw.split(/\s+/)[0]; return h('div', { class: 'ae-fig' }, AE_VID.test(b.raw) ? h('video', { src: u, controls: true, preload: 'metadata' }) : h('a', { class: 'ae-yt', href: u, target: '_blank', rel: 'noopener' }, icon('player-play'), 'فيديو يوتيوب: ', h('bdi', null, u))); }
+      if (t === 'hr') return h('hr'); return rawBox(b);
+    };
+    const blockEl = (b) => h('div', { class: 'ae-b', 'data-id': b.id, onfocusin: () => { focus = b; } }, locked() ? null : h('div', { class: 'ae-ctl' }, [['chevron-up', 'تحريك لأعلى', () => shift(b, -1)], ['chevron-down', 'تحريك لأسفل', () => shift(b, 1)], ['trash', 'حذف', () => drop(b)]].map(([ic, l, fn]) => h('button', { type: 'button', title: l, 'aria-label': l, onclick: fn }, icon(ic)))), blockBody(b));
+    const drawDoc = (to, end) => { if (!w().b.length) w().b.push({ id: ++aeId, raw: '' }); doc.replaceChildren(...w().b.map(blockEl)); if (to) { const el = doc.querySelector(`[data-id="${to.id}"] [contenteditable],[data-id="${to.id}"] textarea,[data-id="${to.id}"] input`); if (el) { el.focus(); if (end && el.isContentEditable) { const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); } } } };
+
+    // ---- toolbar ----
+    const inText = () => { const s = window.getSelection(); const n = s.rangeCount && s.anchorNode; const el = n && (n.nodeType === 1 ? n : n.parentElement); return el && el.closest('.ae-e') && doc.contains(el) ? el : null; };
+    const cmd = (c) => { if (!inText()) { toast('حدد النص أولاً', true); return; } document.execCommand(c); };
+    const linkIt = () => { const el = inText(); const s = window.getSelection(); const a = el && el.closest('a'); if (!el || (s.isCollapsed && !a)) { toast('حدد الكلمات التي تريد ربطها', true); return; } const r = s.getRangeAt(0).cloneRange(); if (a) r.selectNodeContents(a); const host = el.closest('.ae-e');
+      const u = h('input', { type: 'text', class: 'ltr', dir: 'ltr', value: a ? a.getAttribute('href') : '', placeholder: `https://… أو /${lang}/services/` }); const back = () => { host.focus(); s.removeAllRanges(); s.addRange(r); };
+      const d = dialog('رابط', [fld('العنوان', u, 'صفحة من موقعك تبدأ بـ / أو رابط كامل لمصدر خارجي. اتركه فارغاً لإزالة الرابط.')], async () => { const v = u.value.trim(); if (v && !/^(https?:\/\/[^\s"'<>]+|\/(?!\/)[^\s"'<>]*|#\S+|mailto:\S+)$/i.test(v)) throw new Error('اكتب رابطاً كاملاً يبدأ بـ https:// أو صفحة تبدأ بـ /'); d.addEventListener('close', () => { back(); mark(); if (v) document.execCommand('createLink', false, v); else document.execCommand('unlink'); host.dispatchEvent(new Event('input')); }, { once: true }); return true; }, 'حفظ الرابط'); u.focus(); };
+    const tools = () => h('div', { class: 'ae-tb', role: 'toolbar', 'aria-label': 'أدوات التحرير' }, [['عريض', 'B', () => cmd('bold')], ['مائل', 'I', () => cmd('italic')]].map(([l, x, fn]) => h('button', { type: 'button', title: l, 'aria-label': l, class: 'ae-t' + x, onmousedown: (e) => e.preventDefault(), onclick: fn }, x)), h('button', { type: 'button', title: 'رابط', 'aria-label': 'رابط', onmousedown: (e) => e.preventDefault(), onclick: linkIt }, icon('link')), h('i', { class: 'ae-sep' }),
+      [['plus', 'فقرة', () => insert([''])], ['tag', 'عنوان', () => insert(['## '])], ['photo', 'صورة', () => pickMedia('image', (m) => insert([`![${(m.alt || '').replace(/[\[\]"]/g, '')}](${m.url})`]))], ['list-details', 'قائمة', () => insert(['- '])], ['layout-grid', 'جدول', () => insert(['| البند | التفاصيل |\n| --- | --- |\n|  |  |\n|  |  |'])], ['message-2', 'اقتباس', () => insert(['> '])], ['player-play', 'فيديو', () => pickMedia('video', (m) => insert([m.url]))]].map(([ic, l, fn]) => h('button', { type: 'button', onclick: fn }, icon(ic), h('span', null, l))), h('span', { class: 'spacer' }), h('button', { type: 'button', onclick: undo }, icon('history'), h('span', null, 'تراجع')));
+
+    // ---- save, preview, publish ----
+    const reload = async (r) => { st = r; const other = lang === 'ar' ? 'en' : 'ar'; const held = dirty(other) ? W[other] : null; load(lang); W[lang].saved = snap(W[lang]); keep(() => localStorage.removeItem(key(lang))); if (!held) { load(other); W[other].saved = snap(W[other]); } draw(); };
+    const save = async () => { const r = await act(() => api('PUT', `/api/app/content/articles/${slug}/${lang}`, { base: cur() ? cur().base : null, fields: w().f, body: body(w()) }), null); if (!r) return false; const live = cur() && cur().live; await reload(r); toast(live ? 'حُفظ وظهر في الموقع' : 'حُفظ'); return true; };
+    const saveAsk = () => (cur() && cur().live && !confirm('المقال منشور، وسيظهر التعديل للزوار مباشرة. النسخة الحالية تبقى في النسخ السابقة. متابعة؟') ? false : save());
+    const preview = async () => { const t = window.open('', '_blank'); const r = await act(() => api('POST', `/api/app/content/articles/${slug}/${lang}/preview`, { fields: w().f, body: body(w()) })); if (!r) { if (t) t.close(); return; } if (t) { t.opener = null; t.location = r.url; } else location.assign(r.url); };
+    const publish = () => { const now = h('input', { type: 'radio', name: 'pw', checked: true }); const later = h('input', { type: 'radio', name: 'pw' }); const at = h('input', { type: 'datetime-local', value: ctLocal((st.item && st.item.publish_at && new Date(st.item.publish_at) > new Date() && st.item.publish_at) || `${ctDay(Date.now() + 864e5)}T${st.rules.publish_time}:00+03:00`), onfocus: () => { later.checked = true; } }); const left = checks().filter(x => !x[0]); const ls = ['ar', 'en'].filter(l => st.langs[l] || dirty(l));
+      dialog('نشر المقال', [left.length ? h('div', { class: 'notice' }, h('b', null, `بقي ${num(left.length)} من فحوصات الجاهزية`), h('ul', { class: 'small' }, left.slice(0, 5).map(x => h('li', null, x[1])))) : null, h('p', { class: 'small muted' }, ls.length === 2 ? 'تُنشر النسختان العربية والإنجليزية معاً.' : `تُنشر النسخة ${ls[0] === 'ar' ? 'العربية' : 'الإنجليزية'} فقط، لأن الأخرى غير موجودة.`), h('label', { class: 'check' }, now, h('span', null, 'الآن')), h('label', { class: 'check' }, later, h('span', null, 'في موعد محدد (توقيت الرياض)')), at], async () => {
+        for (const l of ['ar', 'en']) if (dirty(l)) { const keepLang = lang; lang = l; const okSave = await save(); lang = keepLang; if (!okSave) throw new Error('احفظ التعديلات أولاً'); }
+        try { const r = await api('POST', `/api/app/content/articles/${slug}/publish`, later.checked ? { publish_at: ctIso(at.value) } : {}); toast(later.checked ? 'جُدول المقال' : 'نُشر المقال'); await reload(r); return r; } catch (e) { if (e.code === 'incomplete') throw new Error(`أكمل أولاً: ${(e.details || []).map(x => { const [l, k] = x.split('.'); return `${AE_MISS[k] || k} (${l === 'ar' ? 'العربي' : 'الإنجليزي'})`; }).join('، ')}`); throw e; } }, 'نشر'); };
+    const useCopy = (l, x) => { mark(); lang = l; const keepF = W[l].f; const s = W[l].saved; load(l, { fields: { ...keepF, ...x.fields }, body: x.body }); W[l].saved = s; draw(); changed(); };
+    const versions = async () => { const r = await act(() => api('GET', `/api/app/content/articles/${slug}/${lang}/versions`)); if (!r) return; const l = lang; const when = (v) => { const m = /^(\d{4})-?(\d\d)-?(\d\d)T(\d\d)-?(\d\d)/.exec(v.version); return m ? RY(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00Z`, { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' }) : v.version; };
+      const d = dialog('النسخ السابقة', r.items.length ? h('div', { class: 'ct-list' }, r.items.map(v => { const box = h('div', { class: 'ct-run-b' }); return h('details', { class: 'ct-run', ontoggle: async (e) => { if (!e.target.open || box.firstChild) return; box.append('جارٍ التحميل…'); const x = await act(() => api('GET', `/api/app/content/articles/${slug}/${l}/versions/${v.version}`)); if (!x) return; box.replaceChildren(h('p', { class: 'small muted' }, 'الأخضر موجود في تلك النسخة، والأحمر موجود الآن.'), ctDiff(body(W[l]), x.body), ctBtn('repeat', 'استخدم هذه النسخة', () => { d.close(); useCopy(l, x); toast('صارت في المحرر. راجعها ثم احفظ'); }, 'primary')); } }, h('summary', null, h('b', null, h('bdi', null, when(v)))), box); })) : h('p', { class: 'muted' }, 'تظهر هنا نسخة من المقال قبل كل حفظ.'), async () => true, 'إغلاق'); };
+    const ask = () => { const missing = !cur(); const t = h('textarea', { rows: 4, dir: 'rtl', value: missing ? `اكتب النسخة ${lang === 'en' ? 'الإنجليزية' : 'العربية'} من المقال بأسلوب أصلي، وليس ترجمة حرفية.` : '', placeholder: 'مثال: قصّر المقدمة، وأضف مثالاً لمتجر صغير.' }); if (dirty(lang)) { toast('احفظ تعديلاتك أولاً حتى يعمل المساعد المنفّذ عليها', true); return; }
+      dialog('اطلب من المساعد المنفّذ تعديلاً', [h('p', { class: 'small muted' }, 'يرجع لك كاقتراح تقارنه بالحالي، ولا يتغير المقال إلا إذا قبلته وحفظته.'), fld('وش تبغى يتعدل؟', t, null, true)], async () => { await api('POST', '/api/app/commands', { kind: 'edit', slug, text: t.value, langs: [lang] }); toast('وصل طلبك'); await reload(await api('GET', `/api/app/content/articles/${slug}`)); return true; }, 'إرسال'); };
+    const proposal = () => { const p = st.proposal; const d = dialog('اقتراح المساعد المنفّذ', [h('p', { class: 'small muted' }, `طلبك: ${p.asked}`), p.edits.map(e => h('section', { class: 'ae-prop' }, h('h3', null, e.lang === 'ar' ? 'النسخة العربية' : 'النسخة الإنجليزية'), e.summary ? h('p', null, e.summary) : null, st.langs[e.lang] && e.base !== st.langs[e.lang].base ? h('div', { class: 'notice' }, 'المقال تغيّر بعد هذا الاقتراح. قارن جيداً قبل القبول.') : null, Object.entries(e.fields).map(([k, v]) => h('p', { class: 'small' }, h('b', null, `${({ title: 'العنوان', description: 'وصف قوقل', summary: 'الملخص', takeaways: 'النقاط الرئيسية', faq: 'الأسئلة الشائعة', tags: 'الوسوم', category: 'التصنيف', coverAlt: 'وصف الغلاف', cta: 'الدعوة للتواصل' })[k] || k}: `), h('span', { dir: 'auto' }, typeof v === 'string' ? v : JSON.stringify(v)))), ctDiff(st.langs[e.lang] ? st.langs[e.lang].body : '', e.body))),
+      h('div', { class: 'row' }, ctBtn('check', 'قبول في المحرر', async () => { if (p.edits.some(e => dirty(e.lang)) && !confirm('عندك تعديلات غير محفوظة ستُستبدل. متابعة؟')) return; if (!await act(() => api('POST', `/api/app/content/articles/${slug}/proposals/${p.run_id}/decide`, { accept: true }))) return; d.close(); st.proposal = null; p.edits.forEach(e => useCopy(e.lang, e)); toast('صار في المحرر. راجعه ثم احفظ'); }, 'primary'), ctBtn('x', 'رفض', async () => { if (await act(() => api('POST', `/api/app/content/articles/${slug}/proposals/${p.run_id}/decide`, { accept: false }), 'رُفض الاقتراح')) { d.close(); st.proposal = null; draw(); } }))], async () => true, 'إغلاق'); };
+
+    // ---- page ----
+    function paintBar() { const c = cur(); const sch = c && c.status === 'published' && !c.live; const d = dirty(lang);
+      clear(bar); add(bar, [h('div', { class: 'ae-langs', role: 'tablist' }, [['ar', 'العربي'], ['en', 'English']].map(([l, t]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(l === lang), class: l === lang ? 'on' : '', onclick: () => { if (l !== lang) { lang = l; hist.length = 0; focus = null; draw(); } } }, t, st.langs[l] ? null : h('small', null, 'غير موجود'), dirty(l) ? h('i', { class: 'ae-dot', title: 'غير محفوظ' }) : null))),
+        h('span', { class: 'ct-tag ' + (c && c.live ? 'ok' : sch ? 'info' : 'warn') }, !c ? 'لم تُكتب' : c.live ? 'منشور' : sch ? 'مجدول' : 'مسودة'), sch ? cdChip(c.date) : null, h('span', { class: 'small muted ae-state' }, d ? 'تعديلات غير محفوظة' : c ? 'محفوظ' : ''), h('span', { class: 'spacer' }),
+        h('div', { class: 'ae-acts' }, c ? h('button', { class: 'btn', type: 'button', onclick: versions }, icon('history'), h('span', null, 'النسخ')) : null, st.can_write ? h('button', { class: 'btn', type: 'button', onclick: preview }, icon('eye'), h('span', null, 'معاينة')) : null, locked() ? null : h('button', { class: 'btn' + (c && c.live ? ' primary' : ''), type: 'button', disabled: !d, onclick: saveAsk }, icon('check'), c && c.live ? 'حفظ ونشر التعديل' : 'حفظ'), st.can_publish && !ro && (!c || !c.live) ? h('button', { class: 'btn primary', type: 'button', onclick: publish }, icon('send'), sch ? 'تغيير الموعد' : 'نشر') : null)]); }
+    const side = () => { const f = w().f; const dis = locked(); const inp = (k, tag, o = {}) => { const el = h(tag, { ...(tag === 'input' ? { type: 'text' } : {}), dir: lang === 'ar' ? 'rtl' : 'ltr', disabled: dis, value: f[k] || '', ...o, onfocus: mark, oninput: () => { f[k] = el.value; changed(); if (o.then) o.then(); } }); return el; }; const card = (t, ...k) => h('section', { class: 'card ae-card' }, h('h2', null, t), k);
+      const gT = h('b'); const gD = h('p'); const goog = () => { gT.textContent = f.title || 'العنوان'; gD.textContent = f.description || 'الوصف يظهر هنا.'; }; const cov = h('div', { class: 'ae-cover' }); const covP = () => cov.replaceChildren(f.cover ? h('img', { src: f.cover, alt: f.coverAlt || '' }) : h('span', { class: 'muted small' }, 'لا يوجد غلاف. المقاس المناسب 1200×630'), ...(dis ? [] : [ctBtn('photo', f.cover ? 'استبدال' : 'اختيار غلاف', () => pickMedia('image', (m) => { mark(); f.cover = m.url; if (m.alt) f.coverAlt = m.alt; changed(); drawSide(); }))]));
+      const rows = (k, make, empty, label) => { const box = h('div', { class: 'ae-rows' }); const p = () => box.replaceChildren(...(f[k] || []).map((x, i) => h('div', { class: 'ae-row' }, make(x, i), dis ? null : h('button', { type: 'button', class: 'btn sm', 'aria-label': 'حذف', onclick: () => { mark(); f[k].splice(i, 1); p(); changed(); } }, icon('x')))), ...(dis ? [] : [ctBtn('plus', label, () => { mark(); f[k] = [...(f[k] || []), clone(empty)]; p(); changed(); const e = box.querySelectorAll('textarea,input'); if (e.length) e[e.length - 1].focus(); })])); p(); return box; }; const L1 = (get, set, o = {}) => { const el = h('textarea', { rows: o.rows || 2, dir: lang === 'ar' ? 'rtl' : 'ltr', disabled: dis, placeholder: o.ph, value: get(), onfocus: mark, oninput: () => { set(el.value); changed(); } }); return el; };
+      const cat = h('select', { disabled: dis, onchange: () => { mark(); f.category = cat.value; changed(); } }, Object.entries(CT_CAT).map(([k, v]) => h('option', { value: k }, v))); cat.value = f.category; const tags = h('input', { type: 'text', dir: lang === 'ar' ? 'rtl' : 'ltr', disabled: dis, value: (f.tags || []).join('، '), oninput: () => { f.tags = tags.value.split(/[،,]/).map(x => x.trim()).filter(Boolean); changed(); } }); const ctaV = (k) => { const el = h('input', { type: 'text', disabled: dis, dir: k === 'href' ? 'ltr' : lang === 'ar' ? 'rtl' : 'ltr', value: (f.cta || {})[k] || '', oninput: () => { f.cta = { ...(f.cta || {}), [k]: el.value }; if (!Object.values(f.cta).some(Boolean)) f.cta = null; changed(); } }); return el; };
+      covP(); goog(); const asking = st.asking ? h('p', { class: 'small muted' }, `طلبك رقم ${num(st.asking)} عند المساعد المنفّذ. `, h('a', { href: '#/commands' }, 'متابعته')) : null;
+      return [h('section', { class: 'card ae-card' }, scoreBox), st.can_write && !st.busy ? h('section', { class: 'card ae-card ae-ai' }, h('h2', null, icon('sparkles'), 'مساعدة المساعد المنفّذ'), st.proposal ? [h('p', null, 'فيه اقتراح جاهز ينتظر مراجعتك.'), ctBtn('eye', 'راجع الاقتراح', proposal, 'primary')] : asking || [h('p', { class: 'small muted' }, 'اختيارية. ترجع لك كاقتراح، وأنت تقرر.'), ctBtn('sparkles', cur() ? 'اطلب تعديلاً' : 'اطلب كتابة هذه النسخة', ask)]) : null,
+        card('الغلاف', cov, fld('وصف الغلاف', inp('coverAlt', 'input'))), card('الظهور في قوقل', h('div', { class: 'ae-goog', dir: lang === 'ar' ? 'rtl' : 'ltr' }, h('small', { dir: 'ltr' }, `${DOMAIN}/${tenantOf().slug || ''} › blog › ${slug}`), gT, gD), fld('الوصف', inp('description', 'textarea', { rows: 3, then: goog }), 'بين 110 و170 حرفاً.')),
+        card('النقاط الرئيسية', rows('takeaways', (x, i) => L1(() => f.takeaways[i], (v) => { f.takeaways[i] = v; }), '', 'نقطة')), card('الأسئلة الشائعة', rows('faq', (x, i) => h('div', { class: 'ae-qa' }, L1(() => f.faq[i].q, (v) => { f.faq[i].q = v; }, { rows: 1, ph: 'السؤال' }), L1(() => f.faq[i].a, (v) => { f.faq[i].a = v; }, { rows: 3, ph: 'الجواب' })), { q: '', a: '' }, 'سؤال')), card('التصنيف والوسوم', fld('التصنيف', cat), fld('الوسوم', tags, 'افصل بينها بفاصلة.')),
+        h('details', { class: 'card ae-card' }, h('summary', null, 'الدعوة للتواصل آخر المقال'), h('p', { class: 'small muted' }, 'اتركها فارغة لاستخدام النص المعتاد.'), fld('العنوان', ctaV('title')), fld('النص', ctaV('text')), fld('نص الزر', ctaV('label')), fld('رابط الزر', ctaV('href'))),
+        st.can_publish && published() && !ro ? h('section', { class: 'card ae-card' }, h('h2', null, 'سحب المقال'), h('p', { class: 'small muted' }, 'يختفي من الموقع باللغتين ويرجع مسودة، ولا يُحذف شيء.'), ctBtn('eye-off', 'سحب من الموقع', async () => { if (!confirm('سحب المقال من الموقع؟ لن يراه الزوار حتى تنشره مرة أخرى.')) return; const r = await act(() => api('POST', `/api/app/content/articles/${slug}/withdraw`), 'سُحب المقال'); if (r) reload(r); }, 'danger')) : null]; };
+    const sideBox = h('aside', { class: 'ae-side' }); const drawSide = () => { const s = h('div'); add(s, side()); sideBox.replaceChildren(...s.childNodes); paintScore(); };
+    function draw() { const f = w().f; const d = lang === 'ar' ? 'rtl' : 'ltr'; const auto = (el) => { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; }; const one = (k, cls, ph) => { const el = h('textarea', { class: cls, rows: 1, dir: d, placeholder: ph, 'aria-label': ph, disabled: locked(), value: f[k] || '', onfocus: mark, oninput: () => { f[k] = el.value.replace(/\n/g, ' '); auto(el); changed(); const g = sideBox.querySelector('.ae-goog b'); if (k === 'title' && g) g.textContent = f.title; } }); requestAnimationFrame(() => auto(el)); return el; };
+      const back = keep(() => JSON.parse(localStorage.getItem(key(lang)) || 'null'), null); const same = back && JSON.stringify([back.f, back.body]) !== snap(w()) && !dirty(lang);
+      drawDoc(); doc.dir = d; paintBar();
+      root.replaceChildren(bar, ...[st.busy ? h('div', { class: 'notice' }, 'المساعد المنفّذ يكتب هذا المقال الآن، فالتعديل متوقف حتى ينتهي.') : published() && !st.can_publish ? h('div', { class: 'notice' }, 'المقال منشور. تعديله يحتاج صلاحية اعتماد المحتوى.') : null, st.item && st.item.note ? h('div', { class: 'notice' }, `ملاحظة المراجعة: ${st.item.note}`) : null,
+        st.proposal ? h('div', { class: 'ae-note' }, icon('sparkles'), h('b', null, 'اقتراح المساعد المنفّذ جاهز'), h('span', { class: 'spacer' }), ctBtn('eye', 'راجعه', proposal, 'primary')) : null, same && !locked() ? h('div', { class: 'ae-note' }, icon('history'), h('span', null, 'عندك تعديلات لم تُحفظ من ', h('bdi', null, RY(back.at, { weekday: 'long', hour: 'numeric', minute: '2-digit' }))), h('span', { class: 'spacer' }), ctBtn('repeat', 'استرجاعها', () => useCopy(lang, { fields: back.f, body: back.body }), 'primary'), ctBtn('x', 'تجاهل', () => { keep(() => localStorage.removeItem(key(lang))); draw(); })) : null].filter(Boolean),
+        h('div', { class: 'ae-grid' }, h('div', { class: 'ae-paper' }, locked() ? null : tools(), h('div', { class: 'ae-page', dir: d }, one('title', 'ae-title', 'عنوان المقال'), h('div', { class: 'ae-sum' }, h('small', null, lang === 'ar' ? 'باختصار' : 'In short'), one('summary', '', 'جملتان أو ثلاث تجيب عن سؤال المقال مباشرة')), doc, locked() ? null : h('button', { type: 'button', class: 'ae-more', onclick: () => insert([''], w().b[w().b.length - 1]) }, icon('plus'), 'أضف فقرة'))), sideBox)); drawSide(); }
+    main.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (!locked() && dirty(lang)) saveAsk(); } }); draw();
+  }
+
+  // ==================== countdowns (owner 6.78) ====================
+  // One clock for the whole panel, set by the server's time, updates every element that counts down.
+  let cdSkew = 0; let cdAgain = 0;
+  const cdParts = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return [Math.floor(t / 86400), Math.floor(t / 3600) % 24, Math.floor(t / 60) % 60, t % 60]; };
+  const cdShort = (ms) => { const [d, hr, m] = cdParts(ms); return d ? `${num(d)} ي ${num(hr)} س` : hr ? `${num(hr)} س ${num(m)} د` : `${num(Math.max(1, m))} د`; };
+  const cdPaint = (el) => {
+    const left = new Date(el.dataset.at) - (Date.now() + cdSkew);
+    if (el.dataset.cd === 'chip') { el.lastChild.textContent = left > 0 ? cdShort(left) : 'الآن'; el.classList.toggle('soon', left < 36e5); return; }
+    if (el.dataset.cd === 'ring') { const full = new Date(el.dataset.at) - new Date(el.dataset.from); const p = full > 0 ? Math.min(1, Math.max(0, 1 - left / full)) : 0; el.setAttribute('stroke-dashoffset', String(100 - Math.round(p * 1000) / 10)); return; }
+    const v = cdParts(left); el.classList.toggle('now', left <= 0); el.querySelectorAll('b').forEach((b, i) => { const x = String(v[i]).padStart(2, '0'); if (b.textContent !== x) b.textContent = x; }); el.firstChild.hidden = !v[0];
+    if (left < -9e4 && Date.now() > cdAgain && !document.hidden && !document.querySelector('dialog')) { cdAgain = Date.now() + 12e4; route(); } // it went out: show what is next
+  };
+  setInterval(() => document.querySelectorAll('[data-cd]').forEach(cdPaint), 1000);
+  const cdMake = (el) => { cdPaint(el); return el; };
+  const cdChip = (at) => (at && new Date(at) > Date.now() + cdSkew ? cdMake(h('span', { class: 'cd-chip', 'data-cd': 'chip', 'data-at': at, title: 'الوقت المتبقي للنشر' }, icon('hourglass'), h('bdi', null, ''))) : null);
+  const cdClock = (at) => cdMake(h('div', { class: 'cd-clock', 'data-cd': 'clock', 'data-at': at, role: 'timer', 'aria-label': `النشر ${RY(at, { weekday: 'long', hour: 'numeric', minute: '2-digit' })}` }, ['يوم', 'ساعة', 'دقيقة', 'ثانية'].map(l => h('span', { class: 'cd-u' }, h('b', null, '00'), h('small', null, l)))));
+  function cdRing(f, ic) {
+    const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('viewBox', '0 0 40 40'); svg.setAttribute('class', 'cd-ring'); svg.setAttribute('aria-hidden', 'true');
+    const arc = (cls, a) => { const c = document.createElementNS(SVGNS, 'circle'); for (const [k, v] of Object.entries({ cx: 20, cy: 20, r: 17, fill: 'none', pathLength: 100, class: cls, ...a })) c.setAttribute(k, String(v)); svg.appendChild(c); return c; };
+    arc('bg', {}); if (f.at) { const c = arc('fg', { 'stroke-dasharray': 100, 'stroke-dashoffset': 100, transform: 'rotate(-90 20 20)' }); c.dataset.cd = 'ring'; c.dataset.at = f.at; c.dataset.from = f.prev_at || new Date(Date.now() - 864e5).toISOString(); cdPaint(c); }
+    return h('span', { class: 'cd-ringbox' }, svg, icon(ic));
+  }
+  const CD_FLOW = { blog: ['مقال الموقع', 'book', '#/blog'], blog_social: ['مشاركة المقالات', 'repeat', '#/blog?tab=share'], social: ['السوشال ميديا', 'device-mobile', '#/social'] };
+  const cdOpen = (it, href) => { if (it && it.kind === 'post') api('GET', `/api/app/content/items?kind=post&limit=500&from=${ctDay(it.publish_at)}&to=${ctDay(it.publish_at)}`).then(r => { const p = r.items.find(x => x.id === it.id); if (p) ctPostDialog(p); }).catch(() => {}); else location.hash = href; };
+  function cdTile(f, title, ic, href) {
+    const it = f.item; const what = { off: 'متوقف في اللوحة', empty: 'لا يوجد شيء مجدول' }[f.state];
+    return h('button', { type: 'button', class: `cd-tile cd-${f.state}`, onclick: () => cdOpen(it, href) }, cdRing(f, ic), h('span', { class: 'cd-tile-b' }, h('span', { class: 'cd-tile-t' }, title, f.state === 'expected' ? h('small', null, 'متوقع') : null), f.at ? h('span', { class: 'cd-mini' }, cdChip(f.at), h('bdi', null, RY(f.at, { weekday: 'long', hour: 'numeric', minute: '2-digit' }))) : h('span', { class: 'cd-mini' }, what), it ? h('span', { class: 'cd-tile-x', dir: 'auto' }, it.title || it.text) : null));
+  }
+  const cdTiles = (list) => h('div', { class: 'cd-tiles' }, list);
+  const cdFlows = (n, keys) => cdTiles(keys.map(k => cdTile(n.flows[k], ...CD_FLOW[k])));
+  const cdChannels = (n) => cdTiles(Object.entries(n.channels).map(([c, f]) => cdTile(f, (CT_CH[c] || [c])[0], (CT_CH[c] || [])[1] || 'world', '#/social')));
+  async function cdNext() { const n = await api('GET', '/api/app/content/next'); cdSkew = new Date(n.now) - Date.now(); n.flows = n.flows || {}; n.channels = n.channels || {}; n.pulse = n.pulse || { days: [], streak: 0, week: 0 }; n.pulse.days = n.pulse.days || []; for (const k of ['blog','blog_social','social']) n.flows[k] = n.flows[k] || { state: 'empty' }; return n; }
+  /** The publishing room: the very next thing with its clock, every section beside it, and how steady the last four weeks were. */
+  function cdRoom(n) {
+    const all = Object.entries(n.flows).filter(([, f]) => f.at).sort((a, b) => a[1].at.localeCompare(b[1].at)); const top = all[0]; const f = top && top[1]; const it = f && f.item; const m = it && it.media && it.media[0]; const img = it && (it.cover || (m && m.type === 'image' && m.url)); const max = Math.max(1, ...n.pulse.days.map(d => d.n));
+    return h('section', { class: 'cd-room' }, h('div', { class: 'cd-hero' }, f ? [h('div', { class: 'cd-hero-b' }, h('span', { class: 'cd-live' }, h('i', { 'aria-hidden': 'true' }), f.state === 'expected' ? 'النشر القادم (متوقع)' : 'النشر القادم'), cdClock(f.at),
+      h('button', { type: 'button', class: 'cd-hero-t', dir: 'auto', onclick: () => cdOpen(it, CD_FLOW[top[0]][2]) }, (it && (it.title || it.text)) || 'موضوع يختاره المنفّذ'), h('span', { class: 'cd-hero-m' }, icon(it && it.channel ? (CT_CH[it.channel] || [])[1] || 'world' : CD_FLOW[top[0]][1]), it && it.channel ? (CT_CH[it.channel] || [it.channel])[0] : CD_FLOW[top[0]][0], ' · ', ctWhen(f.at))), img ? h('img', { class: 'cd-hero-i', src: img, alt: '' }) : null]
+      : h('div', { class: 'cd-hero-b' }, h('span', { class: 'cd-live off' }, h('i', { 'aria-hidden': 'true' }), 'لا يوجد نشر مجدول'), h('p', { class: 'cd-hero-m' }, 'أضف موضوعاً أو منشوراً ويبدأ العد التنازلي هنا.'))),
+      cdFlows(n, ['blog', 'blog_social', 'social']),
+      h('div', { class: 'cd-pulse' }, h('div', null, h('b', null, num(n.pulse.streak)), h('span', null, 'أيام نشر متتالية')), h('div', null, h('b', null, num(n.pulse.week)), h('span', null, 'منشور آخر 7 أيام')),
+        h('div', { class: 'cd-heat', role: 'img', 'aria-label': 'عدد المنشور يومياً آخر 28 يوماً' }, h('span', null, 'آخر 28 يوماً'), n.pulse.days.map(d => h('i', { class: `l${d.n ? Math.max(1, Math.ceil(d.n / max * 4)) : 0}`, title: `${RY(`${d.day}T12:00:00+03:00`, { day: 'numeric', month: 'short' })}: ${d.n}` })))));
+  }
+
+  // ==================== content calendar (owner 6.77) ====================
+  // Blog and social in one picture. Dragging moves the day and keeps the hour; a tap opens the item, so phones do the same from its dialog.
+  async function viewCalendar() {
+    if (ctGate('content-calendar')) return null;
+    const qs = new URLSearchParams(location.hash.split('?')[1] || ''); const month = qs.get('view') === 'month'; const only = qs.get('only') || ''; const today = ctDay(Date.now());
+    const add1 = (d, n) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10); const sunday = (d) => add1(d, -new Date(`${d}T00:00:00Z`).getUTCDay());
+    const base = /^\d{4}-\d{2}-\d{2}$/.test(qs.get('d') || '') ? qs.get('d') : today; const first = month ? `${base.slice(0, 8)}01` : sunday(base);
+    const nextMonth = new Date(Date.UTC(Number(first.slice(0, 4)), Number(first.slice(5, 7)), 1)).toISOString().slice(0, 10); const from = month ? sunday(first) : first; const to = month ? add1(sunday(add1(nextMonth, -1)), 6) : add1(first, 6);
+    const prev = month ? add1(first, -1) : add1(first, -7); const next = month ? nextMonth : add1(first, 7);
+    const link = (o) => { const p = new URLSearchParams(); const v = { view: month ? 'month' : '', only, d: base, ...o }; for (const [k, x] of Object.entries(v)) if (x && !(k === 'd' && x === today)) p.set(k, x); return `#/calendar${String(p) ? `?${p}` : ''}`; };
+    const [c0, o0, nx] = await Promise.all([api('GET', `/api/app/content/calendar?from=${from}&to=${to}`), api('GET', '/api/app/content/overview'), cdNext()]);
+    const c = { items: [], free: [], loose: [], min_gap_minutes: 0, ...c0 }; const o = { channels: [], streams: [], ...o0 }; o.channels = o.channels || []; o.streams = o.streams || []; const write = can('content.write');
+    const main = shell('تقويم المحتوى', null, [write ? h('button', { class: 'btn primary', type: 'button', onclick: () => addOn(null) }, icon('plus'), 'إضافة') : null]); main.classList.add('ct-page');
+    const show = (x) => !only || (only === 'blog' ? x.kind === 'article' : x.channel === only || (((x.data || {}).channels || []).includes(only)) || (x.status === 'planned' && x.stream === 'social' && !(((x.data || {}).channels || []).length))); const when = (x) => x.publish_at || x.expected_at;
+    const range = month ? RY(`${first}T12:00:00+03:00`, { month: 'long', year: 'numeric' }) : `${RY(`${from}T12:00:00+03:00`, { day: 'numeric', month: 'long' })} إلى ${RY(`${to}T12:00:00+03:00`, { day: 'numeric', month: 'long' })}`;
+    add(main, [ctSyncNote(o), cdRoom(nx), ctHowCalendar(), h('div', { class: 'cal-bar' }, h('div', { class: 'cal-nav' }, h('a', { class: 'btn sm', href: link({ d: prev }), 'aria-label': 'السابق' }, icon('chevron-right')), h('a', { class: 'btn sm', href: link({ d: today }) }, 'اليوم'), h('a', { class: 'btn sm', href: link({ d: next }), 'aria-label': 'التالي' }, icon('chevron-left')), h('b', { class: 'cal-range' }, range)), h('span', { class: 'spacer' }),
+      h('div', { class: 'an-seg' }, h('a', { href: link({ view: '' }), class: month ? '' : 'on' }, 'أسبوع'), h('a', { href: link({ view: 'month' }), class: month ? 'on' : '' }, 'شهر'))),
+      h('div', { class: 'row ct-filter' }, h('div', { class: 'an-seg cal-only' }, [['', 'الكل'], ['blog', 'المدونة'], ...o.channels.map(x => [x.service, (CT_CH[x.service] || [x.service])[0]])].map(([k, l]) => h('a', { href: link({ only: k }), class: only === k ? 'on' : '' }, l))))]);
+    const off = o.streams.filter(s => !s.enabled && (!only || (only === 'blog' ? s.key === 'blog' : s.key === 'social'))); if (off.length) main.appendChild(h('div', { class: 'notice' }, `التخطيط والجدولة يعملان هنا، لكن النشر التلقائي متوقف حالياً لـ: ${off.map(s => ({ blog: 'كتابة المقالات', blog_social: 'نشر المقالات في السوشال', social: 'محتوى السوشال ميديا' })[s.key]).join('، ')}. لن يُنشر شيء تلقائياً حتى تفعّل المنفّذ من إعدادات كل قسم.`));
+
+    const open = (x) => (x.stream === 'social' && x.status === 'planned' ? (write ? ctSocialTopic(x, null, o.channels.map(c => c.service)) : null) : x.kind === 'post' ? ctPostDialog(x) : x.slug && x.status !== 'in_progress' ? (location.hash = `#/blog/article/${x.slug}`) : ['planned', 'changes'].includes(x.status) && write ? ctTopic(x) : (location.hash = '#/blog'));
+    const movable = (x) => write && (x.kind === 'article' ? ['planned', 'changes', 'scheduled'] : ['planned', 'review', 'approved', 'scheduled']).includes(x.status);
+    let held = null;
+    const moveTo = async (x, d) => {
+      if (!x || d === x.day) return; if (d < today) { toast('اختر يوماً قادماً', true); return; }
+      const planOnly = !x.publish_at && (x.kind === 'article' || x.status === 'planned'); const iso = x.publish_at ? `${d}T${ctLocal(x.publish_at).slice(11)}:00+03:00` : null;
+      if (iso && new Date(iso) < Date.now()) { toast('هذا الوقت فات اليوم. افتح المحتوى واختر وقتاً قادماً', true); return; }
+      const near = x.kind === 'post' && c.items.find(y => y.kind === 'post' && y.id !== x.id && y.channel === x.channel && y.publish_at && Math.abs(new Date(y.publish_at) - new Date(iso)) < Math.max(1, c.min_gap_minutes) * 60e3);
+      if (near && !confirm('فيه منشور قريب من هذا الوقت في نفس القناة. تنقله مع ذلك؟')) return;
+      if (await act(() => api('PATCH', `/api/app/content/items/${x.id}`, planOnly ? { planned_for: d } : { publish_at: iso }), `نُقل إلى ${ctDayName(d)}`)) route();
+    };
+    const card = (x, small) => h('button', { type: 'button', class: `cal-c ${x.kind === 'article' ? 'art' : ''} st-${x.status}${movable(x) ? ' mv' : ''}`, draggable: movable(x) ? 'true' : null, title: x.title || x.text || '', onclick: () => open(x),
+      ondragstart: (e) => { held = x; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(x.id)); main.classList.add('cal-drag'); }, ondragend: () => { held = null; main.classList.remove('cal-drag'); } },
+      h('span', { class: 'cal-h' }, icon(x.kind === 'article' ? 'book' : x.status === 'planned' ? 'device-mobile' : (CT_CH[x.channel] || [])[1] || 'world'), when(x) ? h('bdi', null, RY(when(x), { hour: 'numeric', minute: '2-digit' })) : null, small ? null : ctTag(CT_ST, x.status)), !small && ['scheduled', 'approved'].includes(x.status) ? cdChip(x.publish_at) : null, !small && x.kind === 'post' && (ctMedia(x)[0] || {}).type === 'image' ? h('img', { class: 'cal-img', src: ctMedia(x)[0].url, alt: '', loading: 'lazy' }) : null, h('span', { class: 'cal-t', dir: 'auto' }, x.title || x.text || 'موضوع يختاره المنفّذ'), !small && x.stream === 'social' && x.status === 'planned' ? h('span', { class: 'small muted' }, ((x.data || {}).channels || []).length ? x.data.channels.map(c => (CT_CH[c] || [c])[0]).join('، ') : 'كل القنوات', (x.data || {}).pillar ? ` · ${x.data.pillar}` : '') : null);
+    const freeBtn = (f) => h('a', { class: 'cal-free', href: `#/commands?kind=social&ch=${f.channel}&at=${encodeURIComponent(f.publish_at)}`, title: 'وقت فاضي. اطلب له منشوراً' }, icon('plus'), ctTime(f.publish_at), (CT_CH[f.channel] || [f.channel])[0]);
+    const grid = h('div', { class: 'cal ' + (month ? 'month' : 'week') });
+    if (month) CT_DAYS.forEach(n => grid.appendChild(h('div', { class: 'cal-dow' }, n)));
+    for (let d = from; d <= to; d = add1(d, 1)) { const day = d;
+      const its = c.items.filter(x => x.day === day && show(x)).sort((a, b) => String(when(a)).localeCompare(String(when(b)))); const free = month ? [] : c.free.filter(f => f.publish_at.startsWith(day) && (!only || f.channel === only)); const max = month ? 3 : 99;
+      const cell = h('section', { class: 'cal-d' + (day === today ? ' today' : '') + (day < today ? ' past' : '') + (month && day.slice(0, 7) !== first.slice(0, 7) ? ' out' : ''), 'aria-label': ctDayName(day),
+        ondragover: (e) => { if (held && day >= today) { e.preventDefault(); cell.classList.add('over'); } }, ondragleave: (e) => { if (!cell.contains(e.relatedTarget)) cell.classList.remove('over'); }, ondrop: (e) => { e.preventDefault(); cell.classList.remove('over'); moveTo(held, day); } },
+        h('header', null, month ? h('b', null, num(Number(day.slice(8)))) : [h('b', null, CT_DAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]), h('span', { class: 'cal-num' }, num(Number(day.slice(8))))], h('span', { class: 'spacer' }), write && day >= today ? h('button', { type: 'button', class: 'cal-add', 'aria-label': `إضافة في ${ctDayName(day)}`, onclick: () => addOn(day) }, icon('plus')) : null),
+        its.slice(0, max).map(x => card(x, month)), its.length > max ? h('a', { class: 'small', href: link({ view: '', d: day }) }, `+${num(its.length - max)}`) : null,
+        free.length ? (its.length ? h('details', { class: 'cal-fr' }, h('summary', null, `أوقات فاضية: ${num(free.length)}`), free.map(freeBtn)) : free.map(freeBtn)) : null, !its.length && !free.length && !month ? h('p', { class: 'small muted cal-none' }, 'لا يوجد محتوى') : null);
+      grid.appendChild(cell); }
+    main.appendChild(grid);
+    if (write) main.appendChild(h('p', { class: 'small muted cal-tip' }, 'اسحب أي محتوى إلى يوم آخر لنقله، ويبقى على نفس الساعة. أو افتحه لتعديله.'));
+    const loose = c.loose.filter(show); if (loose.length) main.appendChild(h('section', { class: 'card' }, h('h2', null, 'مواضيع بلا موعد'), h('p', { class: 'small muted' }, 'مواضيع المدونة والسوشال التي بلا تاريخ أو فات تاريخها. ينفّذها المساعد المنفّذ بعد المواضيع المؤرخة. اسحبها إلى يوم في التقويم، أو افتحها وحدد التاريخ.'), h('div', { class: 'cal-loose' }, loose.map(x => card({ ...x, day: null }, false)))));
+
+    function addOn(d) {
+      const go = (fn) => () => { const dl = document.querySelector('dialog'); if (dl) dl.close(); fn(); }; const at = d ? `&at=${encodeURIComponent(`${d}T17:00:00+03:00`)}` : '';
+      dialog(d ? `إضافة في ${ctDayName(d)}` : 'إضافة محتوى', h('div', { class: 'cal-menu' }, [['book', 'موضوع مقال', 'يُضاف للخطة ويكتبه المساعد المنفّذ في يومه', () => ctTopic(null, d)], ['pencil', 'مقال أكتبه بنفسي', 'يفتح المحرر مباشرة', ctNewArticle], ['device-mobile', 'موضوع سوشال في الخطة', 'يُنفَّذ في يومه قبل ابتكار موضوع جديد', () => ctSocialTopic(null, d, o.channels.map(c => c.service))], ['bolt', 'منشور أو فيديو الآن', 'تصف الفكرة ويجهزها المساعد المنفّذ لهذا الطلب', () => { location.hash = `#/commands?kind=social${at}`; }]].map(([ic, t, s, fn]) => h('button', { type: 'button', class: 'cmd-kind', onclick: go(fn) }, icon(ic), h('b', null, t), h('small', null, s)))), async () => true, 'إغلاق');
+    }
+    return null;
+  }
+
+  // ---------- page 1: the blog ----------
+  async function viewContentBlog() {
+    if (ctGate('blog')) return null;
+    const tab0 = new URLSearchParams(location.hash.split('?')[1] || '').get('tab') || 'articles'; const tab = tab0 === 'share' ? 'social' : tab0 === 'articles' ? '' : tab0; const o = await api('GET', '/api/app/content/overview'); o.channels = o.channels || []; o.streams = o.streams || []; o.guides_waiting = o.guides_waiting || []; const S1 = Object.fromEntries(o.streams.map(s => [s.key, s])); const s = tab === 'social' ? S1.blog_social : S1.blog;
+    const main = shell('المدونة', null, ctActions(s, tab === 'social' ? 'شارك المقال التالي' : 'اكتب مقالاً الآن', o)); main.classList.add('ct-page');
+    const nx = ['', 'social'].includes(tab) ? await cdNext() : null;
+    add(main, [ctSyncNote(o), nx ? cdFlows(nx, ['blog', 'blog_social']) : null, ctStrip(s, o, !!nx), tab === '' ? ctHowBlog() : tab === 'social' ? ctHowShare() : null, ctTabs('#/blog', [['articles', 'المقالات', S1.blog.counts.review], ['share', 'النشر في السوشال', S1.blog_social.counts.review], ['guides', 'التعليمات', o.guides_waiting.filter(k => k.startsWith('blog')).length], ['runs', 'السجل'], ['settings', 'الإعدادات']], tab === '' ? 'articles' : tab === 'social' ? 'share' : tab)]);
+    if (tab === 'social') return ctShare(main, s, o);
+    if (tab === 'guides') return ctGuides(main, ['blog-guide', 'blog-run', 'blog-social-run'], o);
+    if (tab === 'runs') return ctRuns(main, 'blog,blog_social');
+    if (tab === 'settings') { if (can('content.write')) { ctStream(main, S1.blog, o); } if (can('content.manage')) main.appendChild(h('section', { class: 'card' }, h('div', { class: 'nx-row' }, h('div', null, h('h2', null, 'الربط'), h('p', { class: 'small muted' }, 'اتصالات المساعدين والمدونة والسوشال ميديا تُدار من صفحة واحدة، ومعها حالة كل ربط.')), h('span', { class: 'spacer' }), h('a', { class: 'btn', href: '#/mcp' }, icon('plug'), 'فتح صفحة الربط')))); return null; }
+    const it = (await api('GET', '/api/app/content/items?kind=article&limit=500')).items; const by = (...st) => it.filter(x => st.includes(x.status));
+    for (const x of by('review')) main.appendChild(ctReviewArticle(x));
+    const plan = [...by('in_progress'), ...by('scheduled'), ...by('changes', 'planned')];
+    main.appendChild(h('section', { class: 'card' }, h('div', { class: 'nx-row' }, h('h2', null, 'الخطة والمجدول'), h('span', { class: 'spacer' }), can('content.write') ? [ctBtn('pencil', 'أكتب مقالاً بنفسي', ctNewArticle), ctBtn('plus', 'إضافة موضوع', () => ctTopic(), 'primary')] : null),
+      plan.length ? h('div', { class: 'ct-list' }, plan.map(ctArticleRow)) : h('p', { class: 'muted' }, 'الخطة فارغة. أضف مواضيع، وإلا اختار المساعد المنفّذ موضوعاً مناسباً بنفسه.')));
+    const pub = by('published').sort((a, b) => String(b.publish_at).localeCompare(String(a.publish_at)));
+    main.appendChild(h('section', { class: 'card' }, h('h2', null, `المنشور (${num(pub.length)})`), pub.length ? h('div', { class: 'ct-list' }, pub.slice(0, 30).map(ctArticleRow)) : h('p', { class: 'muted' }, 'تظهر هنا مقالاتك بعد نشرها.')));
+    return null;
+  }
+  function ctReviewArticle(x) {
+    const p = (x.data || {}).preview || {}; const site = location.origin;
+    const mine = (x.data || {}).manual; return h('section', { class: 'card ct-review' }, x.data.cover ? h('img', { src: x.data.cover, alt: '', loading: 'lazy' }) : null, h('div', null, mine ? h('span', { class: 'ct-tag' }, 'مسودة كتبتها بنفسك') : ctTag(CT_ST, 'review'), h('h2', null, x.title), h('p', { class: 'small muted' }, CT_CAT[x.data.category] || x.data.category || '', x.publish_at ? [' · موعد النشر: ', ctWhen(x.publish_at)] : null), x.error ? h('div', { class: 'msg err small' }, x.error) : null,
+      h('div', { class: 'row' }, x.slug ? h('a', { class: 'btn sm', href: `#/blog/article/${x.slug}` }, icon('pencil'), 'تعديل') : null, ['ar', 'en'].map(l => (p[l] ? h('a', { class: 'btn sm', href: p[l].startsWith('http') ? p[l] : site + p[l], target: '_blank', rel: 'noopener' }, icon('eye'), l === 'ar' ? 'معاينة العربي' : 'معاينة الإنجليزي') : null)),
+        can('content.approve') && !mine ? [ctBtn('check', 'اعتماد', () => { if (confirm('اعتماد المقال؟ يُنشر في موعده، أو الآن إذا فات موعده.')) ctAct(() => api('POST', `/api/app/content/items/${x.id}/approve`), 'اعتُمد المقال'); }, 'primary'), ctBtn('repeat', 'إعادة بملاحظة', () => ctReturn(x))] : null)));
+  }
+  function ctReturn(x) {
+    const t = h('textarea', { rows: 4, required: true, placeholder: 'مثلاً: المقدمة طويلة، وأضف مثالاً لمتجر صغير.' });
+    dialog(x.kind === 'article' ? 'إعادة المقال بملاحظة' : 'رفض المنشور', [h('p', { class: 'small muted' }, x.kind === 'article' ? 'يعدّله المساعد المنفّذ في التشغيل القادم حسب ملاحظتك.' : 'لن يُنشر، وتتفرغ خانته.'), fld('الملاحظة', t, null, true)], async () => { const r = await api('POST', `/api/app/content/items/${x.id}/return`, { note: t.value }); route(); return r; }, 'إرسال');
+  }
+  function ctArticleRow(x) {
+    const d = x.data || {}; const canEdit = can('content.write') && ['planned', 'changes', 'scheduled'].includes(x.status);
+    const date = x.publish_at ? RY(x.publish_at, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : x.planned_for ? RY(`${x.planned_for}T12:00:00+03:00`, { day: 'numeric', month: 'short' }) : 'بلا تاريخ';
+    return h('div', { class: 'ct-row' }, h('div', { class: 'ct-row-d' }, h('bdi', null, date)), h('div', { class: 'ct-row-m' }, h('b', null, x.title || 'موضوع يختاره المنفّذ'), h('div', { class: 'small muted' }, [CT_CAT[d.category] || d.category, d.keyword].filter(Boolean).join(' · ')), x.note ? h('div', { class: 'small ct-note' }, `ملاحظتك: ${x.note}`) : null, x.error ? h('div', { class: 'small ct-err' }, x.error) : null),
+      x.status === 'scheduled' ? cdChip(x.publish_at) : null, ctTag(CT_ST, x.status), h('div', { class: 'row ct-row-a' }, x.status === 'published' && x.url ? h('a', { class: 'btn sm', href: x.url, target: '_blank', rel: 'noopener' }, icon('external-link'), 'فتح') : null,
+        x.slug && ['scheduled', 'published', 'changes'].includes(x.status) ? h('a', { class: 'btn sm', href: `#/blog/article/${x.slug}`, title: 'تعديل المقال', 'aria-label': `تعديل المقال ${x.title}` }, icon('pencil')) : null,
+        canEdit && !(x.slug && x.status === 'changes') ? h('button', { class: 'btn sm', type: 'button', title: x.status === 'scheduled' ? 'تغيير الموعد' : 'تعديل الموضوع', 'aria-label': `${x.status === 'scheduled' ? 'تغيير موعد' : 'تعديل'} ${x.title}`, onclick: () => ctTopic(x) }, icon(x.status === 'scheduled' ? 'clock' : 'pencil')) : null,
+        canEdit ? h('button', { class: 'btn sm danger', type: 'button', title: 'حذف من الخطة', 'aria-label': `حذف ${x.title}`, onclick: () => { if (confirm(x.status === 'scheduled' ? 'إلغاء النشر؟ يرجع المقال مسودة في المدونة.' : 'حذف الموضوع من الخطة؟')) ctAct(() => api('POST', `/api/app/content/items/${x.id}/cancel`), 'أُلغي'); } }, icon('trash')) : null));
+  }
+  function ctTopic(x, onDay) {
+    const d = (x && x.data) || {}; const sched = x && x.status === 'scheduled'; const i = (v, a) => h('input', { type: 'text', value: v || '', ...a }); const f = { title: i(x && x.title, { required: true }), title_en: i(d.title_en, { class: 'ltr', dir: 'ltr' }), keyword: i(d.keyword), internal_link: i(d.internal_link, { class: 'ltr', dir: 'ltr', placeholder: '/services/connect/' }) };
+    const cat = h('select', null, h('option', { value: '' }, 'اختر'), Object.entries(CT_CAT).map(([k, v]) => h('option', { value: k }, v))); cat.value = CT_CAT[d.category] ? d.category : (Object.entries(CT_CAT).find(e => e[1] === d.category) || [''])[0];
+    const angle = h('textarea', { rows: 3, value: d.angle || '' }); const day = h('input', { type: 'date', value: (x && x.planned_for) || onDay || '' }); const at = h('input', { type: 'datetime-local', value: ctLocal(x && x.publish_at) });
+    const body = sched ? [h('p', { class: 'small muted' }, 'المقال جاهز ومجدول في المدونة. تغيير الوقت هنا يغيّره هناك مباشرة.'), fld('موعد النشر (توقيت الرياض)', at, null, true)]
+      : [fld('العنوان', f.title, null, true), h('div', { class: 'grid2' }, fld('الكلمة المفتاحية', f.keyword), fld('التصنيف', cat)), fld('الزاوية ولماذا الآن', angle), h('div', { class: 'grid2' }, fld('تاريخ الكتابة', day, 'الأقرب تاريخاً يُكتب أولاً.'), fld('موعد نشر خاص (اختياري)', at, 'اتركه فارغاً ليُنشر في الموعد اليومي.')),
+        h('div', { class: 'grid2' }, fld('العنوان بالإنجليزية', f.title_en), fld('صفحة داخلية يُربط بها', f.internal_link))];
+    dialog(x ? (sched ? x.title : 'تعديل الموضوع') : 'موضوع جديد', body, async () => {
+      const b = sched ? { publish_at: ctIso(at.value) } : { title: f.title.value, title_en: f.title_en.value, keyword: f.keyword.value, internal_link: f.internal_link.value, category: cat.value, angle: angle.value, planned_for: day.value || null, publish_at: ctIso(at.value) };
+      const r = x ? await api('PATCH', `/api/app/content/items/${x.id}`, b) : await api('POST', '/api/app/content/topics', b); toast('حُفظ'); route(); return r; }, 'حفظ');
+  }
+  async function ctShare(main, s, o) {
+    const [posts, arts] = await Promise.all([api('GET', '/api/app/content/items?stream=blog_social&kind=post&limit=500&order=desc'), api('GET', '/api/app/content/items?kind=article&status=published&limit=500&order=desc')]); const ex = new Set(s.settings.excluded_slugs);
+    const wait = posts.items.filter(p => p.status === 'review'); if (wait.length) main.appendChild(h('section', { class: 'card' }, h('h2', null, 'تنتظر اعتمادك'), h('div', { class: 'ct-posts' }, wait.map(ctPost))));
+    main.appendChild(h('section', { class: 'card' }, h('h2', null, 'المقالات وحالة مشاركتها'), h('p', { class: 'small muted' }, o.next_share ? `التالي في الدور: ${o.next_share.title}` : 'كل المقالات المتاحة تمت مشاركتها.'),
+      h('div', { class: 'ct-list' }, arts.items.map(a => { const mine = posts.items.filter(p => p.slug === a.slug && p.status !== 'cancelled'); const off = ex.has(a.slug); const before = a.data.shared_before;
+        return h('div', { class: 'ct-row' }, h('div', { class: 'ct-row-d' }, h('bdi', null, RY(a.publish_at, { day: 'numeric', month: 'short' }))), h('div', { class: 'ct-row-m' }, h('b', null, a.title), h('div', { class: 'row ct-chips' }, mine.map(p => h('button', { class: 'ct-chipbtn', type: 'button', onclick: () => ctPostDialog(p) }, ctChan(p.channel), ctTag(CT_ST, p.status))))),
+          mine.length ? null : h('span', { class: 'ct-tag' }, off ? 'مستبعد' : before ? 'شُورك سابقاً' : 'في الانتظار'),
+          !mine.length && can('content.write') ? h('div', { class: 'row ct-row-a' }, h('button', { class: 'btn sm', type: 'button', onclick: () => ctAct(() => api('PUT', '/api/app/content/streams/blog_social', { settings: { excluded_slugs: off ? [...ex].filter(y => y !== a.slug) : [...ex, a.slug] } }), off ? 'رجع للدور' : 'استُبعد') }, off ? 'إرجاع للدور' : 'استبعاد')) : null); }))));
+    if (can('content.write')) ctStream(main, s, o);
+  }
+
+  // ---------- page 2: social media ----------
+  async function viewContentSocial() {
+    if (ctGate('social')) return null;
+    const qs = new URLSearchParams(location.hash.split('?')[1] || ''); const tab0 = qs.get('tab') || 'schedule'; const tab = tab0 === 'schedule' ? '' : tab0; const o = await api('GET', '/api/app/content/overview'); o.channels = o.channels || []; o.streams = o.streams || []; o.guides_waiting = o.guides_waiting || []; const s = o.streams.find(x => x.key === 'social') || { enabled: false, counts: {} };
+    const main = shell('السوشال ميديا', null, ctActions(s, 'جهّز محتوى الآن', o)); main.classList.add('ct-page');
+    const nx = tab ? null : await cdNext();
+    add(main, [ctSyncNote(o), !s.enabled ? h('div', { class: 'notice' }, 'النشر التلقائي للسوشال متوقف حالياً: تقدر تخطط المواضيع وتجدولها هنا، ولن يُنشر شيء تلقائياً حتى تربط حساباتك وتفعّل المنفّذ من تبويب الإعدادات.') : null, nx ? cdChannels(nx) : null, ctStrip(s, o, !!nx), tab === '' ? ctHowSocial() : null, ctTabs('#/social', [['schedule', 'الجدول', s.counts.review], ['guides', 'التعليمات', o.guides_waiting.filter(k => k.startsWith('social')).length], ['runs', 'السجل'], ['settings', 'الإعدادات']], tab || 'schedule')]);
+    if (tab === 'guides') return ctGuides(main, ['social-playbook', 'social-run'], o);
+    if (tab === 'runs') return ctRuns(main, 'social');
+    if (tab === 'settings') { if (can('content.write')) ctStream(main, s, o); if (can('content.manage')) main.appendChild(h('section', { class: 'card' }, h('div', { class: 'nx-row' }, h('div', null, h('h2', null, 'الربط'), h('p', { class: 'small muted' }, 'اتصالات المساعدين والمدونة والسوشال ميديا تُدار من صفحة واحدة، ومعها حالة كل ربط.')), h('span', { class: 'spacer' }), h('a', { class: 'btn', href: '#/mcp' }, icon('plug'), 'فتح صفحة الربط')))); return null; }
+    const past = qs.get('when') === 'past'; const ch = qs.get('ch') || ''; const today = ctDay(Date.now()); const link = (w, c) => { const p = new URLSearchParams(); p.set('tab', 'schedule'); if (w) p.set('when', 'past'); if (c) p.set('ch', c); return `#/social?${p}`; };
+    const back = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10); const r = await api('GET', `/api/app/content/items?kind=post&limit=500${past ? `&order=desc&from=${back}&to=${today}` : `&from=${today}`}${ch ? `&channel=${ch}` : ''}`);
+    if (!past) main.appendChild(ctSocialPlan((await api('GET', '/api/app/content/items?stream=social&kind=post&status=planned&limit=500')).items, o));
+    const list = r.items.filter(p => p.status !== 'cancelled' && p.status !== 'planned' && (past ? new Date(p.publish_at) < Date.now() : p.status !== 'published' && (new Date(p.publish_at) >= Date.now() - 36e5 || p.status === 'failed')));
+    main.appendChild(h('div', { class: 'row ct-filter' }, h('div', { class: 'an-seg' }, h('a', { href: link(false, ch), class: past ? '' : 'on' }, 'القادم'), h('a', { href: link(true, ch), class: past ? 'on' : '' }, 'آخر 14 يوماً')), h('div', { class: 'an-seg' }, h('a', { href: link(past, ''), class: ch ? '' : 'on' }, 'كل القنوات'), o.channels.map(c => h('a', { href: link(past, c.service), class: ch === c.service ? 'on' : '' }, (CT_CH[c.service] || [c.service])[0]))), h('span', { class: 'spacer' }), h('span', { class: 'small muted' }, o.synced_at ? ['آخر تحديث من Buffer: ', ctTime(o.synced_at)] : '')));
+    if (!list.length) { main.appendChild(!o.channels.length
+      ? h('section', { class: 'card' }, h('h2', null, 'اربط حسابات السوشال الخاصة بك'),
+          h('p', { class: 'small muted' }, 'لا توجد حسابات مربوطة بعد. اربط حساباتك عبر Buffer من صفحة الربط، وفعّل القنوات التي تريد النشر عليها، وستظهر هنا منشوراتك المجدولة والمنشورة.'),
+          h('div', { class: 'row' }, h('a', { class: 'btn primary', href: '#/mcp' }, icon('plug'), 'ربط الحسابات'), h('a', { class: 'btn', href: '#/social?tab=settings' }, icon('settings'), 'إعدادات السوشال')))
+      : h('div', { class: 'card muted' }, past ? 'لا توجد منشورات في هذه الفترة.' : 'لا يوجد محتوى مجدول. يظهر هنا كل منشور مع وقت إرساله، بما فيها ما يُضاف في Buffer مباشرة.')); return null; }
+    const days = [...new Set(list.map(p => ctDay(p.publish_at)))];
+    for (const d of days) { const ps = list.filter(p => ctDay(p.publish_at) === d); main.appendChild(h('section', { class: 'ct-day' }, h('h2', null, ctDayName(d), h('span', { class: 'ct-n' }, num(ps.length))), h('div', { class: 'ct-posts' }, ps.map(ctPost)))); }
+    return null;
+  }
+  const ctMedia = (p) => [...(p.media || []), ...((p.data || {}).thread || []).flatMap(t => t.media || [])];
+  function ctThumb(p) { const m = ctMedia(p)[0]; const img = m && (m.type === 'image' ? m.url : m.thumbnail); return img ? h('img', { class: 'ct-thumb', src: img, alt: '', loading: 'lazy' }) : m ? h('span', { class: 'ct-thumb ct-vid' }, icon('player-play')) : h('span', { class: 'ct-thumb' }, icon('message-2')); }
+  function ctPost(p) {
+    return h('button', { class: 'ct-post', type: 'button', onclick: () => ctPostDialog(p) }, ctThumb(p), h('span', { class: 'ct-post-b' }, h('span', { class: 'row' }, ctTime(p.publish_at), ctChan(p.channel), ctTag(CT_ST, p.status), ['scheduled', 'approved'].includes(p.status) ? cdChip(p.publish_at) : null, p.slug ? h('span', { class: 'ct-tag' }, 'مقال') : null, p.origin === 'import' ? h('span', { class: 'ct-tag' }, 'من Buffer') : null), h('span', { class: 'ct-text', dir: 'auto' }, p.text || p.title), p.error ? h('span', { class: 'small ct-err' }, p.error) : null));
+  }
+  // Planned social topics: ideas the executor makes before inventing new ones.
+  function ctSocialTopic(x, onDay, services) {
+    const d = (x && x.data) || {}; const list = services && services.length ? services : Object.keys(CT_CH);
+    const title = h('input', { type: 'text', required: true, maxlength: 300, value: (x && x.title) || '', placeholder: 'الفكرة باختصار، مثل: خطأ يكلف المتجر مبيعاته' });
+    const day = h('input', { type: 'date', value: (x && x.planned_for) || onDay || '' });
+    const pillar = h('input', { type: 'text', maxlength: 200, value: d.pillar || '', placeholder: 'ركيزة المحتوى كما في الدليل' });
+    const angle = h('textarea', { rows: 3, value: d.angle || '', placeholder: 'الزاوية: ما النقطة التي يركز عليها المنشور؟' });
+    const boxes = list.map(c => { const box = h('input', { type: 'checkbox', value: c, checked: (d.channels || []).includes(c) }); return { c, box, el: h('label', { class: 'check' }, box, h('span', null, (CT_CH[c] || [c])[0])) }; });
+    const body = [fld('الموضوع أو الفكرة', title, null, true), h('div', { class: 'grid2' }, fld('التاريخ المخطط', day, 'اتركه فارغاً ليُنفَّذ بعد المواضيع المؤرخة.'), fld('الركيزة', pillar)),
+      h('div', { class: 'f' }, h('span', null, 'القنوات'), h('div', { class: 'row ct-chips' }, boxes.map(b => b.el)), h('small', null, 'بدون اختيار يعني كل القنوات.')),
+      fld('الزاوية', angle),
+      x && can('content.write') ? h('div', { class: 'row' }, h('button', { class: 'btn sm danger', type: 'button', onclick: () => { if (confirm('حذف الموضوع من خطة السوشال؟')) ctAct(async () => { const r = await api('POST', `/api/app/content/items/${x.id}/cancel`); const dl = document.querySelector('dialog'); if (dl) dl.close(); return r; }, 'حُذف من الخطة'); } }, icon('trash'), 'حذف من الخطة')) : null];
+    dialog(x ? 'تعديل موضوع السوشال' : 'موضوع سوشال جديد', body, async () => {
+      const b = { title: title.value, planned_for: day.value || null, channels: boxes.filter(b2 => b2.box.checked).map(b2 => b2.c), pillar: pillar.value, angle: angle.value };
+      const r = x ? await api('PATCH', `/api/app/content/items/${x.id}`, b) : await api('POST', '/api/app/content/social-topics', b); toast('حُفظ'); route(); return r; }, 'حفظ');
+  }
+  function ctSocialPlan(items, o) {
+    const services = o.channels.map(c => c.service); const write = can('content.write');
+    const row = (x) => { const d = x.data || {}; const chans = (d.channels || []).length ? d.channels.map(c => (CT_CH[c] || [c])[0]).join('، ') : 'كل القنوات';
+      return h('div', { class: 'ct-row' }, h('div', { class: 'ct-row-d' }, h('bdi', null, x.planned_for ? RY(`${x.planned_for}T12:00:00+03:00`, { day: 'numeric', month: 'short' }) : 'بلا موعد')),
+        h('div', { class: 'ct-row-m' }, h('b', null, x.title), h('div', { class: 'small muted' }, [chans, d.pillar].filter(Boolean).join(' · ')), d.angle ? h('div', { class: 'small muted' }, d.angle) : null),
+        ctTag(CT_ST, x.status),
+        write ? h('div', { class: 'row ct-row-a' },
+          h('button', { class: 'btn sm', type: 'button', title: 'تعديل الموضوع', 'aria-label': `تعديل ${x.title}`, onclick: () => ctSocialTopic(x, null, services) }, icon('pencil')),
+          h('button', { class: 'btn sm danger', type: 'button', title: 'حذف من الخطة', 'aria-label': `حذف ${x.title}`, onclick: () => { if (confirm('حذف الموضوع من خطة السوشال؟')) ctAct(() => api('POST', `/api/app/content/items/${x.id}/cancel`), 'حُذف من الخطة'); } }, icon('trash'))) : null); };
+    return h('section', { class: 'card' }, h('div', { class: 'nx-row' }, h('div', null, h('h2', null, 'خطة مواضيع السوشال'),
+      h('p', { class: 'small muted' }, 'ينفّذ المساعد المنفّذ هذه المواضيع أولاً في أيامها، قبل ابتكار مواضيع جديدة. تظهر أيضاً في تقويم المحتوى.')),
+      h('span', { class: 'spacer' }), write ? ctBtn('plus', 'إضافة موضوع', () => ctSocialTopic(null, null, services), 'primary') : null),
+      items.length ? h('div', { class: 'ct-list' }, items.map(row)) : h('p', { class: 'muted' }, 'الخطة فارغة. أضف مواضيع، وإلا ابتكر المساعد المنفّذ مواضيع كل ليلة وفق الدليل.'));
+  }
+  function ctPostDialog(p) {
+    const d = p.data || {}; const media = ctMedia(p); const edit = can('content.write') && ['review', 'approved', 'scheduled'].includes(p.status); const thread = (d.thread || []).length > 0;
+    const t = h('textarea', { rows: 8, dir: 'auto', value: p.text || '', readonly: !edit || thread }); const at = h('input', { type: 'datetime-local', value: ctLocal(p.publish_at), disabled: !edit });
+    const go = (path, msg, body) => async () => { if (await act(() => api('POST', `/api/app/content/items/${p.id}/${path}`, body || {}), msg)) { const dl = document.querySelector('dialog'); if (dl) dl.close(); route(); } };
+    const body = h('div', null, h('div', { class: 'row' }, ctChan(p.channel), ctTag(CT_ST, p.status), p.url ? h('a', { class: 'btn sm', href: p.url, target: '_blank', rel: 'noopener' }, icon('external-link'), 'فتح المنشور') : null), p.error ? h('div', { class: 'msg err small' }, p.error) : null,
+      media.length ? h('div', { class: 'ct-media' }, media.map(m => (m.type === 'video' ? h('video', { src: m.url, poster: m.thumbnail || undefined, controls: true, preload: 'metadata' }) : h('a', { href: m.url, target: '_blank', rel: 'noopener' }, h('img', { src: m.url, alt: m.alt || '', loading: 'lazy' }))))) : null,
+      thread ? h('ol', { class: 'ct-thread' }, d.thread.map(x => h('li', { dir: 'auto' }, x.text))) : fld('النص', t), fld('وقت الإرسال (توقيت الرياض)', at, p.status === 'scheduled' ? 'أي تعديل ينعكس في Buffer مباشرة.' : null), d.concept ? h('p', { class: 'small muted' }, `الفكرة: ${d.concept}${d.sound ? ` · الصوت: ${d.sound}` : ''}`) : null,
+      h('div', { class: 'row' }, p.status === 'review' && can('content.approve') ? [h('button', { class: 'btn sm primary', type: 'button', onclick: go('approve', 'اعتُمد المنشور') }, icon('check'), 'اعتماد'), h('button', { class: 'btn sm', type: 'button', onclick: () => ctReturn(p) }, icon('x'), 'رفض')] : null,
+        p.status === 'failed' && can('content.approve') ? h('button', { class: 'btn sm primary', type: 'button', onclick: () => { if (confirm('تأكدت من الحساب أن المنشور لم يُنشر؟ ستُرسل نسخة جديدة.')) go('retry', 'سيُرسل خلال دقائق')(); } }, icon('refresh'), 'إعادة الإرسال') : null,
+        edit || p.status === 'failed' ? h('button', { class: 'btn sm danger', type: 'button', onclick: () => { if (confirm('إلغاء المنشور؟')) go('cancel', 'أُلغي المنشور')(); } }, icon('trash'), 'إلغاء المنشور') : null));
+    dialog('المنشور', body, async () => { if (!edit) return true; const b = {}; if (!thread && t.value.trim() !== (p.text || '').trim()) b.text = t.value; if (ctLocal(p.publish_at) !== at.value) b.publish_at = ctIso(at.value); if (!Object.keys(b).length) return true; const r = await api('PATCH', `/api/app/content/items/${p.id}`, b); toast('حُفظ'); route(); return r; }, edit ? 'حفظ' : 'إغلاق');
+  }
+
+  // ---------- shared tabs: run log, instructions, settings ----------
+  async function ctRuns(main, streams) {
+    const r = await api('GET', `/api/app/content/runs?stream=${streams}`); const name = { blog: 'كتابة مقال', blog_social: 'مشاركة مقال', social: 'محتوى السوشال' }; const why = { schedule: 'تلقائي', manual: 'من اللوحة', chat: 'من الشات' };
+    main.appendChild(h('section', { class: 'card' }, h('h2', null, 'سجل التشغيل'), r.items.length ? h('div', { class: 'ct-list' }, r.items.map(x => h('details', { class: 'ct-run' }, h('summary', null, h('span', { class: 'ct-row-d' }, h('bdi', null, RY(x.created_at, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))), h('b', null, name[x.stream]), h('span', { class: 'small muted' }, why[x.origin]), h('span', { class: 'spacer' }), ctTag(CT_RUN, x.status)),
+      h('div', { class: 'ct-run-b' }, x.fire_error ? h('div', { class: 'msg err small' }, `بدء التنفيذ الفوري: ${x.fire_error}`) : null, x.error && x.error !== x.report ? h('div', { class: 'msg err small' }, x.error === 'not finished in time' ? 'لم تصل نتيجة قبل وقت التنبيه.' : x.error) : null, x.report ? h('p', { class: 'ct-report', dir: 'auto' }, x.report) : null,
+        h('div', { class: 'row' }, x.session_url ? h('a', { class: 'btn sm', href: x.session_url, target: '_blank', rel: 'noopener' }, icon('external-link'), 'جلسة التنفيذ') : null, ['queued', 'fired', 'claimed'].includes(x.status) && can('content.write') ? ctBtn('x', 'إيقاف', () => { if (confirm('إيقاف هذا التشغيل؟')) ctAct(() => api('POST', `/api/app/content/runs/${x.id}/stop`), 'أُوقف'); }, 'danger') : null))))) : h('p', { class: 'muted' }, 'لم يعمل بعد.')));
+  }
+  // Line diff (longest common subsequence) so a proposal shows exactly what changes.
+  function ctDiff(a, b) {
+    const A = String(a || '').split('\n'); const B = String(b || '').split('\n'); let s = 0; while (s < A.length && s < B.length && A[s] === B[s]) s++; let ea = A.length; let eb = B.length; while (ea > s && eb > s && A[ea - 1] === B[eb - 1]) { ea--; eb--; }
+    const x = A.slice(s, ea); const y = B.slice(s, eb); const out = []; const same = (n) => { if (n) out.push(['', `${num(n)} سطر بدون تغيير`, 'gap']); }; same(s);
+    if (x.length * y.length > 4e6) { x.forEach(l => out.push(['-', l])); y.forEach(l => out.push(['+', l])); } else {
+      const w = y.length + 1; const T = new Uint16Array((x.length + 1) * w); for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) T[i * w + j] = x[i] === y[j] ? T[(i + 1) * w + j + 1] + 1 : Math.max(T[(i + 1) * w + j], T[i * w + j + 1]);
+      let i = 0; let j = 0; while (i < x.length || j < y.length) { if (i < x.length && j < y.length && x[i] === y[j]) { out.push(['', x[i]]); i++; j++; } else if (j >= y.length || (i < x.length && T[(i + 1) * w + j] >= T[i * w + j + 1])) out.push(['-', x[i++]]); else out.push(['+', y[j++]]); } }
+    same(A.length - ea); return h('div', { class: 'ct-diff', dir: 'auto' }, out.map(([k, l, g]) => h('div', { class: g || (k === '+' ? 'add' : k === '-' ? 'del' : '') }, l || ' ')));
+  }
+  // Plain explanations next to the settings they explain (owner 6.76).
+  const ctNote = (title, ...lines) => h('div', { class: 'ct-help' }, h('span', { class: 'ct-help-i' }, icon('info-circle')), h('div', null, h('b', null, title), h('ul', null, lines.filter(Boolean).map(l => h('li', null, l)))));
+  const ctHm = (t) => RY(`2026-01-01T${t}:00+03:00`, { hour: 'numeric', minute: '2-digit' });
+  /** How the times of a section work together, with an example from its own saved settings. */
+  function ctTimesNote(s, o) {
+    const c = s.settings; const run = c.run_times[0]; const times = o.claude.pass_times; const nextDay = !o.claude.linked && !times.some(t => t >= run); const pass = o.claude.linked ? run : (times.find(t => t >= run) || times[0]);
+    const go = `يبدأ التجهيز ${ctHm(pass)}${nextDay ? ' من اليوم التالي' : ''}`;
+    const example = s.key === 'blog' ? (nextDay || pass >= c.publish_time ? `${go}، وهذا بعد وقت النشر ${ctHm(c.publish_time)}، فينزل المقال مباشرة بعد ما يكتمل.` : `${go}، وينزل المقال ${ctHm(c.publish_time)}.`) : s.key === 'social' ? `${go}، وتنزل المنشورات في أوقات كل قناة المكتوبة تحت.` : `${go}، وتنزل المنشورات بعده في أقرب وقت فاضي.`;
+    return ctNote('كيف تعمل المواعيد؟', [h('b', null, 'وقت التجهيز: '), 'متى يبدأ المساعد المنفّذ العمل. ليس وقت النشر.'],
+      [h('b', null, 'وقت النشر: '), s.key === 'blog_social' ? 'تختاره اللوحة: أقرب وقت فاضي لكل قناة بعد ما تجهز المنشورات.' : 'تحدده اللوحة وتلتزم به، حتى لو جهز المحتوى قبله بساعات.'], [h('b', null, 'مثال بإعداداتك المحفوظة: '), example],
+      'أي تعديل هنا يُطبق من التشغيل القادم، ولا تحتاج تغيير شيء عند المساعد المنفّذ. المجدول من قبل لا يتغير وقته إلا إذا عدّلته من صفحته.',
+      !o.claude.linked && can('content.manage') ? ['المساعد المنفّذ يمر على اللوحة الساعة ', times.map(ctHm).join('، '), '. هذه الأوقات وحدها محفوظة عند المنفّذ أيضاً، وتُعدَّل في المكانين. ', h('a', { href: '#/mcp?tab=mcp' }, 'التفاصيل')] : null);
+  }
+  async function ctGuides(main, keys, o) {
+    const all = (await api('GET', '/api/app/content/guides')).items; const edit = can('content.manage');
+    const names = { blog: 'كتابة المقالات', blog_social: 'نشر المقالات في السوشال', social: 'محتوى السوشال ميديا' }; const off = o.streams.filter(s => !s.enabled && (keys.includes('social-run') ? s.key === 'social' : s.key !== 'social')).map(s => names[s.key]);
+    main.appendChild(ctNote('كيف تعمل التعليمات؟', 'مكانها هذه الصفحة فقط. يقرأ المساعد المنفّذ آخر نسخة معتمدة كاملة قبل كل عمل، فلا تحتاج تغيير شيء فيه.', 'التعديل يُطبق من التشغيل القادم. المكتوب قبله لا يتغير.', 'كل حفظ إصدار جديد، وتقدر ترجع لأي إصدار سابق.',
+      off.length ? h('b', null, `متوقف الآن في اللوحة: ${off.join('، ')}. أي تعديل على تعليماته يُحفظ، ويُطبق في العمل التلقائي بعد تشغيل القسم من الإعدادات.`) : null));
+    for (const k of keys) { const g = all.find(x => x.key === k);
+      main.appendChild(h('section', { class: 'card' }, h('div', { class: 'nx-row' }, h('div', null, h('h2', null, g.title), h('p', { class: 'small muted' }, g.version ? [`الإصدار ${num(g.version)} · `, h('bdi', null, fmtDate(g.updated_at)), g.note ? ` · ${g.note}` : ''] : 'لم تُضف بعد', g.shared ? ' · مشترك مع قسم مشاركة المقالات' : '')), h('span', { class: 'spacer' }),
+        g.version ? ctBtn('history', 'الإصدارات', () => ctVersions(g)) : null, edit ? ctBtn('pencil', g.version ? 'تعديل' : 'إضافة', () => ctGuideEdit(g), 'primary') : null),
+        g.draft ? h('div', { class: 'ct-draft' }, h('b', null, 'تعديل مقترح من الشات'), h('p', { class: 'small muted' }, h('bdi', null, fmtDate(g.draft.at)), g.draft.note ? ` · ${g.draft.note}` : '', ` · ${num(g.draft.body.length)} حرف · بصمة النص `, h('bdi', { class: 'mono' }, g.draft.sha256.slice(0, 12))), g.version ? ctDiff(g.body, g.draft.body) : h('pre', { class: 'ct-body', dir: 'auto' }, g.draft.body),
+          edit ? h('div', { class: 'row' }, ctBtn('check', 'اعتماد ونشر', () => { if (confirm('اعتماد هذا النص؟ يُطبق من التشغيل القادم.')) ctAct(() => api('POST', `/api/app/content/guides/${k}/decide`, { accept: true, expected_sha256: g.draft.sha256 }), 'اعتُمد الإصدار الجديد'); }, 'primary'), ctBtn('x', 'رفض', () => { if (confirm('رفض المقترح؟')) ctAct(() => api('POST', `/api/app/content/guides/${k}/decide`, { accept: false }), 'رُفض المقترح'); })) : null) : null,
+        g.version ? h('details', null, h('summary', { class: 'small' }, 'عرض النص الحالي'), h('pre', { class: 'ct-body', dir: 'auto' }, g.body)) : null)); }
+  }
+  function ctGuideEdit(g) {
+    const t = h('textarea', { rows: 22, dir: 'auto', class: 'ct-edit', value: g.body || '', required: true }); const n = h('input', { type: 'text', maxlength: 300, placeholder: 'مثلاً: منع اللون الذهبي في الأغلفة' });
+    dialog(g.title, [t, fld('ماذا غيّرت؟', n)], async () => { const r = await api('PUT', `/api/app/content/guides/${g.key}`, { body: t.value, note: n.value, expected_version: g.version }); toast('حُفظ كإصدار جديد'); route(); return r; }, 'حفظ كإصدار جديد');
+  }
+  async function ctVersions(g) {
+    const r = await api('GET', `/api/app/content/guides/${g.key}/versions`);
+    dialog(`إصدارات «${g.title}»`, h('div', { class: 'ct-list' }, r.items.map((v, i) => h('details', { class: 'ct-run' }, h('summary', null, h('b', null, `الإصدار ${num(v.version)}`), h('span', { class: 'small muted' }, h('bdi', null, fmtDate(v.created_at)), v.note ? ` · ${v.note}` : ''), h('span', { class: 'spacer' }), v.version === g.version ? h('span', { class: 'ct-tag ok' }, 'الحالي') : null), r.items[i + 1] ? ctDiff(r.items[i + 1].body, v.body) : h('pre', { class: 'ct-body', dir: 'auto' }, v.body),
+      v.version !== g.version && can('content.manage') ? ctBtn('refresh', 'استرجاع هذا الإصدار', async () => { if (confirm(`استرجاع الإصدار ${v.version}؟`) && await act(() => api('POST', `/api/app/content/guides/${g.key}/restore`, { version: v.version }), 'استُرجع')) { const d = document.querySelector('dialog'); if (d) d.close(); route(); } }) : null))), async () => true, 'إغلاق');
+  }
+  function ctTimes(list, label, hint) {
+    const st = [...list]; const box = h('div', { class: 'ct-times' });
+    const draw = () => { clear(box); st.forEach((t, i) => box.appendChild(h('span', { class: 'ct-timebox' }, h('input', { type: 'time', value: t, required: true, 'aria-label': label, onchange: (e) => { st[i] = e.target.value; } }), h('button', { type: 'button', class: 'btn sm', 'aria-label': 'حذف الوقت', onclick: () => { st.splice(i, 1); draw(); } }, icon('x'))))); box.appendChild(ctBtn('plus', 'وقت', () => { st.push('12:00'); draw(); })); }; draw();
+    return { el: h('div', { class: 'f' }, h('span', null, label), box, hint ? h('small', null, hint) : null), value: () => st.filter(Boolean) };
+  }
+  // On/off, timing, approval and checks of one section.
+  function ctStream(main, s, o) {
+    const c = s.settings; const name = { blog: 'كتابة المقالات', blog_social: 'نشر المقالات في السوشال', social: 'محتوى السوشال ميديا' }[s.key]; const put = (b, m) => ctAct(() => api('PUT', `/api/app/content/streams/${s.key}`, b), m); const manage = can('content.manage');
+    main.appendChild(h('section', { class: 'card ct-switch' + (s.enabled ? ' on' : '') }, h('div', { class: 'nx-row' }, h('div', null, h('h2', null, `${name}: ${s.enabled ? 'يعمل تلقائياً' : 'متوقف'}`), h('p', { class: 'small muted' }, s.enabled ? ['التشغيل القادم: ', ctWhen(s.next_run_at)] : 'لن يبدأ شيء تلقائياً، ولن تُرسل المنشورات الجاهزة لهذا القسم.')), h('span', { class: 'spacer' }),
+      h('button', { class: 'btn ' + (s.enabled ? 'danger' : 'primary'), type: 'button', disabled: !s.enabled && s.setup.length > 0, onclick: () => { if (confirm(s.enabled ? 'إيقاف التشغيل الآلي؟' : 'تشغيل القسم آلياً؟ إذا كانت مهمة قديمة عند أي مساعد تنشر نفس المحتوى فأوقفها أولاً حتى لا يتكرر.')) put({ enabled: !s.enabled }, s.enabled ? 'أُوقف' : 'يعمل الآن'); } }, s.enabled ? 'إيقاف' : 'تشغيل')),
+      s.setup.length ? h('div', { class: 'ct-setup' }, h('b', null, 'أكمل هذه الخطوات أولاً:'), h('ul', null, s.setup.map(x => h('li', null, x.text)))) : null));
+    main.appendChild(ctTimesNote(s, o));
+    const days = CT_DAYS.map((d, i) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: i, checked: c.days.includes(i) }), h('span', null, d))); const runs = ctTimes(c.run_times, s.key === 'blog' ? 'متى يبدأ المساعد المنفّذ الكتابة؟' : 'متى يبدأ المساعد المنفّذ التجهيز؟', o.claude.linked ? 'توقيت الرياض. يبدأ في الوقت المحدد بفارق دقيقة تقريباً.' : 'توقيت الرياض. ينفّذه المساعد المنفّذ في أول مرور بعد هذا الوقت. وقت النشر نفسه دقيق ولا يتأثر.');
+    const n = (k, min, max) => h('input', { type: 'number', min, max, value: c[k], required: true }); const alert = n('alert_after_minutes', 15, 720); const pub = s.key === 'blog' ? h('input', { type: 'time', value: c.publish_time, required: true }) : null; const gap = s.key !== 'blog' ? n('min_gap_minutes', 0, 240) : null; const hor = s.key === 'social' ? n('horizon_days', 1, 14) : null;
+    const slots = s.key === 'social' ? o.channels.map(ch => { const v = c.slots[ch.service] || { week: [], weekend: [] }; return { k: ch.service, w: ctTimes(v.week, 'الأحد إلى الخميس'), e: ctTimes(v.weekend, 'الجمعة والسبت') }; }) : [];
+    main.appendChild(h('form', { class: 'card', onsubmit: (e) => { e.preventDefault(); const b = { days: days.map(l => l.querySelector('input')).filter(i => i.checked).map(i => Number(i.value)), run_times: runs.value(), alert_after_minutes: Number(alert.value) }; if (pub) b.publish_time = pub.value; if (gap) b.min_gap_minutes = Number(gap.value); if (hor) b.horizon_days = Number(hor.value);
+      if (slots.length) b.slots = { ...c.slots, ...Object.fromEntries(slots.map(x => [x.k, { week: x.w.value(), weekend: x.e.value() }])) }; put({ settings: b }, 'حُفظت المواعيد'); } }, h('h2', null, 'المواعيد'), h('div', { class: 'f' }, h('span', null, 'الأيام'), h('div', { class: 'row ct-days' }, days)), runs.el,
+      slots.length ? h('div', null, h('h3', null, 'أوقات النشر لكل قناة'), slots.map(x => h('fieldset', { class: 'ct-slot' }, h('legend', null, ctChan(x.k)), x.w.el, x.e.el))) : null,
+      h('div', { class: 'grid2' }, pub ? fld('وقت نشر المقال', pub, 'إذا اكتمل بعد هذا الوقت يُنشر مباشرة.') : null, hor ? fld('كم يوماً يجهّز مقدماً؟', hor) : null, gap ? fld('أقل فاصل بين منشورين في القناة (دقيقة)', gap) : null, fld('نبّهني إذا لم يكتمل خلال (دقيقة)', alert, 'تنبيه في اللوحة وبالبريد.')), h('button', { class: 'btn primary', type: 'submit' }, 'حفظ المواعيد')));
+    if (!manage) return;
+    const mode = h('select', null, h('option', { value: 'auto' }, 'ينشر تلقائياً بعد اجتياز الفحص'), h('option', { value: 'review' }, 'ينتظر اعتمادي دائماً')); mode.value = c.review; const chat = h('input', { type: 'checkbox', checked: c.chat_approval }); const fw = h('textarea', { rows: 2, value: (c.forbidden_words || []).join('\n') });
+    const cats = s.key === 'blog' ? Object.entries(CT_CAT).map(([k, l]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: k, checked: c.review_categories.includes(k) }), h('span', null, l))) : []; const mw = s.key === 'blog' ? n('min_words', 100, 5000) : null; const ms = s.key === 'blog' ? n('min_sources', 0, 20) : null;
+    const sz = c.sizes ? o.channels.flatMap(ch => ['image', 'video'].map(t => ({ ch: ch.service, t, i: h('input', { type: 'text', class: 'ltr', dir: 'ltr', pattern: '[0-9]{3,4}x[0-9]{3,4}', value: ((c.sizes[ch.service] || {})[t]) || '' }) }))) : [];
+    main.appendChild(h('form', { class: 'card', onsubmit: (e) => { e.preventDefault(); const b = { review: mode.value, chat_approval: chat.checked, forbidden_words: fw.value.split('\n').map(x => x.trim()).filter(Boolean) }; if (mw) Object.assign(b, { min_words: Number(mw.value), min_sources: Number(ms.value), review_categories: cats.map(l => l.querySelector('input')).filter(i => i.checked).map(i => i.value) });
+      if (sz.length) { b.sizes = clone(c.sizes); for (const x of sz) { b.sizes[x.ch] = b.sizes[x.ch] || {}; if (x.i.value) b.sizes[x.ch][x.t] = x.i.value; else delete b.sizes[x.ch][x.t]; } } put({ settings: b }, 'حُفظت القواعد'); } }, h('h2', null, 'الاعتماد والفحص'), fld('قبل النشر', mode),
+      cats.length ? h('div', { class: 'f' }, h('span', null, 'تصنيفات تنتظر اعتمادي دائماً'), h('div', { class: 'row ct-days' }, cats), h('small', null, 'ننصح بها لمقالات الأنظمة والامتثال.')) : null, h('label', { class: 'check' }, chat, h('span', null, 'اسمح بالاعتماد من الشات عندما أطلبه')),
+      sz.length ? h('div', null, h('h3', null, 'المقاسات الملزمة'), h('p', { class: 'small muted' }, 'تقيس اللوحة كل ملف بنفسها وترفض أي مقاس مختلف.'), h('div', { class: 'nx-grid' }, sz.map(x => fld(`${(CT_CH[x.ch] || [x.ch])[0]}: ${x.t === 'image' ? 'صورة' : 'فيديو'}`, x.i)))) : null,
+      mw ? h('div', { class: 'grid2' }, fld('أقل عدد كلمات', mw), fld('أقل عدد مصادر خارجية', ms)) : null, fld('كلمات ممنوعة (كلمة في كل سطر)', fw, 'أي محتوى يحويها يُرفض آلياً. الشرطة الطويلة ممنوعة دائماً.'), h('button', { class: 'btn primary', type: 'submit' }, 'حفظ القواعد')));
+  }
+  async function ctConnections(main, which) {
+    const c = await api('GET', '/api/app/content/connections'); const put = (b, m) => ctAct(() => api('PUT', '/api/app/content/connections', b), m); const state = (ok) => h('span', { class: 'ct-tag ' + (ok ? 'ok' : 'warn') }, ok ? 'مربوط' : 'غير مربوط');
+    if (which.includes('blog') && which.includes('buffer')) {
+      // Executor summary (owner 6.96): management stays with MCP connections
+      // because the executor is an MCP connection governing commands and
+      // landing requests too; this tab shows who runs blog/social work.
+      const reg = c.pass_registry || [];
+      const pinned = reg.find(e => e.mode === 'pinned');
+      const pending = reg.filter(e => e.pending_order && !e.order_acknowledged_at).length;
+      main.appendChild(h('section', { class: 'card' },
+        h('div', { class: 'nx-row' }, h('h2', null, 'المنفّذ والمرور'), h('span', { class: 'spacer' }),
+          h('span', { class: 'ct-tag ' + (pinned ? 'ok' : 'info') }, pinned ? 'منفّذ مثبّت' : 'أي اتصال مؤهل')),
+        h('p', { class: 'small' }, pinned
+          ? ['المساعد المنفّذ الحالي للمدونة والسوشال وكل العمل المجدول: ', h('b', null, pinned.name), ` (${MCP_CLIENT_AR[pinned.client_type] || pinned.client_type})، ومواعيد مروره: ${(pinned.pass_times || []).join('، ')} بتوقيت الرياض.`]
+          : 'لا يوجد منفّذ مثبّت: أول اتصال MCP مؤهل يمر يستلم عمل المدونة والسوشال وكل العمل المجدول.'),
+        executorScope(),
+        pending ? h('p', { class: 'small' }, `أوامر منصة بانتظار تأكيد الاستلام: ${num(pending)}. تصل عند فحص المساعد القادم أو فوراً عبر رابط تشغيله.`) : null,
+        h('p', { class: 'small muted' }, 'الإدارة في اتصالات MCP؛ هنا ملخص فقط.'),
+        h('a', { class: 'btn', href: '#/mcp?tab=mcp' }, icon('plug'), 'إدارة المنفّذ والمرور في اتصالات MCP')));
+    }
+    const test = (w) => ctBtn('refresh', 'اختبار', async () => { const r = await act(() => api('POST', `/api/app/content/connections/${w}/test`)); if (r) toast(r.ok ? 'الاتصال يعمل' : r.error, !r.ok); });
+    if (which.includes('buffer')) { const k = secretInput(c.buffer.api_key, 'content.buffer.api_key', ''); const lim = h('input', { type: 'number', min: 1, max: 2000, value: c.buffer.queue_limit }); const boxes = c.buffer.channels.map(x => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: x.id, checked: x.enabled }), h('span', null, ctChan(x.service), ' ', h('bdi', null, x.name), x.disconnected ? h('span', { class: 'ct-err' }, ' (مفصول في Buffer)') : null)));
+      main.appendChild(h('form', { class: 'card', onsubmit: (e) => { e.preventDefault(); const b = { queue_limit: Number(lim.value) }; if (k.value) b.api_key = k.value; else if (boxes.length) b.enabled = boxes.map(l => l.querySelector('input')).filter(i => i.checked).map(i => i.value); put({ buffer: b }, 'حُفظ ربط Buffer'); } }, h('div', { class: 'nx-row' }, h('h2', null, 'Buffer'), h('span', { class: 'spacer' }), state(c.buffer.api_key.set && boxes.length)), h('p', { class: 'small muted' }, 'أنشئ مفتاح API من إعدادات حسابك في Buffer والصقه هنا. منه تنشر اللوحة وتعرض المجدول.'), fld('مفتاح Buffer', k, 'يُحفظ مشفّراً'),
+        boxes.length ? h('div', { class: 'f' }, h('span', null, `القنوات المفعّلة${c.buffer.organization ? ` (${c.buffer.organization})` : ''}`), h('div', { class: 'ct-chs' }, boxes)) : null, fld('حد المنشورات المجدولة لكل قناة في باقتك', lim, 'الباقي ينتظر في طابور اللوحة ويُرسل تلقائياً عند توفر مكان أو عند موعده.'), h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'حفظ'), c.buffer.api_key.set ? [test('buffer'), ctBtn('refresh', 'تحديث القنوات', () => put({ buffer: { refresh: true } }, 'حُدّثت القنوات'))] : null))); }
+    if (which.includes('blog')) {
+      // Blog keys per assistant (owner 6.80): مساعدك's existing connector key
+      // is the table's first row (untouched), assistant keys follow it.
+      const card = h('section', { class: 'card' }); main.appendChild(card);
+      const paintBlog = async () => {
+        const bk = await api('GET', '/api/app/content/blog-keys').catch(() => ({ client_types: ['muse', 'claude', 'chatgpt', 'custom'], items: [] }));
+        const out = h('div');
+        const type = h('select', null, bk.client_types.map(t => h('option', { value: t }, MCP_CLIENT_AR[t] || t)));
+        const nm = h('input', { type: 'text', maxlength: 80, placeholder: 'مثال: مساعد التسويق، ChatGPT العمل' });
+        const expiry = h('select', null, [['', 'بدون انتهاء'], ['30', '30 يوماً'], ['90', '90 يوماً'], ['180', '180 يوماً'], ['365', 'سنة']].map(([v, l]) => h('option', { value: v }, l)));
+        const addForm = h('div', { hidden: true },
+          h('div', { class: 'grid2' }, fld('نوع المساعد', type), fld('اسم المفتاح', nm, 'اسم يميّزه في القائمة وسجل التدقيق')),
+          fld('انتهاء المفتاح', expiry),
+          h('p', { class: 'small muted' }, 'المفتاح الجديد مستقل تماماً: إلغاؤه أو انتهاؤه لا يمس مفتاح مساعدك ولا غيره.'),
+          h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+            const r = await act(() => api('POST', '/api/app/content/blog-keys', { name: nm.value, client_type: type.value,
+              expires_days: expiry.value ? Number(expiry.value) : null }), null, out); if (!r) return;
+            dialog(`مفتاح مدونة ${MCP_CLIENT_AR[r.client_type] || r.name} جاهز`, [
+              h('p', null, 'انسخ الآن. القيمة محفوظة مشفّرة أيضاً، وتقدر تظهرها لاحقاً من صف المفتاح بعد تأكيد كلمة المرور.'),
+              h('p', { class: 'small' }, h('b', null, 'رابط موصل المدونة الكامل:')), copyRow(r.connector_url),
+              h('p', { class: 'small' }, h('b', null, 'المفتاح وحده (لمن يطلب جزء المفتاح فقط):')), copyRow(r.token),
+              h('p', { class: 'small muted' }, 'أو أرسله ترويسة Authorization: Bearer مع الرابط الأساسي رابط موصل مدونتك. الرابط فيه المفتاح، فعامله ككلمة مرور ولا تصوّره.')], async () => true, 'تم');
+            paintBlog(); } }, icon('key'), 'إنشاء المفتاح'));
+        const k = secretInput(c.blog.token, 'content.blog.token', 'رابط موصل المدونة أو مفتاحه');
+        // مساعدك's existing key is the table's first row (owner, 2026-12-18):
+        // same save/test/reveal behavior, reachable from the row, and never
+        // revocable like an assistant key.
+        const claudeEdit = h('tr', { hidden: true }, h('td', { colspan: 7 },
+          h('p', { class: 'small muted' }, 'رابط موصل المدونة نفسه المستخدم في مساعدك، وهو مفتاح المدونة الأساسي. منه تفحص اللوحة المقالات وتنشرها، ولا يتأثر بإضافة مفاتيح المساعدين أو إلغائها.'),
+          h('form', { onsubmit: (e) => { e.preventDefault(); if (k.value) put({ blog: { token: k.value } }, 'حُفظ ربط المدونة'); } },
+            fld('رابط الموصل أو مفتاحه', k, 'يُحفظ مشفّراً'),
+            h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, 'حفظ')))));
+        const claudeRow = h('tr', null,
+          h('td', null, 'المفتاح الأساسي', h('div', { class: 'small muted' }, 'مفتاح مدونة منشأتك')),
+          h('td', null, 'مدونة المنشأة'),
+          h('td', null, badge(c.blog.token.set ? 'active' : 'suspended', c.blog.token.set ? 'مربوط' : 'غير مربوط')),
+          h('td', { class: 'small' }, '—'),
+          h('td', { class: 'small' }, c.blog.checked_at ? fmtDate(c.blog.checked_at) : '—'),
+          h('td', { class: 'small' }, 'بدون انتهاء'),
+          h('td', null, h('div', { class: 'row' },
+            c.blog.token.set ? test('blog') : null,
+            h('button', { class: 'btn sm', type: 'button', onclick: () => { claudeEdit.hidden = !claudeEdit.hidden; } }, 'تعديل'))));
+        card.replaceChildren(
+          h('div', { class: 'nx-row' }, h('h2', null, 'المدونة'), h('span', { class: 'spacer' }),
+            h('button', { class: 'btn', type: 'button', onclick: () => { addForm.hidden = !addForm.hidden; } }, icon('plus'), 'إضافة مفتاح مساعد آخر'),
+            state(c.blog.token.set)),
+          addForm, out,
+          h('h3', null, 'مفاتيح المساعدين'),
+          h('div', { class: 'table-responsive' }, h('table', { class: 'table' },
+            h('thead', null, h('tr', null, ['المفتاح', 'النوع', 'الحالة', 'أُنشئ', 'آخر استخدام', 'ينتهي', ''].map(x => h('th', null, x)))),
+            h('tbody', null, claudeRow, claudeEdit, bk.items.flatMap(t => {
+              // Same row treatment as مساعدك's key (owner, 2026-12-18):
+              // اختبار + تعديل alongside إلغاء, and the key value itself
+              // can be revealed (password-confirmed) and replaced.
+              const nmE = h('input', { type: 'text', maxlength: 80, value: t.name });
+              const expE = h('select', null, [['keep', t.expires_at ? `إبقاء الانتهاء الحالي (${fmtDate(t.expires_at)})` : 'بدون انتهاء (كما هو)'],
+                ['', 'بدون انتهاء'], ['30', '30 يوماً من الآن'], ['90', '90 يوماً من الآن'], ['180', '180 يوماً من الآن'], ['365', 'سنة من الآن']]
+                .map(([v, l]) => h('option', { value: v }, l)));
+              const valE = secretInput(t.value, null, 'رابط موصل المدونة أو مفتاحه',
+                (pw) => api('POST', `/api/app/content/blog-keys/${t.id}/reveal`, { password: pw }));
+              const edit = h('tr', { hidden: true }, h('td', { colspan: 7 },
+                h('p', { class: 'small muted' }, t.value && t.value.set
+                  ? 'المفتاح محفوظ مشفّراً: العين تظهره بعد تأكيد كلمة المرور، و«تغيير» يستبدل قيمته فيعمل الجديد ويتوقف القديم.'
+                  : 'هذا المفتاح أُنشئ قبل حفظ القيم مشفّرة، فلا قيمة محفوظة لإظهارها. ألصق قيمة المفتاح الحالية مرة واحدة لحفظها مشفرة وإظهارها لاحقًا، أو الصق قيمة جديدة لاستبداله.'),
+                fld('رابط الموصل أو مفتاحه', valE, 'يُحفظ مشفّراً'),
+                h('div', { class: 'grid2' }, fld('اسم المفتاح', nmE), fld('انتهاء المفتاح', expE)),
+                h('div', { class: 'row' }, h('button', { class: 'btn primary sm', type: 'button', onclick: async () => {
+                  const b = { name: nmE.value }; if (expE.value !== 'keep') b.expires_days = expE.value ? Number(expE.value) : null;
+                  if (valE.value) b.token = valE.value;
+                  if (await act(() => api('POST', `/api/app/content/blog-keys/${t.id}`, b), 'حُفظ تعديل المفتاح', out)) paintBlog(); } }, 'حفظ'))));
+              const row = h('tr', null,
+                h('td', null, t.name),
+                h('td', null, MCP_CLIENT_AR[t.client_type] || t.client_type),
+                h('td', null, badge(t.active ? 'active' : 'suspended', t.active ? 'فعّال' : (t.revoked_at ? 'ملغى' : 'منتهي'))),
+                h('td', { class: 'small' }, fmtDate(t.created_at)),
+                h('td', { class: 'small' }, t.last_used_at ? fmtDate(t.last_used_at) : 'لم يُستخدم'),
+                h('td', { class: 'small' }, t.expires_at ? fmtDate(t.expires_at) : 'بدون انتهاء'),
+                h('td', null, h('div', { class: 'row' },
+                  h('button', { class: 'btn sm', type: 'button', onclick: async () => { const r = await act(() => api('POST', `/api/app/content/blog-keys/${t.id}/test`), null, out);
+                    if (r) toast(r.ok ? 'المفتاح فعّال ويعمل' : (r.status === 'revoked' ? 'المفتاح ملغى' : 'المفتاح منتهي'), !r.ok); } }, icon('refresh'), 'اختبار'),
+                  h('button', { class: 'btn sm', type: 'button', onclick: () => { edit.hidden = !edit.hidden; } }, 'تعديل'),
+                  t.active ? h('button', { class: 'btn sm danger', type: 'button', onclick: async () => { if (confirm(`إلغاء مفتاح مدونة «${t.name}»؟ سيتوقف وحده دون غيره.`) && await act(() => api('POST', `/api/app/content/blog-keys/${t.id}/revoke`), 'أُلغي المفتاح', out)) paintBlog(); } }, 'إلغاء') : null)));
+              return [row, edit];
+            })))),
+          ...(bk.items.length ? [] : [h('p', { class: 'muted' }, 'لا مفاتيح مساعدين آخرين بعد. أضف مفتاحاً من الزر أعلاه.')]));
+      };
+      await paintBlog();
+    }
+    if (which.includes('claude')) {
+      const pass = ctTimes(c.worker.poll_times || c.claude.poll_times, 'مواعيد مرور المساعد المنفّذ', 'توقيت الرياض. هي نفس مواعيد بطاقة المنفّذ في الأعلى، ونسختها هنا للتنبيه فقط.');
+      const card = h('section', { class: 'card' });
+      const paintInstant = () => {
+        const rows = (c.instant_starts || []).flatMap(t => {
+          const u = h('input', { type: 'url', class: 'ltr', dir: 'ltr', value: t.url || '', placeholder: 'https://provider.example/trigger/...' });
+          const k = secretInput(t.secret, null, 'رمز التشغيل عند المزود');
+          const noTrigger = ['muse', 'chatgpt'].includes(t.client_type);
+          const edit = h('tr', { hidden: true }, h('td', { colspan: 4 },
+            noTrigger ? h('p', { class: 'small muted' }, 'هذا المزود لا يوفر اليوم نداءً خارجياً لبدء جلسة، فطريقته المرور المجدول. الحقلان متاحان هنا، فإذا فتح المزود النداء مستقبلاً أدخل رابطه ورمزه فيعمل البدء الفوري دون تعديل جديد.') : null,
+            fld('رابط التشغيل', u, 'عنوان بدء الجلسة عند مزود المساعد، ويجب أن يبدأ بـ https'),
+            fld('الرمز', k, 'سر التحقق أن النداء صادر من هذه اللوحة، ويُحفظ مشفّراً ولا يظهر بعد الحفظ'),
+            h('div', { class: 'row' }, h('button', { class: 'btn primary sm', type: 'button', onclick: async () => {
+              const b = { url: u.value }; if (k.value) b.secret = k.value;
+              const r = await act(() => api('POST', `/api/app/content/instant-starts/${t.connection_id}`, b), 'حُفظ ربط البدء الفوري');
+              if (r) { Object.assign(t, r); paintInstant(); } } }, 'حفظ'))));
+          const row = h('tr', null,
+            h('td', null, t.name),
+            h('td', null, MCP_CLIENT_AR[t.client_type] || t.client_type),
+            h('td', null, badge(t.linked ? 'active' : 'info', t.linked ? 'رابط تشغيل مربوط' : 'المرور المجدول')),
+            h('td', null, h('div', { class: 'row' },
+              t.linked ? h('button', { class: 'btn sm', type: 'button', onclick: async () => { const r = await act(() => api('POST', `/api/app/content/instant-starts/${t.connection_id}/test`));
+                if (r) toast(r.ok ? 'وصل النداء إلى المزود وبدأت جلسة اختبار' : `تعذر النداء: ${r.error}`, !r.ok); } }, icon('refresh'), 'اختبار') : null,
+              h('button', { class: 'btn sm', type: 'button', onclick: () => { edit.hidden = !edit.hidden; } }, 'تعديل'),
+              t.linked ? h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
+                if (confirm(`إزالة ربط البدء الفوري عن «${t.name}»؟ سيعود إلى المرور المجدول وحده.`) && await act(() => api('POST', `/api/app/content/instant-starts/${t.connection_id}/remove`), 'أُزيل الربط')) { t.linked = false; t.url = ''; t.secret = { set: false }; paintInstant(); } } }, 'إزالة الربط') : null)));
+          return [row, edit];
+        });
+        card.replaceChildren(
+          h('div', { class: 'nx-row' }, h('h2', null, 'البدء الفوري (اختياري)'), h('span', { class: 'spacer' }),
+            h('span', { class: 'ct-tag ' + ((c.instant_starts || []).some(t => t.linked) || c.claude.linked ? 'ok' : 'info') },
+              (c.instant_starts || []).some(t => t.linked) || c.claude.linked ? 'بدء فوري مربوط' : 'مرور مجدول')),
+          ctNote('اتجاه معاكس للموصلات أعلى الصفحة',
+            'الموصلات في البطاقات الأعلى تعني أن المساعد يتصل باللوحة بمفتاحه ليقرأ وينفذ. هذه البطاقة عكسها تماماً: اللوحة هي التي تنادي مزود المساعد عبر رابط التشغيل والرمز ليبدأ فوراً.',
+            'متى تحتاجه؟ فقط إذا أردت بدءاً في اللحظة نفسها عند ضغط زر إنشاء الآن أو حلول تشغيلة مجدولة، بدل انتظار مرور المنفّذ المجدول. يعمل مع أي مزود يقبل نداءً خارجياً لبدء جلسة، مثل مساعدك، ومن لا يوفر النداء اليوم يبقى على مروره المجدول.',
+            'تركه فارغاً لا يعطّل شيئاً: تبقى التشغيلات منتظرة مرور المنفّذ المثبّت في موعده. والمنفّذ واحد مثبّت للعمل المجدول، ويمكن اختيار مساعد آخر لطلب واحد من رسالة التأكيد، ويتبع البدء الفوري المساعد المختار.',
+            'رابط التشغيل عنوان بدء الجلسة عند المزود، والرمز سر التحقق أن النداء صادر من هذه اللوحة. في مساعدك تأتي بهما من مهمة ذات مشغّل API، وفي غيره من إعدادات النداء الخارجي عند مزوده.'),
+          ctNote('مواعيد المرور موجودة في مكانين',
+            'المكان الأول مهمة مجدولة داخل حساب المساعد المنفّذ نفسه، واسمها عندك أنت، مثل مهمة NX content worker في مساعدك أو مهمة المرور في Muse. هذه المهمة هي الأصل، ولا تتغير من اللوحة.',
+            'المكان الثاني النسخة المحفوظة هنا، وتعرف بها اللوحة متى تنبهك إذا لم يحضر المساعد المنفّذ في موعده.',
+            'لتغيير المواعيد: عدّل أولاً مهمة المساعد المجدولة في حسابه، ثم عدّل المواعيد هنا لتطابقها تماماً.',
+            'مهمة مرور كل مساعد تسجّل مرورها بأداة register_executor_pass وتبدأ بأداة get_executor_status: أمر الإيقاف يعني إيقاف مهمة المرور في حساب المساعد فوراً وعدم تكرار المرور حتى أمر التفعيل، وأمر التفعيل يعني إعادة تشغيل المواعيد المعتادة المخزنة. اللوحة لا تستطيع إيقاف مهمة داخل حساب مساعد آخر، فالأمر يصله عند فحصه القادم أو فوراً عبر رابط تشغيله وهو من ينفّذه.',
+            'في الغالب لا تحتاج إلى تغييرها. المرور وقت تجهيز واستلام للعمل، أما النشر فيتبع مواعيد كل قسم.'),
+          h('form', { onsubmit: (e) => { e.preventDefault(); put({ worker: { poll_times: pass.value() } }, 'حُفظت مواعيد المرور'); } }, pass.el, h('button', { class: 'btn', type: 'submit' }, 'حفظ المواعيد')),
+          h('h3', null, 'روابط تشغيل المساعدين'),
+          h('p', { class: 'small muted' }, 'لكل اتصال مساعد طريقته: رابط تشغيل مربوط فيبدأ فوراً، أو المرور المجدول فيبدأ عند مروره القادم. الربط القديم الخاص بـ مساعدك ما زال يعمل احتياطاً ما لم يربط رابطاً في صفه هنا.'),
+          h('div', { class: 'table-wrap' }, h('table', { class: 'tbl' },
+            h('thead', null, h('tr', null, ['المساعد', 'النوع', 'الطريقة', ''].map(x => h('th', null, x)))),
+            h('tbody', null, rows))));
+      };
+      paintInstant(); main.appendChild(card);
+    }
+  }
+
+  const CMD_KIND = { article: ['مقال للمدونة', 'book', 'يكتبه بالعربي والإنجليزي ثم ينشره'], social: ['منشور أو فيديو', 'device-mobile', 'لقناة واحدة أو أكثر'], share: ['مشاركة مقال', 'repeat', 'يحوّل مقالاً منشوراً إلى منشورات'], edit: ['تعديل مقال', 'pencil', ''], free: ['طلب حر', 'messages', 'أي شيء من صلاحيات المساعد المنفّذ في اللوحة'] };
+  const CMD_IDEAS = [['مواضيع مقالات جديدة', 'اقترح 10 مواضيع مقالات يبحث عنها أصحاب الأعمال في السعودية، غير المكتوب والمخطط له، مع الكلمة المفتاحية لكل موضوع.'], ['ملخص أداء صفحتي', 'لخّص أداء صفحتي آخر 7 أيام مقارنة بما قبلها، وأعطني أهم ثلاث ملاحظات.'], ['مقالات تحتاج تحديثاً', 'راجع مقالات المدونة المنشورة واقترح المقالات التي تحتاج تحديثاً ولماذا.'], ['مسودة صفحة خدمة', 'اكتب مسودة صفحة لخدمة أحددها هنا: ']];
+  let cmdPoll = null;
+  async function viewCommands() {
+    if (ctGate('commands')) return null;
+    clearInterval(cmdPoll); let d = await api('GET', '/api/app/commands'); const main = shell('الأوامر', null, null); main.classList.add('ct-page');
+    const kinds = Object.keys(CMD_KIND).filter(k => k !== 'edit' && (k !== 'free' || d.can_free)); const pre = new URLSearchParams(location.hash.split('?')[1] || ''); let kind = kinds.includes(pre.get('kind')) ? pre.get('kind') : kinds[0]; const box = h('div'); const pick = h('div', { class: 'cmd-kinds', role: 'radiogroup', 'aria-label': 'نوع الطلب' }); const list = h('section', { class: 'card' });
+    const exName = (d.executor && d.executor.name) || 'المساعد المنفّذ';
+    const start = () => (d.starts_now ? `يبدأ «${exName}» مباشرة بعد الإرسال.` : `يبدأ عند مرور «${exName}» القادم: ${RY(d.next_pass, { weekday: 'long', hour: 'numeric', minute: '2-digit' })}. ويمكنك بدءه فوراً من زر «ابدأه الآن» بعد الإرسال.`);
+    const draw = () => {
+      pick.replaceChildren(...kinds.map(k => h('button', { type: 'button', role: 'radio', 'aria-checked': String(k === kind), class: 'cmd-kind' + (k === kind ? ' on' : ''), onclick: () => { kind = k; draw(); } }, icon(CMD_KIND[k][1]), h('b', null, CMD_KIND[k][0]), h('small', null, CMD_KIND[k][2]))));
+      const gaps = d.setup[kind] || []; if (gaps.length) { box.replaceChildren(h('div', { class: 'ct-setup' }, h('b', null, 'أكمل هذه الخطوات أولاً:'), h('ul', null, gaps.map(g => h('li', null, g.text))), h('a', { class: 'btn sm', href: '#/mcp' }, icon('plug'), 'فتح صفحة الربط'))); return; }
+      const out = h('div'); const hint = { article: 'مثال: كيف تختار بوابة دفع لمتجرك؟ ركّز على الرسوم ووقت التسوية.', social: 'مثال: فيديو قصير عن أهمية تجديد السجل التجاري قبل انتهائه.', share: 'اختياري. مثال: ركّز على قسم الأسئلة الشائعة.', free: 'اكتب المطلوب بوضوح، وسيصلك الرد هنا.' }[kind];
+      const text = h('textarea', { rows: kind === 'free' ? 5 : 4, dir: 'rtl', maxlength: 4000, required: kind !== 'share', placeholder: hint }); const when = h('input', { type: 'datetime-local', value: ctLocal(pre.get('at')) });
+      const chs = d.channels.map(c => h('label', { class: 'check' }, h('input', { type: 'checkbox', value: c.service, checked: !pre.get('ch') || pre.get('ch') === c.service }), h('span', null, ctChan(c.service)))); const media = h('select', null, h('option', { value: 'auto' }, 'يختار الأنسب للفكرة'), h('option', { value: 'image' }, 'صورة'), h('option', { value: 'video' }, 'فيديو'));
+      const art = h('select', null, d.articles.map(a => h('option', { value: a.slug }, a.title)));
+      box.replaceChildren(h('form', { onsubmit: async (e) => { e.preventDefault(); const b = { kind, text: text.value };
+        if (['article', 'social'].includes(kind) && when.value) b.publish_at = ctIso(when.value); if (kind === 'share') b.slug = art.value;
+        if (kind === 'social') { b.channels = chs.map(l => l.querySelector('input')).filter(i => i.checked).map(i => i.value); b.media = media.value; if (!b.channels.length) { toast('اختر قناة واحدة على الأقل', true); return; } }
+        if (await act(() => api('POST', '/api/app/commands', b), 'وصل طلبك', out)) { text.value = ''; when.value = ''; await load(); list.scrollIntoView({ behavior: 'smooth', block: 'start' }); } } },
+        out, kind === 'share' ? fld('المقال', art) : null, kind === 'free' ? h('div', { class: 'cmd-ideas' }, CMD_IDEAS.map(([l, i]) => h('button', { type: 'button', class: 'btn sm', onclick: () => { text.value = i; text.focus(); } }, l))) : null,
+        fld({ article: 'موضوع المقال وما تريد التركيز عليه', social: 'فكرة المنشور', share: 'ملاحظة على المشاركة', free: 'ما الذي تريده من المساعد المنفّذ؟' }[kind], text), kind === 'social' ? h('div', { class: 'f' }, h('span', null, 'القنوات'), h('div', { class: 'row ct-days' }, chs)) : null,
+        ['article', 'social'].includes(kind) ? h('div', { class: 'grid2' }, kind === 'social' ? fld('نوع المحتوى', media) : null, fld('وقت النشر (توقيت الرياض)', when, 'اتركه فارغاً لينشر فور جهوزه.')) : null,
+        h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'submit' }, icon('send'), 'إرسال الطلب'), h('span', { class: 'small muted' }, start()))));
+    };
+    if (d.can_send) { main.appendChild(h('section', { class: 'card' }, h('h2', null, 'طلب جديد'), h('p', { class: 'small muted' }, 'ينفّذه المساعد المنفّذ بالتعليمات المعتمدة نفسها وفحص اللوحة، وتصلك النتيجة في هذه الصفحة.'), pick, box)); draw(); }
+    const open = ['queued', 'fired', 'claimed'];
+    const item = (x) => { const q = x.request; const live = open.includes(x.status); const go = `نفّذ الآن الطلب رقم ${x.id} من لوحة NX Orbit (claim_content_run) واتبع خطواته.`;
+      return h('details', { class: 'ct-run', open: live || x === d.items[0], 'data-id': x.id }, h('summary', null, h('span', { class: 'ct-row-d' }, h('bdi', null, RY(x.created_at, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))), h('b', { class: 'cmd-t', dir: 'auto' }, (q.title || q.text).split('\n')[0].slice(0, 110)), h('span', { class: 'small muted' }, CMD_KIND[q.kind][0]), h('span', { class: 'spacer' }), ctTag(x.status === 'cancelled' ? { cancelled: ['ملغى', ''] } : CT_RUN, x.status)),
+        h('div', { class: 'ct-run-b' }, q.text && q.text !== q.title && q.text.includes('\n') ? h('p', { class: 'ct-report small muted', dir: 'auto' }, q.text) : null, x.status === 'queued' ? h('p', { class: 'small' }, start()) : null, x.fire_error && live ? h('div', { class: 'msg err small' }, `تعذر البدء الفوري: ${x.fire_error}`) : null,
+          x.status === 'missed' ? h('div', { class: 'msg err small' }, 'لم تصل نتيجة قبل وقت التنبيه. تأكد من حالة الربط ثم أعد الطلب.') : x.status === 'failed' && x.error && x.error !== x.report ? h('div', { class: 'msg err small', dir: 'auto' }, x.error) : null,
+          x.results.length ? h('div', { class: 'ct-list' }, x.results.map(m => h('div', { class: 'ct-row' }, h('div', { class: 'ct-row-m' }, h('b', { dir: 'auto' }, m.title), h('span', { class: 'row' }, m.channel ? ctChan(m.channel) : null, ctTag(CT_ST, m.status), m.publish_at && ['approved', 'scheduled', 'published'].includes(m.status) ? h('span', { class: 'small muted' }, ctWhen(m.publish_at)) : null)), h('div', { class: 'row ct-row-a' }, m.status === 'review' ? h('a', { class: 'btn sm primary', href: m.kind === 'article' ? '#/blog' : '#/social' }, 'راجعه') : null, m.url && ['published'].includes(m.status) ? h('a', { class: 'btn sm', href: m.url, target: '_blank', rel: 'noopener' }, icon('external-link'), 'فتح') : null)))) : null,
+          x.report ? h('p', { class: 'ct-report', dir: 'auto' }, x.report) : null,
+          h('div', { class: 'row' }, q.kind === 'edit' ? h('a', { class: 'btn sm' + (x.status === 'done' ? ' primary' : ''), href: `#/blog/article/${q.slug}` }, icon('pencil'), x.status === 'done' ? 'راجع الاقتراح' : 'فتح المقال') : null, x.session_url ? h('a', { class: 'btn sm', href: x.session_url, target: '_blank', rel: 'noopener' }, icon('external-link'), 'جلسة التنفيذ') : null, x.status === 'queued' && d.can_send ? ctBtn('player-play', 'ابدأه الآن', () => dialog('ابدأ الطلب الآن', [h('p', null, 'انسخ هذا السطر والصقه في أي محادثة مساعد مربوطة باللوحة، ويبدأ فوراً. ولن يتكرر عند المرور القادم.'), h('div', { class: 'cmd-go' }, copyRow(go))], async () => true, 'تم')) : null,
+            live && d.can_send ? ctBtn('x', 'إلغاء', async () => { if (confirm('إلغاء هذا الطلب؟') && await act(() => api('POST', `/api/app/commands/${x.id}/cancel`), 'أُلغي الطلب')) load(); }, 'danger') : null,
+            !live && d.can_send && (q.kind !== 'free' || d.can_free) ? ctBtn('repeat', 'أعد الطلب', async () => { if (!confirm('إرسال الطلب نفسه مرة أخرى؟')) return; const { by, publish_at, ...b } = q; if (await act(() => api('POST', '/api/app/commands', b), 'وصل طلبك')) load(); }) : null))); };
+    const paint = () => { const was = new Set([...list.querySelectorAll('details[open]')].map(x => x.dataset.id)); const first = !list.firstChild; list.replaceChildren(h('div', { class: 'nx-row' }, h('h2', null, 'طلباتك من المساعد المنفّذ'), h('span', { class: 'spacer' }), ctBtn('refresh', 'تحديث', () => load())), d.items.length ? h('div', { class: 'ct-list' }, d.items.map(item)) : h('p', { class: 'muted' }, 'لا توجد طلبات بعد. أرسل أول طلب من الأعلى.'));
+      if (!first) list.querySelectorAll('details').forEach(x => { if (was.has(x.dataset.id)) x.open = true; }); };
+    const load = async () => { d = await api('GET', '/api/app/commands'); paint(); }; main.appendChild(list); paint();
+    cmdPoll = setInterval(() => { if (!list.isConnected) { clearInterval(cmdPoll); return; } if (!document.hidden && d.items.some(x => open.includes(x.status))) load().catch(() => {}); }, 20000);
+  }
+
 
   async function viewCustomers() {
     await section('customers', 'العملاء',
@@ -1994,76 +2583,6 @@
   }
 
   // ---------- parity pages: same pages/workflows as the admin panel ----------
-  const FLOW_AR = { in_progress: 'قيد العمل', review: 'بانتظار المراجعة',
-    changes: 'يحتاج تعديلًا', approved: 'معتمد', sending: 'جارٍ الإرسال',
-    failed: 'فشل', queued: 'في الانتظار', claimed: 'قيد التنفيذ',
-    done: 'منجز', skipped: 'تخطّي', missed: 'فات موعده', fired: 'بدأ' };
-  const flowBadge = (s) => h('span', { class: 'badge ' +
-    (['approved', 'done', 'published'].includes(s) ? 'ok'
-      : ['failed', 'changes', 'missed'].includes(s) ? 'bad'
-      : ['review', 'scheduled', 'queued', 'claimed', 'in_progress'].includes(s) ? 'warn' : '') },
-    FLOW_AR[s] || STATUS_AR[s] || s || '—');
-  async function contentTransition(item, action, extra) {
-    try {
-      await api('POST', `/api/app/content/${item.id}/transition`, { action, ...(extra || {}) });
-      toast('حُدثت حالة المحتوى.'); route();
-    } catch (e) { toast(errText(e), true); }
-  }
-  function workflowBtns(item) {
-    const btn = (label, action, cls) => h('button',
-      { class: 'btn sm ' + (cls || ''), type: 'button',
-        onclick: () => contentTransition(item, action) }, label);
-    const out = [];
-    if (['planned', 'changes'].includes(item.status)) out.push(btn('بدء العمل', 'start'));
-    if (['planned', 'in_progress', 'changes'].includes(item.status)) out.push(btn('إرسال للمراجعة', 'submit'));
-    if (item.status === 'review') { out.push(btn('اعتماد', 'approve', 'primary')); out.push(btn('إرجاع للتعديل', 'return')); }
-    if (item.status === 'approved') out.push(btn('نشر الآن', 'publish', 'primary'));
-    if (item.status === 'scheduled') out.push(btn('نشر الآن', 'publish', 'primary'));
-    if (item.status === 'failed') out.push(btn('إعادة جدولة', 'retry'));
-    if (!['published', 'cancelled'].includes(item.status)) out.push(btn('إلغاء', 'cancel', 'danger'));
-    return h('div', { class: 'row' }, out);
-  }
-
-  async function viewCommands() {
-    await section('commands', 'الأوامر',
-      'اطلب عملًا من مساعدك المرتبط بلوحتك، وتابع حالته وتقريره — نفس سير أوامر لوحة الإدارة.',
-      null, async (main) => {
-      const d = await api('GET', '/api/app/commands');
-      const items = itemsOf(d);
-      const form = formCard('أمر جديد', [
-        { key: 'kind', label: 'نوع العمل', type: 'select',
-          options: [['free', 'طلب حر'], ['content', 'محتوى'], ['blog', 'مقال مدونة'],
-            ['social', 'منشور سوشال'], ['report', 'تقرير']] },
-        { key: 'text', label: 'ماذا تريد أن ينفذ مساعدك؟', type: 'textarea', wide: true },
-        { key: 'publish_at', label: 'موعد النشر إن وجد', type: 'datetime' },
-      ], 'إرسال الأمر', async (v) => {
-        if (!v.text) throw new Error('اكتب نص الأمر.');
-        if (v.publish_at) v.publish_at = new Date(v.publish_at).toISOString();
-        await api('POST', '/api/app/commands', v);
-        toast('أُرسل الأمر وينتظر التنفيذ.'); route();
-      }, d.note_ar);
-      main.appendChild(form.card);
-      main.appendChild(h('h2', { class: 'sec-h' }, 'أوامري'));
-      main.appendChild(items.length
-        ? dataTable(['الأمر', 'النوع', 'الحالة', 'الوقت', 'التقرير', 'إجراءات'],
-          items.map(c => h('tr', null,
-            td('الأمر', h('b', null, String((c.request || {}).text || '—').slice(0, 120))),
-            td('النوع', (c.request || {}).kind || '—'),
-            td('الحالة', flowBadge(c.status)),
-            td('الوقت', fmtDate(c.created_at)),
-            td('التقرير', c.report ? String(c.report).slice(0, 160)
-              : (c.error ? h('span', { class: 'badge bad' }, String(c.error).slice(0, 80)) : '—')),
-            td('إجراءات', ['queued', 'fired'].includes(c.status)
-              ? h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
-                  try { await api('POST', `/api/app/commands/${c.id}/cancel`, {});
-                    toast('أُلغي الأمر.'); route(); }
-                  catch (e) { toast(errText(e), true); }
-                } }, 'إلغاء') : null))))
-        : emptyCard('bolt', 'لا أوامر بعد', 'أرسل أول أمر لمساعدك وستتابع تنفيذه هنا.'));
-      return null;
-    });
-  }
-
   async function viewNotifications() {
     await section(null, 'الإشعارات', 'ما يحتاج انتباهك في منشأتك، وإشعارات لوحتك.',
       h('button', { class: 'btn', type: 'button', onclick: async () => {
@@ -2568,7 +3087,7 @@
 
   async function viewIntegrations() {
     await section('integrations', 'التكاملات والبكسلات',
-      'Webhooks لأنظمتك، وبكسلات إعلاناتك، وقنوات Buffer، ومدة الإسناد.',
+      'Webhooks لأنظمتك، وبكسلات إعلاناتك، ومدة الإسناد. ربط Buffer وقنواته من صفحة الذكاء الاصطناعي والربط.',
       null, async (main) => {
       const d = await api('GET', '/api/app/integrations');
       const formWrap = h('div');
@@ -2630,23 +3149,6 @@
       }, 'البكسلات تعمل على صفحتك بعد موافقة الزائر على ملفات تعريف الارتباط.');
       main.appendChild(h('h2', { class: 'sec-h' }, 'البكسلات والتتبع'));
       main.appendChild(pixelForm.card);
-      const buf = d.buffer || {};
-      const bufForm = formCard('ربط Buffer للنشر الاجتماعي', [
-        { key: 'account_id', label: 'معرف حساب Buffer', value: buf.account_id, ltr: true, wide: true },
-        { key: 'channels', label: 'القنوات (سطر لكل قناة: المنصة = معرف القناة)',
-          type: 'textarea', wide: true, ltr: true,
-          value: (buf.channels || []).map(c => `${c.platform} = ${c.channel_id}`).join('\n') },
-      ], 'حفظ ربط Buffer', async (v) => {
-        const channels = String(v.channels || '').split('\n').map(line => {
-          const [platform, channel_id] = line.split('=').map(x => (x || '').trim());
-          return { platform, channel_id };
-        }).filter(c => c.platform && c.channel_id);
-        const r = await api('PUT', '/api/app/social/buffer',
-          { account_id: v.account_id, channels });
-        toast(r.note_ar || 'حُفظ الربط.'); route();
-      }, 'منشوراتك المجدولة في قسم السوشال هي قائمة النشر؛ Buffer ينشرها على قنواتك عند اكتمال الربط.');
-      main.appendChild(h('h2', { class: 'sec-h' }, 'النشر الاجتماعي'));
-      main.appendChild(bufForm.card);
       return null;
     });
   }
@@ -3048,7 +3550,7 @@
         mediaPickers.push(sel);
         return h('div', { class: 'media-fld' }, fld(label, input), fld('من مكتبتي', sel));
       };
-      api('GET', '/api/app/media').then((md) => {
+      api('GET', '/api/app/media?kind=image&tab=displayed&limit=200').then((md) => {
         const imgs = itemsOf(md).filter((m) => m && m.url &&
           (m.kind === 'image' || /\.(png|jpe?g|webp|gif|svg)(\?|$)/i.test(m.url)));
         for (const sel of mediaPickers) {
@@ -3486,10 +3988,19 @@
     });
   }
 
+  // AI page in the admin order: الحالة | اتصالات MCP | المدونة والسوشال ميديا.
+  // The super-admin-only tabs (مساعدك التقني، Claude API) and status rows
+  // (storage, Claude API) are excluded; Buffer and the assistant live here.
   async function viewMcp() {
-    await section('mcp', 'الذكاء الاصطناعي والربط',
-      'اربط مساعدك الذكي بلوحتك بمفتاح خاص باسم مساعدك. المفتاح يرى بيانات منشأتك وحدها.',
-      null, async (main) => {
+    await section('mcp', 'الذكاء الاصطناعي والربط', null, null, async (main) => {
+      main.classList.add('ct-page');
+      const tab = new URLSearchParams(location.hash.split('?')[1] || '').get('tab') || '';
+      main.appendChild(ctTabs('#/mcp', [['', 'الحالة'], ['mcp', 'اتصالات MCP'], ['platforms', 'المدونة والسوشال ميديا']], tab));
+      if (tab === 'platforms') {
+        main.appendChild(h('p', { class: 'small muted' }, 'هذا تبويب المدونة والسوشال ميديا: اللوحة هي التي تنشر المقالات والمنشورات، لذلك تحتاج إلى مفتاح المدونة ومفتاح Buffer، وBuffer هنا أداة النشر في قنوات السوشال لا قسم مستقل. لكل مساعد مفتاح مدونة مستقل يظهر في الجدول، ومفتاح Buffer واحد للنشر. الصق المفتاح واحفظ ثم اضغط «اختبار».'));
+        return ctConnections(main, ['blog', 'buffer']);
+      }
+      if (tab === 'mcp') {
       const d = await api('GET', '/api/app/mcp');
       const tokens = d.items || [];
       const out = h('div');
@@ -3537,6 +4048,43 @@
                 catch (e) { toast(errText(e), true); }
               } }, 'إلغاء')))))
         : emptyCard('sparkles', 'لا مفاتيح بعد', 'أنشئ مفتاحًا لمساعدك الذكي ليدير معك منشأتك.'));
+        try { await ctConnections(main, ['claude']); }
+        catch (e) { main.appendChild(errBox(e)); }
+        return null;
+      }
+      // Status: one sentence that says if anything needs the person, then
+      // every link with its own fix (admin viewAi, tenant data only).
+      const [o, c, d, guides] = await Promise.all([
+        api('GET', '/api/app/content/overview').catch(() => ({ streams: [], guides_waiting: [], channels: [] })),
+        api('GET', '/api/app/content/connections').catch(() => ({})),
+        api('GET', '/api/app/mcp').catch(() => ({ items: [] })),
+        api('GET', '/api/app/content/guides').catch(() => ({ items: [] }))]);
+      o.streams = o.streams || []; o.guides_waiting = o.guides_waiting || [];
+      const tag = { ok: ['يعمل', 'ok'], warn: ['يحتاج انتباهك', 'warn'], todo: ['لم يُربط بعد', 'bad'], wait: ['بانتظار أول مرور', 'info'], off: ['اختياري', ''] };
+      const tokens = (d.items || []).filter(t => !t.revoked_at);
+      const reg = c.pass_registry || [];
+      const pinned = reg.find(e => e.mode === 'pinned') || (o.worker && o.worker.connection_id
+        ? { name: o.worker.name, client_type: o.worker.client_type, pass_times: o.worker.pass_times } : null);
+      const lastUsed = tokens.map(t => t.last_used_at).filter(Boolean).sort().pop();
+      const blogOk = !!(c.blog && c.blog.token && c.blog.token.set);
+      const bufCh = (c.buffer && c.buffer.channels) || o.channels || [];
+      const bufOk = !!(c.buffer && c.buffer.api_key && c.buffer.api_key.set && bufCh.length);
+      const gItems = guides.items || [];
+      const gLive = gItems.filter(g => g.version).length;
+      const gWait = gItems.filter(g => g.draft).length || o.guides_waiting.length;
+      const rows = [
+        ['key', 'key', 'اتصالات MCP', tokens.length ? (lastUsed ? [`${num(tokens.length)} اتصال فعّال، آخر استخدام: `, ctWhen(lastUsed)] : 'أُنشئ اتصال ولم يُستخدم بعد. أضف رابطه في المساعد.') : 'بدون اتصال لا يصل أي مساعد إلى اللوحة.', 'mcp', 'إدارة الاتصالات', null, tokens.length ? 'ok' : 'todo'],
+        ['worker', 'clock', 'مرور منفّذ العمل المجدول', pinned ? [`المنفّذ المثبّت: ${pinned.name}${pinned.pass_times && pinned.pass_times.length ? `، مواعيد مروره: ${pinned.pass_times.join('، ')} بتوقيت الرياض` : ''}.`] : (o.executors && o.executors.length ? 'لا يوجد منفّذ مثبّت: أول اتصال مؤهل يمر يستلم العمل المجدول.' : 'لا يوجد مساعد مؤهل لتنفيذ العمل المجدول بعد. أنشئ اتصالاً بصلاحية كتابة المحتوى من اتصالات MCP.'), 'mcp', 'المنفّذ والمرور', null, pinned ? 'ok' : (o.executors && o.executors.length ? 'wait' : 'todo')],
+        ['blog', 'book', 'المدونة', blogOk ? 'تفحص اللوحة المقالات وتنشرها.' : 'أضف مفتاح المدونة الأساسي أو مفاتيح المساعدين.', 'platforms', 'الإعداد', 'blog', blogOk ? 'ok' : 'todo'],
+        ['buffer', 'device-mobile', 'Buffer وقنوات السوشال', bufCh.length ? bufCh.map(ch => h('span', { class: 'ai-ch' }, ctChan(ch.service), ch.disconnected ? h('span', { class: 'ct-err' }, ' مفصولة في Buffer') : null)) : 'أضف مفتاح Buffer واختر القنوات.', 'platforms', 'الإعداد', 'buffer', bufOk ? 'ok' : 'todo'],
+        ['guides', 'clipboard-list', 'التعليمات المعتمدة', gItems.length ? `${num(gLive)} من ${num(gItems.length)} معتمدة${gWait ? `، وتعديلات تنتظر اعتمادك: ${num(gWait)}` : ''}` : 'تُضاف التعليمات من تبويب التعليمات في المدونة والسوشال.', '#/blog?tab=guides', 'فتح التعليمات', null, gWait ? 'warn' : 'ok']];
+      const need = rows.filter(r => ['todo', 'warn'].includes(r[7])).length;
+      const wait = rows.some(r => r[7] === 'wait'); const bad = need || o.sync_error;
+      const test = (x) => ctBtn('refresh', 'اختبار', async () => { const r = await act(() => api('POST', `/api/app/content/connections/${x}/test`)); if (r) toast(r.ok ? 'الاتصال يعمل' : r.error, !r.ok); });
+      main.appendChild(h('section', { class: 'card ct-switch' + (bad ? '' : ' on') }, h('div', { class: 'ai-sum' }, h('span', { class: 'ai-sum-i ' + (bad ? 'warn' : 'ok') }, icon(bad ? 'alert-triangle' : 'circle-check')), h('div', null, h('h2', null, need ? `عناصر تحتاج انتباهك: ${num(need)}` : o.sync_error ? 'تعذر التحديث من إحدى المنصات' : 'كل شيء مضبوط'), h('p', { class: 'small muted' }, o.sync_error || (bad ? 'ابدأ من أول عنصر عليه تنبيه، وبجانبه زر الحل.' : wait ? 'بقي أن يُسجَّل أول مرور لمنفّذ العمل المجدول، ويظهر تلقائياً.' : 'لا يوجد شيء مطلوب منك الآن.'))))));
+      main.appendChild(h('section', { class: 'card' }, h('div', { class: 'ct-list' }, rows.map(([k, ic, t, desc, to, label, tst, state]) => h('div', { class: 'ct-row ai-row' }, h('span', { class: 'ai-ic' }, icon(ic)), h('div', { class: 'ct-row-m' }, h('b', null, t), h('span', { class: 'small muted' }, desc)), ctTag(tag, state), h('div', { class: 'row ct-row-a' }, tst && state !== 'todo' ? test(tst) : null, to ? h('a', { class: 'btn sm' + (state === 'todo' ? ' primary' : ''), href: to.startsWith('#') ? to : `#/mcp?tab=${to}` }, label) : null))))));
+      const name = { blog: ['كتابة المقالات', '#/blog?tab=settings'], blog_social: ['نشر المقالات في السوشال', '#/blog?tab=settings'], social: ['محتوى السوشال ميديا', '#/social?tab=settings'] };
+      main.appendChild(h('section', { class: 'card' }, h('h2', null, 'الأقسام الآلية'), h('p', { class: 'small muted' }, 'تشغيلها ومواعيدها من إعدادات كل قسم. أي تعديل يُطبق من التشغيل القادم، ولا تحتاج تغيير شيء عند المساعد المنفّذ.'), h('div', { class: 'ct-list' }, o.streams.map(x => h('div', { class: 'ct-row' }, h('div', { class: 'ct-row-m' }, h('b', null, (name[x.key] || [x.key])[0])), h('span', { class: 'ct-tag ' + (x.enabled ? 'ok' : '') }, x.enabled ? 'يعمل' : 'متوقف'), h('div', { class: 'row ct-row-a' }, h('a', { class: 'btn sm', href: x.key === 'blog_social' ? '#/blog?tab=share' : (name[x.key] || [])[1] }, 'فتح')))))));
       return null;
     });
   }
@@ -3837,7 +4385,7 @@
     ['البريد والإشعارات', [['email', 'البريد الإلكتروني', 'mail', 'مزوّد الإرسال، تنبيه الطلبات الجديدة، ومراسلة العملاء وردودهم'],
       ['notifications', 'الإشعارات', 'bell', 'من يُبلَّغ، وبأي قناة'],
       ['leads', 'استقبال العملاء المحتملين', 'user-search', 'الحماية من التكرار والإرسال الآلي']]],
-    ['الربط MCP', [['claude', 'الذكاء الاصطناعي والربط', 'sparkles', 'اتصالات MCP لأي مساعد، والمنصات، وClaude API، وحالة كل ربط'],
+    ['الربط MCP', [['claude', 'الذكاء الاصطناعي والربط', 'sparkles', 'اتصالات MCP لأي مساعد، والمدونة والسوشال ميديا، وحالة كل ربط'],
       ['tokens', 'مفاتيح الوصول', 'key', 'مفاتيح MCP والـ API وصلاحياتها'],
       ['knowledge', 'قاعدة المعرفة', 'book', 'ماذا يقول عن منشأتك: الحقائق المعتمدة فقط'],
       ['tracking', 'التتبع والإسناد', 'route', 'مدة الإسناد ومعاملات التتبع'],
@@ -4556,8 +5104,8 @@
     '/bookings': viewBookings,
     '/booking-services': () => catalogueView('bookings', 'خدمات الحجز',
       'خدمات الحجز بمدتها وسعتها ومواعيدها.', 'bookings'),
-    '/blog': viewBlog, '/content': viewBlog,
-    '/calendar': viewCalendar, '/social': viewSocial, '/media': viewMedia,
+    '/blog': viewContentBlog, '/content': viewContentBlog,
+    '/calendar': viewCalendar, '/social': viewContentSocial, '/media': viewMedia,
     '/customers': viewCustomers, '/leads': viewLeads,
     '/analytics': viewAnalytics, '/links': viewLinks, '/campaigns': viewCampaigns,
     '/verification': viewVerification, '/affiliates': viewAffiliates,
@@ -4584,8 +5132,12 @@
     [/^\/payments\/(\d+)$/, viewPaymentDetail],
     [/^\/commissions\/(\d+)$/, viewCommissionDetail],
     [/^\/forms\/(\d+)$/, viewFormSubmissions],
+    [/^\/blog\/article\/([a-z0-9-]+)$/, viewArticle],
     [/^\/settings\/([a-z-]+)$/, viewSettings],
   ];
+  let dirtyCheck = null; let lastHash = location.hash || '#/'; let lastPath = null;
+  function confirmLeave() { return !dirtyCheck || !dirtyCheck() || window.confirm('لديك تعديلات غير محفوظة. المتابعة بدون حفظ؟'); }
+  window.addEventListener('beforeunload', (e) => { if (dirtyCheck && dirtyCheck()) { e.preventDefault(); e.returnValue = ''; } });
   async function route() {
     const raw = (location.hash || '#/').slice(1);
     const [path, qs] = raw.split('?');
@@ -4599,14 +5151,34 @@
       try { S.me = await api('GET', '/api/saas/me'); }
       catch (_) { return renderAuth('login'); }
     }
-    window.scrollTo(0, 0);
-    for (const [re, fn] of PARAM_ROUTES) {
-      const m = re.exec(path);
-      if (m) { await fn(m[1]); return; }
+    if (path !== lastPath) window.scrollTo(0, 0);
+    lastPath = path; lastHash = location.hash || '#/';
+    dirtyCheck = null;
+    try {
+      for (const [re, fn] of PARAM_ROUTES) {
+        const m = re.exec(path);
+        if (m) { await fn(m[1]); return; }
+      }
+      const view = ROUTES[path] || viewOverview;
+      await view();
+    } catch (e) {
+      if (e.status === 401) { S.me = null; renderAuth('login'); return; }
+      if (e.code === 'upgrade_required') {
+        const m = modByKey(e.module);
+        if (m) { lockedView(m); return; }
+      }
+      if (e.code === 'tenant_suspended' && !location.hash.startsWith('#/billing')) {
+        location.hash = '#/billing'; return;
+      }
+      const main = shell('خطأ', null, null);
+      main.appendChild(errBox(e));
+      main.appendChild(h('button', { class: 'btn', type: 'button', onclick: () => route() },
+        icon('refresh'), 'حاول مرة أخرى'));
     }
-    const view = ROUTES[path] || viewOverview;
-    await view();
   }
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', () => {
+    if (!confirmLeave()) { history.replaceState(null, '', lastHash); return; }
+    route();
+  });
   route();
 })();

@@ -7,6 +7,7 @@ const { HttpError } = require('../../lib/http');
 const { requirePerm, can } = require('../../core/actor');
 const { audit } = require('../../core/audit');
 const { validate } = require('../../core/schema');
+const SC = require('../content/scope');
 
 const KINDS = ['company_profile', 'brand_guidelines', 'product', 'service', 'feature', 'pricing', 'offer', 'integration', 'industry',
   'persona', 'claim', 'testimonial', 'case_study', 'statistic', 'certification', 'customer_logo', 'faq', 'contact', 'media_asset'];
@@ -28,14 +29,15 @@ const snap = (r) => ({ kind: r.kind, lang: r.lang, title: r.title, body: r.body,
 
 // Every change is kept as a numbered revision (owner 6.60). Written in the same transaction as the change.
 async function addRevision(db, actor, row, action, note) {
-  await db.query(`INSERT INTO knowledge_revisions(key, rev, action, snapshot, note, created_by)
-    VALUES ($1, COALESCE((SELECT max(rev) FROM knowledge_revisions WHERE key=$1), 0) + 1, $2, $3, $4, $5)`,
-  [row.key, action, snap(row), note ? String(note).slice(0, 300) : null, actor.label || 'system']);
+  await db.query(`INSERT INTO knowledge_revisions(tenant_id, key, rev, action, snapshot, note, created_by)
+    VALUES ($1, $2, COALESCE((SELECT max(rev) FROM knowledge_revisions WHERE tenant_id=$1 AND key=$2), 0) + 1, $3, $4, $5, $6)`,
+  [row.tenant_id, row.key, action, snap(row), note ? String(note).slice(0, 300) : null, actor.label || 'system']);
 }
 
 async function list(actor, { kind, status, lang, q, limit = 100 } = {}) {
   requirePerm(actor, 'knowledge.read');
-  const where = []; const args = [];
+  const tid = await SC.scopeOf(actor);
+  const where = ['tenant_id = $1']; const args = [tid];
   const add = (sql, v) => { args.push(v); where.push(sql.replace('?', `$${args.length}`)); };
   if (kind) add('kind = ?', kind);
   if (status === 'all') { /* every status, retired included (admin page) */ } else if (status) add('status = ?', status); else where.push(`status <> 'retired'`);
@@ -47,7 +49,8 @@ async function list(actor, { kind, status, lang, q, limit = 100 } = {}) {
 
 async function get(actor, key) {
   requirePerm(actor, 'knowledge.read');
-  const r = (await query('SELECT * FROM knowledge_entries WHERE key=$1', [key])).rows[0];
+  const tid = await SC.scopeOf(actor);
+  const r = (await query('SELECT * FROM knowledge_entries WHERE tenant_id=$1 AND key=$2', [tid, key])).rows[0];
   if (!r) throw new HttpError(404, `knowledge entry "${key}" not found`, 'not_found');
   return present(r);
 }
@@ -64,12 +67,13 @@ async function upsert(actor, input = {}) {
     if (errs.length) throw new HttpError(400, errs.join('; '), 'bad_request');
   }
   const approveNow = input.approve === true && can(actor, 'knowledge.approve');
+  const tid = await SC.scopeOf(actor);
   return tx(async (db) => {
-    const before = (await db.query('SELECT * FROM knowledge_entries WHERE key=$1 FOR UPDATE', [key])).rows[0];
-    const { rows } = await db.query(`INSERT INTO knowledge_entries(key, kind, lang, title, body, data, source, status, approved_by, approved_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-      ON CONFLICT (key) DO UPDATE SET kind=$2, lang=$3, title=$4, body=$5, data=$6, source=$7, status=$8, approved_by=$9, approved_at=$10, updated_at=now()
-      RETURNING *`, [key, kind, lang || null, String(title).slice(0, 200), body || null, data, source || null, approveNow ? 'approved' : 'needs_confirmation',
+    const before = (await db.query('SELECT * FROM knowledge_entries WHERE tenant_id=$1 AND key=$2 FOR UPDATE', [tid, key])).rows[0];
+    const { rows } = await db.query(`INSERT INTO knowledge_entries(tenant_id, key, kind, lang, title, body, data, source, status, approved_by, approved_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+      ON CONFLICT (tenant_id, key) DO UPDATE SET kind=$3, lang=$4, title=$5, body=$6, data=$7, source=$8, status=$9, approved_by=$10, approved_at=$11, updated_at=now()
+      RETURNING *`, [tid, key, kind, lang || null, String(title).slice(0, 200), body || null, data, source || null, approveNow ? 'approved' : 'needs_confirmation',
       approveNow ? actor.label : null, approveNow ? new Date() : null]);
     await audit(db, actor, before ? 'knowledge.update' : 'knowledge.create', { entityType: 'knowledge_entry', entityId: key, before: before ? present(before) : null, after: present(rows[0]) });
     await addRevision(db, actor, rows[0], before ? 'update' : 'create', input.note);
@@ -78,11 +82,12 @@ async function upsert(actor, input = {}) {
 }
 
 async function statusIn(db, actor, key, status) {
-  const cur = (await db.query('SELECT * FROM knowledge_entries WHERE key=$1 FOR UPDATE', [key])).rows[0];
+  const tid = await SC.scopeOf(actor, db);
+  const cur = (await db.query('SELECT * FROM knowledge_entries WHERE tenant_id=$1 AND key=$2 FOR UPDATE', [tid, key])).rows[0];
   if (!cur) throw new HttpError(404, `knowledge entry "${key}" not found`, 'not_found');
   if (cur.status === status) return { row: cur, changed: false };
-  const { rows } = await db.query(`UPDATE knowledge_entries SET status=$2, approved_by=CASE WHEN $2='approved' THEN $3 ELSE approved_by END,
-    approved_at=CASE WHEN $2='approved' THEN now() ELSE approved_at END, updated_at=now() WHERE key=$1 RETURNING *`, [key, status, actor.label]);
+  const { rows } = await db.query(`UPDATE knowledge_entries SET status=$3, approved_by=CASE WHEN $3='approved' THEN $4 ELSE approved_by END,
+    approved_at=CASE WHEN $3='approved' THEN now() ELSE approved_at END, updated_at=now() WHERE tenant_id=$1 AND key=$2 RETURNING *`, [tid, key, status, actor.label]);
   await audit(db, actor, `knowledge.${status}`, { entityType: 'knowledge_entry', entityId: key, before: { status: cur.status }, after: { status } });
   await addRevision(db, actor, rows[0], status);
   return { row: rows[0], changed: true };
@@ -109,7 +114,8 @@ async function bulkStatus(actor, { keys, status } = {}) {
 async function history(actor, key) {
   requirePerm(actor, 'knowledge.read');
   const cur = await get(actor, key);
-  const { rows } = await query('SELECT rev, action, snapshot, note, created_by, created_at FROM knowledge_revisions WHERE key=$1 ORDER BY rev DESC LIMIT 200', [key]);
+  const tid = await SC.scopeOf(actor);
+  const { rows } = await query('SELECT rev, action, snapshot, note, created_by, created_at FROM knowledge_revisions WHERE tenant_id=$1 AND key=$2 ORDER BY rev DESC LIMIT 200', [tid, key]);
   return { entry: cur, revisions: rows };
 }
 
@@ -117,17 +123,18 @@ async function history(actor, key) {
 // (only someone with knowledge.approve can restore straight to "approved").
 async function restore(actor, key, rev) {
   requirePerm(actor, 'knowledge.write');
-  const r = (await query('SELECT snapshot FROM knowledge_revisions WHERE key=$1 AND rev=$2', [key, Number(rev)])).rows[0];
+  const tid = await SC.scopeOf(actor);
+  const r = (await query('SELECT snapshot FROM knowledge_revisions WHERE tenant_id=$1 AND key=$2 AND rev=$3', [tid, key, Number(rev)])).rows[0];
   if (!r) throw new HttpError(404, `revision ${rev} of "${key}" not found`, 'not_found');
   const s = r.snapshot;
   const approveNow = s.status === 'approved' && can(actor, 'knowledge.approve');
   return tx(async (db) => {
-    const before = (await db.query('SELECT * FROM knowledge_entries WHERE key=$1 FOR UPDATE', [key])).rows[0];
+    const before = (await db.query('SELECT * FROM knowledge_entries WHERE tenant_id=$1 AND key=$2 FOR UPDATE', [tid, key])).rows[0];
     if (!before) throw new HttpError(404, `knowledge entry "${key}" not found`, 'not_found');
     const status = approveNow ? 'approved' : (s.status === 'retired' ? 'retired' : 'needs_confirmation');
-    const { rows } = await db.query(`UPDATE knowledge_entries SET kind=$2, lang=$3, title=$4, body=$5, data=$6, source=$7, status=$8,
-      approved_by=CASE WHEN $8='approved' THEN $9 ELSE approved_by END, approved_at=CASE WHEN $8='approved' THEN now() ELSE approved_at END, updated_at=now()
-      WHERE key=$1 RETURNING *`, [key, s.kind, s.lang, s.title, s.body, s.data || {}, s.source, status, actor.label]);
+    const { rows } = await db.query(`UPDATE knowledge_entries SET kind=$3, lang=$4, title=$5, body=$6, data=$7, source=$8, status=$9,
+      approved_by=CASE WHEN $9='approved' THEN $10 ELSE approved_by END, approved_at=CASE WHEN $9='approved' THEN now() ELSE approved_at END, updated_at=now()
+      WHERE tenant_id=$1 AND key=$2 RETURNING *`, [tid, key, s.kind, s.lang, s.title, s.body, s.data || {}, s.source, status, actor.label]);
     await audit(db, actor, 'knowledge.restore', { entityType: 'knowledge_entry', entityId: key, before: present(before), after: present(rows[0]), meta: { rev: Number(rev) } });
     await addRevision(db, actor, rows[0], 'restore', `restored revision ${Number(rev)}`);
     return present(rows[0]);
@@ -137,7 +144,8 @@ async function restore(actor, key, rev) {
 // Counts for the settings page header and the overview banner.
 async function summary(actor) {
   requirePerm(actor, 'knowledge.read');
-  const { rows } = await query('SELECT status, count(*)::int AS n FROM knowledge_entries GROUP BY status');
+  const tid = await SC.scopeOf(actor);
+  const { rows } = await query('SELECT status, count(*)::int AS n FROM knowledge_entries WHERE tenant_id=$1 GROUP BY status', [tid]);
   const out = { approved: 0, needs_confirmation: 0, retired: 0 };
   rows.forEach(r => { out[r.status] = r.n; });
   return out;

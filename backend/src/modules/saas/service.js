@@ -365,6 +365,7 @@ async function registerTenant(input = {}) {
       const user = (await db.query(
         `INSERT INTO saas_tenant_users(tenant_id, email, password_hash, name, role)
          VALUES ($1,$2,$3,$4,'owner') RETURNING *`, [tenant.id, email, hash, name])).rows[0];
+      await require('../content/scope').ensureTenantContent(db, tenant.id);
       const token = await newSession(db, user.id, input.remember ? 60 : SESSION_DAYS);
       await auditSaas(db, `tenant:${email}`, tenant.id, 'tenant.register',
         { slug, plan: plan ? plan.slug : null, trial_days: TRIAL_DAYS, activity });

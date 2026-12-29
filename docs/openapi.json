@@ -2817,6 +2817,20 @@
             }
           }
         }
+      },
+      "post": {
+        "summary": "Register validated bucket URL",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
       }
     },
     "/api/app/media/{id}": {
@@ -6236,6 +6250,862 @@
           },
           "404": {
             "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/content/overview": {
+      "get": {
+        "summary": "Tenant content overview (admin shape)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/next": {
+      "get": {
+        "summary": "Next expected content per stream",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/calendar": {
+      "get": {
+        "summary": "Content calendar items/loose/free/min_gap_minutes",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/items": {
+      "get": {
+        "summary": "Content items with filters",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/topics": {
+      "post": {
+        "summary": "Add article topics",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/social-topics": {
+      "post": {
+        "summary": "Add social topics",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/items/{id}": {
+      "patch": {
+        "summary": "Edit a content item (guarded)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/items/{id}/approve": {
+      "post": {
+        "summary": "Approve a review item",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/items/{id}/return": {
+      "post": {
+        "summary": "Return a review item (note mandatory)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/items/{id}/cancel": {
+      "post": {
+        "summary": "Cancel a content item",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/items/{id}/retry": {
+      "post": {
+        "summary": "Retry a failed item (future time)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/items/{id}/shared": {
+      "post": {
+        "summary": "Mark article shared state",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/streams/{key}": {
+      "put": {
+        "summary": "Update a content stream",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/streams/{key}/run": {
+      "post": {
+        "summary": "Run a stream now {token_id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/runs": {
+      "get": {
+        "summary": "Content runs",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/runs/{id}/stop": {
+      "post": {
+        "summary": "Stop a run",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/sync": {
+      "post": {
+        "summary": "Sync tenant Buffer now",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/status": {
+      "get": {
+        "summary": "Content connection status (admin shape)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/guides": {
+      "get": {
+        "summary": "Content guides",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/guides/{key}": {
+      "put": {
+        "summary": "Save a guide",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/guides/{key}/decide": {
+      "post": {
+        "summary": "Decide a guide proposal",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/guides/{key}/versions": {
+      "get": {
+        "summary": "Guide versions",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/guides/{key}/restore": {
+      "post": {
+        "summary": "Restore a guide version",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/articles": {
+      "post": {
+        "summary": "Create an article",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/articles/{slug}": {
+      "get": {
+        "summary": "Read an article (both languages)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/articles/{slug}/publish": {
+      "post": {
+        "summary": "Publish now or scheduled",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/articles/{slug}/withdraw": {
+      "post": {
+        "summary": "Withdraw an article",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/articles/{slug}/proposals/{run}/decide": {
+      "post": {
+        "summary": "Decide an article edit proposal",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/articles/{slug}/{lang}": {
+      "put": {
+        "summary": "Save one language (conflict check)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/articles/{slug}/{lang}/preview": {
+      "post": {
+        "summary": "Signed draft preview URL",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/articles/{slug}/{lang}/versions": {
+      "get": {
+        "summary": "Article versions",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/articles/{slug}/{lang}/versions/{version}": {
+      "get": {
+        "summary": "One article version",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/connections": {
+      "get": {
+        "summary": "Tenant content connections",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      },
+      "put": {
+        "summary": "Save connections (own Buffer key sealed)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/connections/{what}/test": {
+      "post": {
+        "summary": "Test a connection",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/connections/secrets/reveal": {
+      "post": {
+        "summary": "Reveal own secret {id: buffer|instant:{token_id}, password}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/instant-starts": {
+      "get": {
+        "summary": "Executor instant-start links",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/instant-starts/{id}": {
+      "post": {
+        "summary": "Save instant-start link",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove instant-start link",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/instant-starts/{id}/test": {
+      "post": {
+        "summary": "Fire instant-start test",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/blog-keys": {
+      "get": {
+        "summary": "Blog keys (platform-only: empty for tenants)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      },
+      "post": {
+        "summary": "Refused for tenants (local blog)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/knowledge": {
+      "get": {
+        "summary": "Knowledge entries",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      },
+      "post": {
+        "summary": "Upsert a knowledge entry",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/knowledge-meta": {
+      "get": {
+        "summary": "Knowledge kinds/meta",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/knowledge-bulk/status": {
+      "post": {
+        "summary": "Bulk knowledge status",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/knowledge/{key}": {
+      "get": {
+        "summary": "One knowledge entry",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/knowledge/{key}/status": {
+      "post": {
+        "summary": "Set knowledge status",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/knowledge/{key}/history": {
+      "get": {
+        "summary": "Knowledge history",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/content/knowledge/{key}/revisions/{rev}/restore": {
+      "post": {
+        "summary": "Restore a knowledge revision",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/media/upload": {
+      "post": {
+        "summary": "Raw upload up to 25 MB (?filename&alt)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/media/orphans": {
+      "get": {
+        "summary": "Tenant media orphans",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/media/orphans/delete": {
+      "post": {
+        "summary": "Delete orphans (reason + confirm)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
+          }
+        }
+      }
+    },
+    "/api/app/media/orphans/keep": {
+      "post": {
+        "summary": "Keep orphans (exempt from auto-delete)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Module not in plan (upgrade_required) or role"
+          },
+          "404": {
+            "description": "Not found in this tenant scope"
           }
         }
       }

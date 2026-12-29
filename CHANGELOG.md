@@ -1,5 +1,69 @@
 # Changelog
 
+## [Unreleased] — 2026-12-29 (content parity frontend: exact admin copy)
+
+- Tenant calendar/blog/social/media/commands and the blog & social tab of
+  AI & linking are now the admin pages element-for-element (same order,
+  header buttons, tabs with counters, dialogs, classes), consuming admin
+  API shapes under `/api/app/content/*`. Tenant-only extras deleted
+  (extra toolbars/search, accounts table, publishing queue table, manual
+  post form, publish-now claim, permanent media forms, prompt dialogs).
+  Structural regression test `content-panel-parity-static` pins tab/button
+  order and forbids the extras returning. Visual side-by-side review done
+  2026-12-29: 64 screenshots (every content page/tab/dialog, admin vs
+  tenant, 1440 + 390, identical labelled demo data) in
+  `screenshots/content-parity-2026-12-29/`, zero console errors and zero
+  horizontal overflow; the only visible difference is the tenant trial
+  banner (plan) and tenant identity. Tests: content/panel/SaaS/isolation
+  DB suites 92/92 on isolated PostgreSQL, static parity 14/14;
+  `admin-static` keeps its 5 pre-existing failures.
+
+## [Unreleased] — 2026-12-29 (content parity backend: tenant content engine)
+
+- Migration `074_content_tenant_parity.sql`: `tenant_id` (composite keys)
+  on content streams/guides/guide versions/knowledge/revisions/runs,
+  per-tenant run slot/open-run uniqueness, `assigned_tenant_token_id`,
+  `tenant_content_connections` (pinned executor, pass times, sealed
+  Buffer key, channels/queue/sync, 2,400-call budget + 12h 429 breaker,
+  media policy), `tenant_article_versions`, executor pass/instant fields
+  on tenant API tokens, `x` → `twitter` conversion, streams/guides seeded
+  OFF/empty for every tenant, `commands` module granted to Growth/Pro
+  demo plans (no plan granted it before). Platform rows stay platform's;
+  rolling-deploy safe (defaults backfill to the platform tenant).
+- Strict isolation: every content/articles/engine/connections/knowledge/
+  media query is tenant-scoped; platform admin sees platform only, a
+  foreign id answers 404, tenant-supplied `data.command` is refused,
+  media lifecycle runs per tenant with its own policy/notification and
+  usage sources (design/logo/products/blog/social), tenant soft-delete
+  hides files from admin.
+- Tenant API mirrors admin shapes/fields/transitions under
+  `/api/app/content/*`, `/api/app/commands`, `/api/app/media*` (overview,
+  calendar, items, topics, approve/return/cancel/retry/shared, streams
+  run/stop, sync, status, guides, articles both languages with conflict
+  check/preview/versions/publish/withdraw/proposals, own-Buffer
+  connections, instant-starts, knowledge, media upload/orphans).
+  Secret reveal `POST /api/app/content/connections/secrets/reveal
+  {id, password}` (`buffer` | `instant:{token_id}`). Blog-keys stay
+  platform-only (empty/refused; tenant blog is local). Default stream
+  times match admin (05:37/08:00, sharing 10:55).
+- Engine: per-tenant scheduling/runs/watchdog/delivery/sync; `tick()` is
+  now called by the server — streams stay OFF until enabled, so nothing
+  starts implicitly, but already-enabled streams and approved command
+  posts now actually run/deliver. A post is delivered only through its
+  owner's Buffer account; with no Buffer nothing is ever marked
+  `published` locally (legacy transition/PUT paths fixed, slug locked
+  after publication, article save preserves data/excerpt_en/review,
+  scheduled articles publish at their time, retry never lands in the
+  past, image upload accepts `alt`).
+- Tenant MCP gains the content contract (`get_executor_status`,
+  `claim_content_run`, instructions, submit article/posts/edit, complete,
+  propose guide, knowledge) scoped to the tenant; notifications/audit for
+  review/problem/command.done/executor.changed land in the tenant panel.
+- Tests: new `content-tenant-parity` suite (isolation, Buffer owner,
+  no-false-publish, executor scope, orphan policy, 429 breaker, gates)
+  plus content/knowledge/media/SaaS/parity suites on isolated
+  PostgreSQL.
+
 ## [Unreleased] — 2026-12-29 (panel parity second pass: one shared design system)
 
 - Root cause of the mismatch: the client panel never loaded Tabler or

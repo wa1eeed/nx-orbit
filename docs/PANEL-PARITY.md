@@ -1,9 +1,9 @@
 # Panel parity — admin panel vs client (tenant) panel
 
-Updated 2026-12-29 (second pass, after the owner reported the first pass
-still did not match: "the pages, all their elements and parts in the
-client panel do not match the admin panel at all, and there are missing
-capabilities").
+Updated 2026-12-29 (content pass: calendar, blog, social, media). Owner
+standard is exact match — same design, mechanism, workflow, button
+places, tabs and order, page layout and element order; the only allowed
+differences are tenant data/plan and named super-admin-only surfaces.
 
 ## Root cause found and fixed
 
@@ -46,11 +46,11 @@ platform-wide; **gap** = known remaining difference, named honestly.
 | Admin page | Client page | Status | Notes |
 |---|---|---|---|
 | Overview | Overview | match | Rebuilt in admin order: greeting, attention bar, next-publish tiles, KPI grid (same titles/order), daily charts, donuts, recent lists, activity. Extra client banner/cards removed; usage/modules live on Plan page. |
-| Commands | Commands | match | Queue/cancel workflow. |
-| Content calendar | Calendar | adapted | Month/week/list + filters + workflow transitions. Admin countdown room + drag scheduling not fully mirrored (gap). Admin crash `Cannot read properties of undefined (reading 'map')` fixed (shape guards in calendar/blog/social + content service). |
-| Blog | Blog | adapted | Stat strip, how-it-works, tabs (articles/social/guide/log/settings), CRUD + workflow. Admin topic-plan executor queue is platform-only. |
-| Social media | Social | adapted | Stat strip, how-it-works, tabs, accounts + posts CRUD. Actual platform publishing stays honest: not configured until accounts/publisher are linked. |
-| Media library | Media | adapted | Search/type filter, upload by file or URL. Admin orphan/displayed tabs are platform storage policy (excluded). Admin title aligned to «مكتبة الصور والمقاطع». |
+| Commands | Commands | match | Admin command form (kind, channels, media type, Riyadh time, article) and request log with results. |
+| Content calendar | Calendar | match | Admin page copied element-for-element: header add menu, countdown room, how-it-works, week default + URL state, Buffer channel filter, drag reschedule with min-gap confirm, unscheduled topics, free slots, Riyadh time. Tenant streams/executor/Buffer. |
+| Blog | Blog | match | Header actions + executor chooser, countdown tiles, KPI strip, in-page tabs with counters (articles/share/guides/runs/settings), review cards, topic plan, share tab, guides with versions/diff, run log, stream settings, full article editor (blocks, both languages, cover picker, SEO preview, readiness, versions, publish dialog, withdraw). |
+| Social media | Social | match | Header actions, channel countdown tiles, KPI strip, in-page tabs with counters, topic plan + dialog, post dialog (media/thread/concept/sound), failed retry, channel/time filters. Tenant Buffer; no local publish claim. |
+| Media library | Media | match | Header upload/register dialogs (25MB, alt ar/en), displayed/orphan tabs, kind chips, usage tags, video preview, orphan select/delete/keep under tenant policy. |
 | Orders (requests) | Orders | adapted | How-it-works, KPI strip, orders + inquiries tables, fulfilment editor, status workflow, detail page. Admin CSV export + bulk actions not mirrored (gap). |
 | Digital services | Services | match | `catalogueView` restored (it was missing — services/products/plans pages crashed). |
 | Products | Products | match | Same catalogue workflow. |
@@ -72,7 +72,7 @@ platform-wide; **gap** = known remaining difference, named honestly.
 | Commissions | Commissions | adapted | List + new detail page (approve/reject, marketer link, payout route). Admin hold/release, adjust, reverse with reason, frozen rule snapshot, ledger not mirrored (gap). |
 | Payouts | Payouts | adapted | Due per partner, pay-all with confirmation, honest transfer note. Admin withdrawal-request workflow with bank reference/date not mirrored (gap). |
 | SaaS tenants & plans | Billing + Plan | excluded (super-admin) | Managing other tenants/plans is platform-only. Client equivalent: own subscription, invoices, upgrade/downgrade, locked modules visible with upgrade, usage vs limits. |
-| AI & linking (MCP) | MCP | adapted | Tenant MCP tokens/instructions. |
+| AI & linking (MCP) | MCP | match (content tabs) | Tabs in admin order: status, MCP connections, blog & social (executor/pass card, Buffer, blog keys). Super-admin tabs (public tech assistant, Claude API) excluded and named; blog-keys platform-only, empty/refused for tenants. |
 | Platform health | My page health | adapted | Tenant page status instead of infrastructure health (excluded). |
 | Settings | Settings | match | Same frame/groups/keys/titles/icons/descriptions as admin, each pane a real form or honest link card. Grouped settings API extended (SEO, activity, security policy, knowledge, commission rules, finance rules, tracking policy). Admin storefront template/colour form is richer than client link cards (gap). |
 | Audit log | Audit | match | Filtered tenant audit. |
@@ -110,7 +110,7 @@ settings mobile overflow (48px) pre-exists.
 
 ## Known remaining gaps (not claimed as parity)
 
-Calendar countdown room/drag scheduling; orders CSV/bulk; leads
+Orders CSV/bulk; leads
 pipeline depth; links destination picker/presets/marketer binding/
 preview/click split; campaigns pickers/ROI funnel; analytics
 drill-down/CSV/journey/heatmap; verification templates/plan preview/
@@ -120,3 +120,32 @@ payments manual record/refund/reverse/Tap links; payout withdrawal
 requests with bank reference; settings storefront template form;
 commission rules are a single rule set, not admin's multiple scoped
 rules.
+
+
+## Content pass (2026-12-29)
+
+Audit found tenant content leaking into platform admin/engine/Buffer and
+tenant media under platform orphan policy; migration
+`074_content_tenant_parity.sql` tenant-scopes streams/guides/knowledge/
+runs/connections/article versions, and every content/media/knowledge
+query is tenant-scoped (foreign id 404, tenant `data.command` refused).
+Tenant API mirrors admin shapes under `/api/app/content/*`,
+`/api/app/commands`, `/api/app/media*`; tenant Buffer is the tenant's own
+sealed key with 2,400-call budget and 12h 429 breaker; no post is marked
+published without real delivery. Content engine tick is enabled; streams
+stay OFF until their owner enables them. Tests (re-run 2026-12-29 on isolated PostgreSQL): content-tenant-parity,
+panel-parity, hub-saas, hub-saas-parity, tenant-separation, hub-content,
+hub-knowledge, hub-media-lifecycle = 92/92; static parity suites 14/14;
+`admin-static` keeps 5 pre-existing failures. Visual review done:
+64 screenshots in `screenshots/content-parity-2026-12-29/` (calendar,
+blog + share/guides/runs/settings tabs, social + guides/runs/settings,
+media + orphans, commands, AI status + blog & social tab, add/upload
+dialogs; admin vs tenant, 1440 + 390, identical labelled demo data,
+plus side-by-side sheets), zero console errors, zero horizontal
+overflow. Only visible differences: tenant trial banner (plan), tenant
+identity in sidebar/topbar, and the named super-admin exclusions
+(public tech-assistant + Claude API tabs, blog-keys empty/refused,
+storage/Claude status rows). Honest limits: blog-keys and Claude link
+are platform infrastructure; youtube/snapchat/whatsapp are social
+accounts, not Buffer publishing channels; no post is marked published
+without the tenant's own Buffer delivery.

@@ -27,11 +27,11 @@ function article(p, lang, settings = {}) {
   add(imgs.every(m => m[1].trim()), 'every image needs alt text');
   add(words(body) >= (settings.min_words || 700), `body has ${words(body)} words, the minimum is ${settings.min_words || 700}`);
   const links = [...body.matchAll(/\]\((https?:\/\/[^)\s]+|\/[^)\s]+)/g)].map(m => m[1]).filter(u => !u.startsWith(MU.publicUrl()));
-  const internal = links.filter(u => u.startsWith('/') || /^https:\/\/(www\.)?nx\.sa\//.test(u));
+  const internal = links.filter(u => u.startsWith('/') || /^https:\/\/((www|orbit)\.)?nx\.sa\//.test(u) || (settings.site_url && u.startsWith(settings.site_url)));
   const min = settings.min_sources == null ? 2 : settings.min_sources;
   add(new Set(links.filter(u => !internal.includes(u))).size >= min, `needs at least ${min} linked sources`);
-  add(internal.length >= 2, 'needs at least 2 internal orbit.nx.sa links');
-  add(internal.every(u => !new RegExp(`^(https://(www\\.)?nx\\.sa)?/${lang === 'ar' ? 'en' : 'ar'}/`).test(u)), `internal links must stay in ${L}`);
+  add(internal.length >= 2, 'needs at least 2 internal links to your own site');
+  add(internal.every(u => !new RegExp(`^(https://((www|orbit)\\.)?nx\\.sa)?/${lang === 'ar' ? 'en' : 'ar'}/`).test(u)), `internal links must stay in ${L}`);
   const all = [f.title, f.description, f.summary, ...(f.takeaways || []), ...(f.faq || []).flatMap(x => [x.q, x.a]), f.cta && Object.values(f.cta).join(' '), body].join('\n');
   add(!DASH.test(all), 'remove the em/en dashes');
   const w = hasWord(all, settings.forbidden_words); add(!w, `remove the forbidden text "${w}"`);

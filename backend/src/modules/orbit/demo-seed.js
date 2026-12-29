@@ -214,6 +214,7 @@ async function ensureDemoCatalogue() {
       "SELECT id FROM saas_tenants WHERE slug='demo-shop'")).rows[0];
     if (t) created++;
     if (demoTenant) {
+      await require('../content/scope').ensureTenantContent(pool, demoTenant.id).catch(() => {});
       const hash = await hashPassword(crypto.randomBytes(32).toString('hex'));
       const u = (await pool.query(
         `INSERT INTO saas_tenant_users(tenant_id, email, password_hash, name, role)

@@ -125,22 +125,30 @@ const slugName = (n) => String(n || 'file').toLowerCase().replace(/\.[a-z0-9]+$/
 /** Check bytes before they are stored. */
 function screen(buf, t, x, max = MAX_BYTES) {
   if (!buf || !buf.length) fail('empty file'); if (buf.length > max) fail(`file is larger than ${Math.round(max / 1048576)} MB`);
-  if (TYPES[t][1] === 'image' && !x.alt_ar && !x.alt_en) fail('images need alt text');
+  if (TYPES[t][1] === 'image' && !x.alt_ar && !x.alt_en && !x.alt) fail('images need alt text');
   if (TYPES[t][0] === 'svg' && unsafeSvg(buf)) fail('this SVG contains scripts, event handlers or external references; export a plain SVG');
 }
 async function putBytes(c, key, buf, type) {
   const r = await client(c).fetch(objectUrl(c, key), { method: 'PUT', body: buf, headers: { 'content-type': type, 'cache-control': 'public, max-age=31536000, immutable' } });
   if (!r.ok) { const body = await r.text().catch(() => ''); fail(`R2 rejected the upload (HTTP ${r.status}) ${body.slice(0, 160)}`, 502); }
 }
+async function tenantFolder(actor, folder) {
+  if (!actor.tenant_id) return folder;
+  const slug = (await query('SELECT slug FROM saas_tenants WHERE id=$1', [actor.tenant_id])).rows[0].slug;
+  const sub = folderOf(folder);
+  return `tenants/${slug}${sub && !sub.startsWith(`tenants/${slug}`) ? '/' + sub : ''}`;
+}
 async function store(actor, buf, t, x, source, max) {
   screen(buf, t, x, max);
   const c = await configured();
-  const key = makeKey(c, x.filename, t, x.folder);
+  const key = makeKey(c, x.filename, t, await tenantFolder(actor, x.folder));
   await putBytes(c, key, buf, t);
   const dims = TYPES[t][1] === 'image' ? imageDimensions(buf, t) : null;
-  const row = await M.register(actor, { url: `${c.publicUrl}/${key}`, kind: TYPES[t][1], alt_ar: x.alt_ar, alt_en: x.alt_en,
-    width: dims ? dims.width : x.width, height: dims ? dims.height : x.height, page: x.page }, source, { stored: true });
-  await query('UPDATE media_assets SET bytes=$2 WHERE id=$1', [row.id, buf.length]);
+  const row = await M.register(actor, { url: `${c.publicUrl}/${key}`, kind: TYPES[t][1],
+    alt_ar: x.alt_ar || x.alt, alt_en: x.alt_en || x.alt,
+    width: dims ? dims.width : x.width, height: dims ? dims.height : x.height,
+    page: actor.tenant_id ? undefined : x.page }, source, { stored: true });
+  await query('UPDATE media_assets SET bytes=$3 WHERE tenant_id=$1 AND id=$2', [row.tenant_id, row.id, buf.length]);
   return { ...row, bytes: buf.length };
 }
 
@@ -194,7 +202,7 @@ async function signedUpload(actor, x = {}) {
   if (x.bytes != null && (!Number.isInteger(Number(x.bytes)) || Number(x.bytes) <= 0 || Number(x.bytes) > MAX_SIGNED)) fail('bytes must be the file size, up to 100 MB');
   if (t === 'image/svg+xml') fail('upload SVG files with upload_media_base64 so they can be screened');
   const c = await configured();
-  const key = makeKey(c, x.filename, t, x.folder);
+  const key = makeKey(c, x.filename, t, await tenantFolder(actor, x.folder));
   const signed = await client(c).sign(new Request(`${objectUrl(c, key)}?X-Amz-Expires=900`, { method: 'PUT', headers: { 'content-type': t } }), { aws: { signQuery: true } });
   await audit({ query }, actor, 'media.upload_url', { entityType: 'media_asset', entityId: key, after: { key, type: t } });
   return { upload_url: signed.url, method: 'PUT', content_type: t, expires_in_seconds: 900, public_url: `${c.publicUrl}/${key}`, kind: TYPES[t][1],

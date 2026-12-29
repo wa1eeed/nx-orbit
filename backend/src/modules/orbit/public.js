@@ -56,7 +56,7 @@ router.get('/api/orbit/booking-services/:slug/slots', wrap(async (req, res) =>
 router.get('/api/orbit/blog', wrap(async (req, res) =>
   res.json(await O.tenantBlog(await tenantOf(req)))));
 router.get('/api/orbit/blog/:slug', wrap(async (req, res) =>
-  res.json(await O.tenantBlogArticle(await tenantOf(req), req.params.slug))));
+  res.json(await O.tenantBlogArticle(await tenantOf(req), req.params.slug, req.query.preview_token))));
 // First-party visit beacon for tenant statistics (no fingerprinting).
 router.post('/api/orbit/visit', rateLimit({ windowMs: 60 * 1000, max: 120 }),
   express.json({ limit: '8kb' }), wrap(async (req, res) => {

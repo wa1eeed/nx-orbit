@@ -64,28 +64,3 @@ README, CHANGELOG, `docs/` and the OpenAPI spec update in the same batch
 as code. Generated references (`docs/admin/reference/`) are regenerated,
 never hand-edited; the docs-sync test enforces routes, env vars,
 migrations and version coverage.
-
-## Buffer sync is scheduled, quota-guarded, and owner-scoped
-
-Ported from NX (owner decision 6.178 there, approved 2026-12-28: NX first,
-then Orbit). Buffer's free-plan API quota (3,000 calls/30 days) is separate
-from its 10-queued-posts-per-channel limit; the inherited 15-minute sync
-polling alone needed 5,760 calls/month. Sync now runs at configured daily
-times with one combined query, a self-counted rolling budget guard, and a
-429 circuit breaker. Usage state is scoped per Buffer account, never
-global: Orbit subscribers have no Buffer keys today, so the connection is
-the platform owner's, tenant posts are excluded from delivery through it,
-and a future per-tenant Buffer connection inherits isolation by account id.
-
-Refinement (approved 2026-12-28, extending 6.178): the circuit breaker
-pauses automatic sync for the full pause, but publishing probes through
-it — at most one otherwise-deliverable approved post per
-`publish_probe_hours` interval (default 1, 0 = full pause), first probe
-one interval after the pause started, and only when a post is waiting, so
-an idle pause costs zero calls and a waiting post is not held for the
-whole pause after the limit frees up. A probe is the normal deliver path
-for that one post and is counted; success clears the pause, another 429
-renews it and spaces the next probe, and a non-429 failure keeps the
-existing fail handling while still spending the probe. Probing never
-triggers a sync, and ineligible posts (tenant, expired before the pause,
-channel or stream off, no queue room) never spend it.

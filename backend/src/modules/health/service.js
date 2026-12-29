@@ -86,11 +86,12 @@ async function snapshot() {
       : `كل التحديثات مطبقة (${out.migrations.applied} من ${out.migrations.total}).`);
 
   const conf = await C.raw();
+  const pid = await require('../content/scope').platformTenantId();
   const streams = [];
   for (const key of S.STREAMS) {
     const s = await S.stream(key);
-    const last = (await query('SELECT * FROM content_runs WHERE stream=$1 ORDER BY id DESC LIMIT 1', [key])).rows[0];
-    const lastOk = (await query("SELECT * FROM content_runs WHERE stream=$1 AND status='done' ORDER BY id DESC LIMIT 1", [key])).rows[0];
+    const last = (await query('SELECT * FROM content_runs WHERE tenant_id=$2 AND stream=$1 ORDER BY id DESC LIMIT 1', [key, pid])).rows[0];
+    const lastOk = (await query("SELECT * FROM content_runs WHERE tenant_id=$2 AND stream=$1 AND status='done' ORDER BY id DESC LIMIT 1", [key, pid])).rows[0];
     streams.push({ key, label: STREAM_AR[key], enabled: s.enabled, last_run: runView(last), last_done: runView(lastOk) });
   }
   out.streams = streams;
@@ -125,7 +126,7 @@ async function snapshot() {
   out.backup = backup;
   check('backup', 'النسخ الاحتياطي', backup.state, backup.detail);
 
-  const E = require('../content/engine').state;
+  const E = require('../content/engine').stateFor(pid);
   out.sync = { at: E.syncedAt, error: E.syncError };
   check('sync', 'المزامنة مع المدونة وBuffer', E.syncError ? 'bad' : 'ok',
     E.syncError ? `آخر مزامنة فشلت: ${E.syncError}` : E.syncedAt ? 'آخر مزامنة ناجحة.' : 'لم تتم مزامنة بعد منذ تشغيل الخدمة.');
@@ -139,10 +140,10 @@ async function snapshot() {
           : 'آخر تشغيلة سليمة أو جارية.');
   }
 
-  const runErrors = (await query(`SELECT * FROM content_runs WHERE status IN ('failed','missed') ORDER BY id DESC LIMIT 5`)).rows
+  const runErrors = (await query(`SELECT * FROM content_runs WHERE tenant_id=$1 AND status IN ('failed','missed') ORDER BY id DESC LIMIT 5`, [pid])).rows
     .map(r => ({ kind: 'run', stream: r.stream, label: STREAM_AR[r.stream] || r.stream, status: r.status,
       at: r.finished_at || r.created_at, error: r.error || r.fire_error || 'لم تكتمل التشغيلة في وقتها.' }));
-  const itemErrors = (await query(`SELECT * FROM content_items WHERE status='failed' ORDER BY updated_at DESC LIMIT 5`)).rows
+  const itemErrors = (await query(`SELECT * FROM content_items WHERE tenant_id=$1 AND status='failed' ORDER BY updated_at DESC LIMIT 5`, [pid])).rows
     .map(r => ({ kind: 'item', stream: r.stream, label: STREAM_AR[r.stream] || r.stream, status: r.status,
       at: r.updated_at, title: r.title || null, channel: r.channel, error: r.error || 'فشل النشر.' }));
   out.errors = [...runErrors, ...itemErrors].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 8);

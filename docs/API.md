@@ -80,9 +80,69 @@ TXT record. Only verified domains resolve.
 `get_overview`, `list_products`, `list_orders`, `list_bookings`,
 `list_blog_articles`, `list_leads`, `get_billing`, `create_blog_draft`
 (the last needs scope `content.write` + blog module; drafts never
-publish). Token management: `GET /api/app/mcp`,
+publish), the design tools below, and the content-engine tools with the
+same names/contract as the platform MCP: `get_content_overview`,
+`list_content_items`, `get_executor_status`, `register_executor_pass`,
+`claim_content_run`, `get_content_instructions`,
+`propose_content_instructions`, `submit_blog_article` (both languages as
+`langs.ar`/`langs.en {fields, body}` — the tenant blog is local),
+`submit_social_posts`, `submit_article_edit`, `complete_content_run`,
+`approve_content_item` (chat approval only, never own open run),
+`get_marketing_knowledge`, `propose_knowledge_entry`. Content writes
+need scope `content.write` plus the matching module; every call is
+tenant-scoped (a foreign run/item/guide is not found). Token
+management: `GET /api/app/mcp`,
 `POST /api/app/mcp/tokens {name, scopes, expires_days}` (token shown
 once), `DELETE /api/app/mcp/tokens/{id}`.
+
+**Tenant content engine (admin parity, 2026-12-29).** The tenant panel
+runs the same content engine as `/admin`, inside the tenant scope:
+`/api/app/content/*` mirrors `/api/hub/content/*` shapes and fields
+literally (`overview` with `claude{linked,pass_times}`, `executors`,
+`worker`, `next_pass`, `next_share`, `sync_error`, `synced_at`; `next`;
+`calendar?from&to` with `items[].day/expected_at`, `loose`, `free`,
+`min_gap_minutes`; `items` + filters; `topics`, `social-topics`;
+`PATCH items/{id}`; `items/{id}/approve|return` (note mandatory)
+`|cancel|retry|shared`; `streams/{key}` PUT + `streams/{key}/run
+{token_id}`; `runs`, `runs/{id}/stop`; `sync`; `status` in admin shape;
+`guides` get/put/`{key}/decide|versions|restore`; `articles` create,
+read both languages, `PUT articles/{slug}/{lang}` with base-hash
+conflict check, `{lang}/preview|versions`, `publish` now/scheduled,
+`withdraw`, `proposals/{run}/decide`; `connections` GET/PUT +
+`connections/{what}/test`; `instant-starts/{id}` POST/test/delete;
+`knowledge*` same endpoints as admin) and `/api/app/commands` mirrors
+the admin Commands page (`can_free/can_send/setup/channels/articles/
+executor/starts_now/next_pass`, `items[].request/results/report/
+session_url/fire_error`, POST same fields, `POST {id}/cancel`).
+Default stream times are the admin defaults (blog run 05:37, publish
+08:00; article sharing 10:55/18:55; social 23:10); streams are seeded
+OFF for every tenant. Buffer is the tenant's own account: key sealed
+(never returned), channel discovery, queue limit, sync times
+(08:00/14:00/19:30/23:40), a 2,400-call/30-day budget and a 12-hour
+429 circuit breaker per account. Secret reveal:
+`POST /api/app/content/connections/secrets/reveal {id, password}` with
+`id` = `buffer` or `instant:{token_id}`, manager-only, password
+re-entry, audited; returns `{id, value, secret}`. Platform-only
+surfaces keep their shape but stay empty/refused: `blog-keys` (tenant
+blog is local; blog keys belong to the platform blog app) and the
+Claude start link / blog token in connections. No Buffer account means
+no post is ever marked `published` locally — approval waits for
+delivery + sync to report the truth, including through the legacy
+`PUT /api/app/social/posts`, `PUT /api/app/calendar/{id}` and
+`POST /api/app/content/{id}/transition` paths; tenant-supplied
+`data.command` is refused. Channels are the admin/Buffer set
+(`twitter`, `instagram`, `tiktok`, `linkedin`, `facebook`, `threads`;
+legacy `x` converts to `twitter`). Media: `GET /api/app/media?kind&tab`
+with `usages`, `POST /api/app/media` (validated bucket URL),
+`POST /api/app/media/upload` raw body up to 25 MB
+(`?filename&alt&alt_ar&alt_en&folder`, images need alt),
+`GET /api/app/media/orphans`, `POST .../orphans/delete` (reason +
+confirm) and `.../orphans/keep`, all tenant-scoped with the tenant's
+own lifecycle policy and usage sources (design, logo/branding,
+products, blog, social). Roles: owner everything; admin
+read/write/approve/manage; staff read/write. Module gates answer
+`403 upgrade_required` (blog / content-calendar / social / commands /
+media / mcp by surface; knowledge needs any content module).
 
 ## Endpoint groups
 

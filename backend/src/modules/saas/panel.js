@@ -166,8 +166,9 @@ function mount(app, A) {
   app.put('/social/accounts', A(async (req) => {
     gate(req, 'social');
     const b = req.body || {};
-    const platform = ['x', 'instagram', 'tiktok', 'snapchat', 'linkedin', 'youtube',
-      'facebook', 'whatsapp', 'other'].includes(b.platform) ? b.platform : null;
+    const platformIn = b.platform === 'x' ? 'twitter' : b.platform;
+    const platform = ['twitter', 'instagram', 'tiktok', 'snapchat', 'linkedin', 'youtube',
+      'facebook', 'threads', 'whatsapp', 'other'].includes(platformIn) ? platformIn : null;
     if (!platform) S.fail(400, 'platform is required');
     const handle = S.clean(b.handle, 80);
     if (!handle) S.fail(400, 'handle is required');
@@ -863,7 +864,11 @@ function tenantVerifyActor(req) {
 const presentContent = (c) => ({ id: Number(c.id), stream: c.stream, kind: c.kind,
   status: c.status, title: c.title, planned_for: c.planned_for, publish_at: c.publish_at,
   slug: c.slug, channel: c.channel, text: c.text, data: c.data || {},
-  external_url: c.external_url, created_at: c.created_at, updated_at: c.updated_at });
+  media: c.media || [], buffer_id: c.buffer_id || null, url: c.external_url,
+  external_url: c.external_url, error: c.error || null, note: c.note || null,
+  origin: c.origin || null, run_id: c.run_id == null ? null : Number(c.run_id),
+  approved_by: c.approved_by || null, created_by: c.created_by || null,
+  created_at: c.created_at, updated_at: c.updated_at });
 const presentArticle = (c) => ({ ...presentContent(c),
   status: c.status === 'planned' ? 'draft' : c.status,
   title_en: (c.data || {}).title_en || '', body_ar: (c.data || {}).body_ar || '',
@@ -871,8 +876,10 @@ const presentArticle = (c) => ({ ...presentContent(c),
   excerpt_en: (c.data || {}).excerpt_en || '', category: (c.data || {}).category || '',
   cover_url: (c.data || {}).cover_url || '' });
 const presentMedia = (m) => ({ id: Number(m.id), url: m.url, kind: m.kind,
-  alt_ar: m.alt_ar, alt_en: m.alt_en, width: m.width, height: m.height,
+  alt: m.alt_ar || m.alt_en || null, alt_ar: m.alt_ar, alt_en: m.alt_en,
+  width: m.width, height: m.height,
   bytes: m.bytes == null ? null : Number(m.bytes), source: m.source,
+  lifecycle_status: m.lifecycle_status || 'active', usages: m.usages || [],
   created_at: m.created_at });
 const presentCustomer = (c) => ({ id: Number(c.id), kind: c.kind, name: c.name,
   company_name: c.company_name, email: c.email, phone: c.phone, created_at: c.created_at });

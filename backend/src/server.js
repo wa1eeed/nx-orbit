@@ -36,10 +36,14 @@ function shutdown(sig) {
     if (ticking) return; // single-flight: a hung job must not pile up ticks and exhaust the pool (6.144)
     ticking = true;
     setTimeout(() => { ticking = false; }, 55e3).unref();
-    // NX Orbit: no landing lifecycle or scheduled content engine runs here.
+    // NX Orbit: no landing lifecycle runs here; the content engine clock runs per tenant.
     tracking.expireAttributions().then(n => n && console.log('[tracking] expired attributions:', n)).catch(e => console.error('[tracking] expiry', e.message));
     // commission holding periods (§49): approved → payable when the hold ends
-    // content.tick() disabled in Orbit: scheduled content stays off until the owner enables it.
+    // Content engine clock (2026-12-29 parity): streams stay OFF until their
+    // owner enables them, so this resumes scheduling/delivery/sync only for
+    // already-enabled sections and already-approved posts, each tenant
+    // through its own Buffer. See modules/content/engine.js tick decision.
+    content.tick().catch(e => console.error('[content] tick', e.message));
     require('./modules/backup/service').tick().then(r => r.ran && console.log('[backup] scheduled run:', r.status)).catch(e => console.error('[backup] tick', e.message));
     finance.releaseDue().then(n => n && console.log('[finance] commissions now payable:', n)).catch(e => console.error('[finance] release', e.message));
     // follow-up reminder: a request still "new" after one business day (once per request per day)

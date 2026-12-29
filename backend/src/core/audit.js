@@ -8,5 +8,15 @@ async function audit(db, actor, action, { entityType, entityId, before, after, m
     [actor.type, actor.id, actor.label, actor.channel || 'api', action, entityType || null,
       entityId == null ? null : String(entityId), before === undefined ? null : before,
       after === undefined ? null : after, meta || {}]);
+  // Tenant panel audit surface reads saas_audit; mirror tenant actors there.
+  if (actor.tenantAudit && actor.tenant_id) {
+    await db.query(
+      `INSERT INTO saas_audit(tenant_id, actor, action, detail) VALUES ($1,$2,$3,$4)`,
+      [actor.tenant_id, actor.label, action,
+       { ...(meta || {}), entity_type: entityType || null,
+         entity_id: entityId == null ? null : String(entityId),
+         before: before === undefined ? null : before,
+         after: after === undefined ? null : after }]);
+  }
 }
 module.exports = { audit };

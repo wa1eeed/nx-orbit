@@ -20,7 +20,7 @@ const users = require('../core/users');
     const t = await users.createToken({ userId: u.id, name: name || 'mcp', scopes: scopes ? scopes.split(',') : [] });
     console.log('token (shown once):', t.token);
   } else if (cmd === 'approve-knowledge') {
-    const r = await query(`UPDATE knowledge_entries SET status='approved', approved_by='cli', approved_at=now() WHERE key=$1 RETURNING key`, [a[0]]);
+    const r = await query(`UPDATE knowledge_entries SET status='approved', approved_by='cli', approved_at=now() WHERE tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit') AND key=$1 RETURNING key`, [a[0]]);
     console.log(r.rows[0] ? 'approved' : 'not found');
   } else {
     console.log('usage: create-user | create-token | approve-knowledge');

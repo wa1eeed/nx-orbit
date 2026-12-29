@@ -177,7 +177,7 @@ router.get('/overview', A(async (a) => {
   }
   if (a.permissions.has('affiliates.read')) out.affiliates = (await query(`SELECT count(*) FILTER (WHERE status='pending_approval')::int AS pending, count(*) FILTER (WHERE status='active')::int AS active FROM affiliate_profiles`)).rows[0];
   if (a.permissions.has('payments.read')) out.finance = await FN.financeOverview(a);
-  if (a.permissions.has('knowledge.read')) out.knowledge_pending = (await query(`SELECT count(*)::int AS n FROM knowledge_entries WHERE status='needs_confirmation'`)).rows[0].n;
+  if (a.permissions.has('knowledge.read')) out.knowledge_pending = (await query(`SELECT count(*)::int AS n FROM knowledge_entries WHERE tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit') AND status='needs_confirmation'`)).rows[0].n;
   // dashboard KPIs: each block is one card with a headline number and its breakdown
   if (a.permissions.has('analytics.read')) {
     out.traffic = (await query(`SELECT count(*) FILTER (WHERE started_at >= now() - interval '30 days')::int AS visits,

@@ -325,7 +325,7 @@ function knowledgeKeys(doc) {
 async function knowledgeMap(db, doc) {
   const keys = knowledgeKeys(doc);
   if (!keys.length) return new Map();
-  const { rows } = await db.query('SELECT key, kind, title, data, status FROM knowledge_entries WHERE key = ANY($1)', [keys]);
+  const { rows } = await db.query("SELECT key, kind, title, data, status FROM knowledge_entries WHERE tenant_id=(SELECT id FROM saas_tenants WHERE slug='orbit') AND key = ANY($1)", [keys]);
   return new Map(rows.map(r => [r.key, r]));
 }
 async function renderContext(db, page, doc, extra = {}) {
