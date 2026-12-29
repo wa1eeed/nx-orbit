@@ -296,61 +296,8 @@ function mount(app, A) {
     return { ok: true };
   }));
 
-  // ---------- customers & leads ----------
-  app.get('/customers', A(async (req) => {
-    gate(req, 'customers');
-    const clients = (await query(
-      `SELECT c.id, c.email, c.name, c.phone, c.created_at,
-         (SELECT count(*)::int FROM orbit_orders o WHERE o.tenant_id=c.tenant_id
-            AND o.client_id=c.id) AS orders_count,
-         (SELECT coalesce(sum(o.total),0)::float FROM orbit_orders o
-           WHERE o.tenant_id=c.tenant_id AND o.client_id=c.id AND o.paid_at IS NOT NULL) AS paid_total
-       FROM orbit_clients c WHERE c.tenant_id=$1 ORDER BY c.created_at DESC LIMIT 200`,
-      [req.tenant.id])).rows;
-    const manual = (await query(
-      `SELECT * FROM customers WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 200`,
-      [req.tenant.id])).rows;
-    const buyers = (await query(
-      `SELECT s.data->>'name' AS name, s.data->>'email' AS email, s.data->>'phone' AS phone,
-         count(*)::int AS orders_count,
-         coalesce(sum(o.total) FILTER (WHERE o.paid_at IS NOT NULL),0)::float AS paid_total,
-         max(o.created_at) AS last_order_at
-       FROM orbit_orders o JOIN form_submissions s ON s.id=o.submission_id
-       WHERE o.tenant_id=$1 GROUP BY 1,2,3 ORDER BY last_order_at DESC LIMIT 200`,
-      [req.tenant.id])).rows;
-    return { ok: true,
-      accounts: clients.map(c => ({ id: Number(c.id), email: c.email, name: c.name,
-        phone: c.phone, orders_count: c.orders_count, paid_total: c.paid_total,
-        created_at: c.created_at })),
-      buyers, manual: manual.map(presentCustomer) };
-  }));
-  app.put('/customers', A(async (req) => {
-    gate(req, 'customers');
-    const b = req.body || {};
-    const name = S.clean(b.name, 160);
-    if (!name) S.fail(400, 'name is required');
-    const wantedId = b.id == null ? null : idOf(b.id);
-    if (b.id != null && !wantedId) notFound('customer');
-    return tx(async (db) => {
-      let row;
-      if (wantedId) {
-        row = (await db.query(
-          `UPDATE customers SET kind=$3, name=$4, company_name=$5, email=$6, phone=$7
-            WHERE tenant_id=$1 AND id=$2 RETURNING *`,
-          [req.tenant.id, wantedId, b.kind === 'company' ? 'company' : 'person', name,
-           S.clean(b.company_name, 160), S.clean(b.email, 200), S.clean(b.phone, 40)])).rows[0];
-        if (!row) notFound('customer');
-      } else {
-        row = (await db.query(
-          `INSERT INTO customers(tenant_id, kind, name, company_name, email, phone, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-          [req.tenant.id, b.kind === 'company' ? 'company' : 'person', name,
-           S.clean(b.company_name, 160), S.clean(b.email, 200), S.clean(b.phone, 40),
-           `tenant:${req.tenantUser.email}`])).rows[0];
-      }
-      return { ok: true, item: presentCustomer(row) };
-    });
-  }));
+  // ---------- leads (legacy thin list; customers live in
+  // ./customers-panel, leads pipeline in ./leads-panel) ----------
   app.get('/leads', A(async (req) => {
     gate(req, 'customers');
     const rows = (await query(
@@ -831,8 +778,6 @@ const presentMedia = (m) => ({ id: Number(m.id), url: m.url, kind: m.kind,
   bytes: m.bytes == null ? null : Number(m.bytes), source: m.source,
   lifecycle_status: m.lifecycle_status || 'active', usages: m.usages || [],
   created_at: m.created_at });
-const presentCustomer = (c) => ({ id: Number(c.id), kind: c.kind, name: c.name,
-  company_name: c.company_name, email: c.email, phone: c.phone, created_at: c.created_at });
 const presentLead = (l) => ({ id: Number(l.id), ref_code: l.ref_code, source: l.source,
   status: l.status, name: l.name, email: l.email, phone: l.phone, company: l.company,
   interest: l.interest, message: l.message, created_at: l.created_at, updated_at: l.updated_at });

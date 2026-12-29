@@ -62,10 +62,13 @@ test('every admin sidebar page has a client equivalent (or documented exclusion)
 
 test('detail routes exist for every admin detail page', () => {
   for (const re of ['orders', 'leads', 'customers', 'affiliates', 'links',
-    'campaigns', 'invoices', 'payments', 'commissions', 'forms']) {
+    'campaigns', 'invoices', 'payments', 'commissions']) {
     assert.ok(sub.includes(String.raw`^\/` + re + String.raw`\/(\d+)$`),
       `param route for /${re}/:id`);
   }
+  // Forms detail is by key, exactly like admin #/forms/:key.
+  assert.ok(sub.includes(String.raw`^\/forms\/([a-z0-9-]+)$`),
+    'param route for /forms/:key');
 });
 
 test('workflow transitions match admin statuses', () => {

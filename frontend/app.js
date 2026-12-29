@@ -418,6 +418,7 @@ function parseRoute() {
   if (seg.length === 2 && seg[0] === 'checkout') return { lang: lang, page: 'checkout', slug: seg[1], query: query };
   if (seg.length === 2 && seg[0] === 'solutions') return { lang: lang, page: 'sector', slug: seg[1], query: query };
   if (seg.length === 1 && seg[0] === 'inquiry') return { lang: lang, page: 'inquiry', query: query };
+  if (seg.length === 2 && seg[0] === 'forms') return { lang: lang, page: 'tenant-form', slug: seg[1], query: query };
   if (seg.length === 1 && ['products', 'subscriptions', 'booking', 'login', 'register', 'account'].indexOf(seg[0]) !== -1) {
     return { lang: lang, page: seg[0], query: query };
   }
@@ -2105,6 +2106,148 @@ function viewInquiry(route, main) {
   bindInquiryForm($('[data-inquiry-form]', main), route);
 }
 
+/* ---------------- tenant custom form page ----------------
+ * /{username}/forms/{key} (forms parity): renders the tenant's own form
+ * definition — every admin field type, options in order, width, help,
+ * conditional show_if and consent — and submits into that business only
+ * (request + lead in its panel). Another tenant's key, a platform form
+ * and an archived form all answer the same not-found state. */
+function tenantFormFieldHtml(f) {
+  var id = 'tf-' + f.key;
+  var req = f.required ? ' <span class="req" aria-hidden="true">*</span>' : '';
+  var full = f.width !== 'half';
+  var wrap = function (inner) {
+    return '<div class="field' + (full ? ' field--full' : '') + '" data-tf-wrap="' + esc(f.key) + '">' +
+      inner +
+      (f.help ? '<span class="hint">' + esc(f.help) + '</span>' : '') +
+      '<span class="field-error" data-error-for="' + id + '" role="alert"></span></div>';
+  };
+  var label = '<label for="' + id + '">' + esc(f.label) + req + '</label>';
+  var opts = Array.isArray(f.options) ? f.options : [];
+  if (f.type === 'textarea') {
+    return wrap(label + '<textarea id="' + id + '" name="' + esc(f.key) + '" placeholder="' +
+      esc(f.placeholder || '') + '"' + (f.max_length ? ' maxlength="' + Number(f.max_length) + '"' : '') +
+      (f.required ? ' required' : '') + '></textarea>');
+  }
+  if (f.type === 'select') {
+    return wrap(label + '<select id="' + id + '" name="' + esc(f.key) + '"' +
+      (f.required ? ' required' : '') + '><option value="">—</option>' +
+      opts.map(function (o) {
+        return '<option value="' + esc(o.value) + '">' + esc(o.label) + '</option>';
+      }).join('') + '</select>');
+  }
+  if (f.type === 'radio' || f.type === 'multi_select') {
+    var kind = f.type === 'radio' ? 'radio' : 'checkbox';
+    return wrap('<span id="' + id + '"><b>' + esc(f.label) + req + '</b></span>' +
+      opts.map(function (o) {
+        return '<label class="check"><input type="' + kind + '" name="' + esc(f.key) +
+          '" value="' + esc(o.value) + '"> ' + esc(o.label) + '</label>';
+      }).join(''));
+  }
+  if (f.type === 'checkbox' || f.type === 'consent') {
+    var text = f.type === 'consent' ? (f.consent_text || f.label) : f.label;
+    return wrap('<label class="check"><input type="checkbox" id="' + id + '" name="' +
+      esc(f.key) + '"' + (f.required ? ' required' : '') + '> ' + esc(text) + req + '</label>');
+  }
+  var type = { email: 'email', phone: 'tel', number: 'number' }[f.type] || 'text';
+  var ltr = type === 'email' || type === 'tel' || type === 'number';
+  return wrap(label + '<input type="' + type + '" id="' + id + '" name="' + esc(f.key) +
+    '" placeholder="' + esc(f.placeholder || '') + '"' +
+    (f.key === 'name' ? ' autocomplete="name"' : f.key === 'email' ? ' autocomplete="email"'
+      : f.key === 'phone' ? ' autocomplete="tel"' : f.key === 'company' ? ' autocomplete="organization"' : '') +
+    (f.type === 'number' && f.min != null ? ' min="' + Number(f.min) + '"' : '') +
+    (f.type === 'number' && f.max != null ? ' max="' + Number(f.max) + '"' : '') +
+    (f.max_length ? ' maxlength="' + Number(f.max_length) + '"' : '') +
+    (ltr ? ' class="ltr-input" dir="ltr"' : '') +
+    (f.required ? ' required' : '') + '>');
+}
+function viewTenantForm(route, main, token) {
+  var t = STR[route.lang];
+  main.innerHTML = loadingHtml(t);
+  api('/api/orbit/forms/' + encodeURIComponent(route.slug)).then(function (data) {
+    if (token !== renderToken) return;
+    var form = data && data.item;
+    if (!form) throw new Error('not-found');
+    document.title = form.name + ' — ' + (config.site_name || 'NX Orbit');
+    var st = form.settings || {};
+    var started = Date.now();
+    var idem = 'tf-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    main.innerHTML = '<div class="container">' +
+      '<nav class="breadcrumb" aria-label="breadcrumb"><a href="' + homePath(route.lang) + '" data-nav>' +
+      esc(t.home) + '</a><span class="sep">/</span><span aria-current="page">' + esc(form.name) + '</span></nav>' +
+      '<div class="split"><div><span class="eyebrow">' + esc(t.navInquiry) + '</span>' +
+      '<h1>' + esc(form.name) + '</h1></div>' +
+      '<div class="panel"><form data-tenant-form novalidate><div data-form-alert></div>' +
+      '<div class="form-grid">' + (form.fields || []).map(tenantFormFieldHtml).join('') + '</div>' +
+      '<input type="text" name="_hp" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">' +
+      '<div style="margin-top:24px"><button type="submit" class="btn btn--gold btn--block" data-submit>' +
+      esc(st.submit_label || t.sendInquiry) + '</button></div></form></div></div></div>';
+    var el = $('[data-tenant-form]', main);
+    var valueOf = function (f) {
+      var nodes = el.querySelectorAll('[name="' + f.key + '"]');
+      if (f.type === 'multi_select') {
+        return Array.prototype.filter.call(nodes, function (n) { return n.checked; })
+          .map(function (n) { return n.value; });
+      }
+      if (f.type === 'radio') {
+        var on = Array.prototype.filter.call(nodes, function (n) { return n.checked; })[0];
+        return on ? on.value : '';
+      }
+      var n = nodes[0];
+      if (!n) return '';
+      if (f.type === 'checkbox' || f.type === 'consent') return !!n.checked;
+      return n.value;
+    };
+    var applyShowIf = function () {
+      (form.fields || []).forEach(function (f) {
+        if (!f.show_if) return;
+        var wrapEl = el.querySelector('[data-tf-wrap="' + f.key + '"]');
+        if (!wrapEl) return;
+        var dep = (form.fields || []).filter(function (x) { return x.key === f.show_if.field; })[0];
+        var v = dep ? valueOf(dep) : '';
+        wrapEl.style.display = String(v == null ? '' : v) === String(f.show_if.equals) ? '' : 'none';
+      });
+    };
+    el.addEventListener('change', applyShowIf);
+    el.addEventListener('input', applyShowIf);
+    applyShowIf();
+    el.addEventListener('submit', function (e) {
+      e.preventDefault();
+      formAlert(el, 'error', '');
+      var body = { _hp: el.elements._hp ? el.elements._hp.value : '',
+        _t: Date.now() - started, _idem: idem, ref: affiliateRef() };
+      (form.fields || []).forEach(function (f) { body[f.key] = valueOf(f); });
+      var btn = $('[data-submit]', el);
+      setBusy(btn, true, t.sending, st.submit_label || t.sendInquiry);
+      api('/api/orbit/forms/' + encodeURIComponent(route.slug) + '/submissions',
+        { method: 'POST', body: body }).then(function (data) {
+        if (data && data.redirect && /^\/(?![/\\])/.test(data.redirect)) {
+          window.location.href = tenantPrefix() + data.redirect;
+          return;
+        }
+        el.innerHTML = '<div style="text-align:center">' + orbitMarkSvg('state-icon') +
+          '<h3>' + esc(st.success_title || t.inquirySuccessTitle) + '</h3>' +
+          '<p class="muted">' + esc((data && data.message) || st.success_message || t.inquirySuccessBody) + '</p>' +
+          (data && data.ref ? '<p>' + esc(t.refLabel) + ': <span class="ref-chip">' + esc(data.ref) + '</span></p>' : '') +
+          '<a class="btn btn--ghost" href="' + homePath(route.lang) + '" data-nav>' + esc(t.backHome) + '</a></div>';
+      }).catch(function (err) {
+        setBusy(btn, false, t.sending, st.submit_label || t.sendInquiry);
+        var fields = err && err.data && err.data.details && err.data.details.fields;
+        if (fields) {
+          Object.keys(fields).forEach(function (k) {
+            var errEl = $('[data-error-for="tf-' + k + '"]', el);
+            if (errEl) { errEl.textContent = fields[k]; errEl.classList.add('show'); }
+          });
+        }
+        formAlert(el, 'error', errText(err, t));
+      });
+    });
+  }).catch(function () {
+    if (token !== renderToken) return;
+    viewNotFound(route, main);
+  });
+}
+
 /* ---------------- service page ---------------- */
 function loadingHtml(t) {
   return '<div class="container"><div class="state-card"><span class="spinner" aria-hidden="true"></span>' +
@@ -2907,6 +3050,7 @@ function render() {
   else if (route.page === 'service') viewService(route, main, token);
   else if (route.page === 'checkout') viewCheckout(route, main, token);
   else if (route.page === 'inquiry') viewInquiry(route, main);
+  else if (route.page === 'tenant-form') viewTenantForm(route, main, token);
   else if (route.page === 'products') viewProducts(route, main, token);
   else if (route.page === 'subscriptions') viewSubscriptions(route, main, token);
   else if (route.page === 'subscribe') viewSubscribe(route, main, token);

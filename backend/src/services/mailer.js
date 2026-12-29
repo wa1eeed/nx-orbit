@@ -314,7 +314,7 @@ function noticeLayout({ ar = true, badge, title, intro, time, customer, stats, s
 // Customer email (owner 6.55): the same branded frame as team notices, for every email a customer
 // receives from the team (request replies, single emails, campaigns). Email-safe: tables, inline
 // styles, every value escaped; the body is the team's plain text split into paragraphs.
-function customerLayout({ ar = true, title, greeting, body, cta, ref, refLabel, unsubscribeUrl, site = 'https://orbit.nx.sa', contact = {}, logo }) {
+function customerLayout({ ar = true, title, greeting, body, cta, ref, refLabel, unsubscribeUrl, site = 'https://orbit.nx.sa', contact = {}, logo, brand = 'NX Orbit', tagline = null }) {
   const dir = ar ? 'rtl' : 'ltr'; const al = ar ? 'right' : 'left';
   const F = "Tajawal,-apple-system,'Segoe UI',Tahoma,Arial,sans-serif";
   const t = (w, size, c, extra = '') => `font-family:${F};font-weight:${w};font-size:${size}px;color:${c};direction:${dir};text-align:${al};${extra}`;
@@ -333,7 +333,7 @@ function customerLayout({ ar = true, title, greeting, body, cta, ref, refLabel, 
     <tr><td align="center">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#FFFFFF;border-radius:18px;overflow:hidden;box-shadow:0 10px 30px rgba(11,37,69,.08)">
         <tr><td style="height:6px;line-height:6px;font-size:0;background:#205295;background-image:linear-gradient(90deg,#0B2545,#205295,#2C74B3)">&nbsp;</td></tr>
-        <tr><td style="padding:24px 30px 4px">${logo ? `<img src="${esc(logo)}" alt="NX Orbit" height="40" style="display:block;height:40px;width:auto;border:0">` : `<div style="${t(800, 18, '#0A1A2F')}">NX Orbit</div>`}</td></tr>
+        <tr><td style="padding:24px 30px 4px">${logo ? `<img src="${esc(logo)}" alt="${esc(brand)}" height="40" style="display:block;height:40px;width:auto;border:0">` : `<div style="${t(800, 18, '#0A1A2F')}">${esc(brand)}</div>`}</td></tr>
         <tr><td style="padding:14px 30px 6px">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0B2545;background-image:linear-gradient(135deg,#0B2545 0%,#144272 60%,#205295 100%);border-radius:16px">
             <tr><td style="padding:22px 22px 20px">
@@ -352,8 +352,8 @@ function customerLayout({ ar = true, title, greeting, body, cta, ref, refLabel, 
         <tr><td style="padding:16px 30px 0">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F7F9FC;border:1px solid #E6EAF0;border-radius:14px">
             <tr><td style="padding:16px 18px 10px">
-              <div style="${t(800, 15, '#0A1A2F')}">${ar ? 'فريق NX Orbit' : 'The NX Orbit team'}</div>
-              <div style="${t(500, 13, '#6B7888', 'margin-top:3px')}">${ar ? 'نبني المنصات والأنظمة للشركات السعودية' : 'We build platforms and systems for Saudi businesses'}</div>
+              <div style="${t(800, 15, '#0A1A2F')}">${brand === 'NX Orbit' ? (ar ? 'فريق NX Orbit' : 'The NX Orbit team') : esc(brand)}</div>
+              ${tagline === '' ? '' : `<div style="${t(500, 13, '#6B7888', 'margin-top:3px')}">${esc(tagline || (ar ? 'نبني المنصات والأنظمة للشركات السعودية' : 'We build platforms and systems for Saudi businesses'))}</div>`}
             </td></tr>
             <tr><td style="padding:0 12px 10px;direction:${dir};text-align:${al}">
               ${pill(site, iso(host))}
@@ -369,7 +369,7 @@ function customerLayout({ ar = true, title, greeting, body, cta, ref, refLabel, 
           </div>
         </td></tr>
       </table>
-      <div style="font-family:${F};font-size:11px;color:#9AA6B6;padding:14px 0 0">NX Orbit · ${esc(host)}</div>
+      <div style="font-family:${F};font-size:11px;color:#9AA6B6;padding:14px 0 0">${esc(brand)} · ${esc(host)}</div>
     </td></tr>
   </table>
 </body>

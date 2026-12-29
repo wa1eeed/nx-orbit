@@ -29,16 +29,25 @@ function leadOfToken(tok) {
   return a.length === b.length && crypto.timingSafeEqual(a, b) ? Number(m[1]) : null;
 }
 const unsubUrl = (leadId) => `${siteUrl()}/t/u/${unsubToken(leadId)}`;
+const PLATFORM = `(SELECT id FROM saas_tenants WHERE slug='orbit')`;
 async function unsubscribe(tok) {
   const id = leadOfToken(tok); if (!id) return { ok: false };
-  // Opt-out is per address (owner 6.126): every lead sharing it is opted
-  // out, and a future lead with the same address inherits it.
-  const lead = (await query('SELECT email FROM hub_leads WHERE id=$1', [id])).rows[0];
+  // Opt-out is per address within one business (owner 6.126, tenant
+  // parity 077): every lead of the SAME tenant sharing it is opted out,
+  // and a future lead of that tenant with the same address inherits it.
+  // Another tenant's mail to the same person is unaffected. Platform
+  // leads keep the platform list (tenant_id NULL).
+  const lead = (await query(
+    `SELECT email, tenant_id, tenant_id = ${PLATFORM} AS is_platform
+       FROM hub_leads WHERE id=$1`, [id])).rows[0];
+  const optTenant = lead && !lead.is_platform ? lead.tenant_id : null;
   if (lead && lead.email) {
-    await query(`INSERT INTO email_optouts(email, source, lead_id) VALUES (lower($1),'unsubscribe',$2)
-      ON CONFLICT (email) DO NOTHING`, [lead.email, id]);
+    await query(`INSERT INTO email_optouts(email, source, lead_id, tenant_id)
+      VALUES (lower($1),'unsubscribe',$2,$3)
+      ON CONFLICT (COALESCE(tenant_id, 0), email) DO NOTHING`,
+      [lead.email, id, optTenant]);
     await query(`UPDATE hub_leads SET email_opt_out_at=COALESCE(email_opt_out_at, now())
-      WHERE lower(email)=lower($1)`, [lead.email]);
+      WHERE tenant_id=$2 AND lower(email)=lower($1)`, [lead.email, lead.tenant_id]);
   } else {
     await query(`UPDATE hub_leads SET email_opt_out_at=COALESCE(email_opt_out_at, now()) WHERE id=$1`, [id]);
   }
@@ -60,8 +69,8 @@ async function render({ lang = 'ar', subject, body, cta, ref, refLabel, leadId, 
 
 // ---------- audience ----------
 function audienceWhere(f = {}) {
-  const args = []; const w = [`l.email IS NOT NULL`, `l.email <> ''`, `l.email_opt_out_at IS NULL`,
-    `NOT EXISTS (SELECT 1 FROM email_optouts o WHERE o.email=lower(l.email))`, `l.status <> 'spam'`, `l.duplicate_of IS NULL`, `l.deleted_at IS NULL`, `l.merged_into_id IS NULL`, `l.archived_at IS NULL`];
+  const args = []; const w = [`l.tenant_id = ${PLATFORM}`, `l.email IS NOT NULL`, `l.email <> ''`, `l.email_opt_out_at IS NULL`,
+    `NOT EXISTS (SELECT 1 FROM email_optouts o WHERE o.tenant_id IS NULL AND o.email=lower(l.email))`, `l.status <> 'spam'`, `l.duplicate_of IS NULL`, `l.deleted_at IS NULL`, `l.merged_into_id IS NULL`, `l.archived_at IS NULL`];
   const add = (sql, v) => { args.push(v); w.push(sql.replace('$?', `$${args.length}`)); };
   const statuses = (Array.isArray(f.statuses) ? f.statuses : f.statuses ? String(f.statuses).split(',') : []).filter(s => /^[a-z_]{2,20}$/.test(s));
   if (statuses.length) add(`l.status = ANY($?::text[])`, statuses);
@@ -76,7 +85,7 @@ function audienceWhere(f = {}) {
 }
 async function recipients(kind, aud) {
   if (kind === 'single') {
-    const l = (await query(`SELECT id, name, email, email_opt_out_at FROM hub_leads WHERE id=$1 AND deleted_at IS NULL AND merged_into_id IS NULL`, [Number(aud.lead_id) || 0])).rows[0];
+    const l = (await query(`SELECT id, name, email, email_opt_out_at FROM hub_leads WHERE id=$1 AND tenant_id = ${PLATFORM} AND deleted_at IS NULL AND merged_into_id IS NULL`, [Number(aud.lead_id) || 0])).rows[0];
     if (!l) fail(404, 'customer not found', 'not_found');
     if (!l.email) fail(400, 'this customer has no email address');
     return [l];
@@ -88,7 +97,7 @@ async function audience(actor, f = {}) {
   requirePerm(actor, 'leads.read');
   const kind = ['single', 'segment', 'all'].includes(f.kind) ? f.kind : 'segment';
   const list = await recipients(kind, f);
-  const opted = Number((await query(`SELECT count(*) FROM hub_leads WHERE email_opt_out_at IS NOT NULL`)).rows[0].count);
+  const opted = Number((await query(`SELECT count(*) FROM hub_leads WHERE tenant_id = ${PLATFORM} AND email_opt_out_at IS NOT NULL`)).rows[0].count);
   return { count: Math.min(list.length, MAX_RECIPIENTS), capped: list.length > MAX_RECIPIENTS, opted_out: opted, sample: list.slice(0, 6).map(l => ({ id: Number(l.id), name: l.name, email: l.email })) };
 }
 
@@ -130,8 +139,14 @@ async function compose(actor, input = {}) {
 async function deliver(id) {
   const o = (await query(`SELECT o.*, c.kind, c.cta, l.email_opt_out_at FROM outbound_emails o LEFT JOIN email_campaigns c ON c.id=o.campaign_id LEFT JOIN hub_leads l ON l.id=o.lead_id WHERE o.id=$1`, [id])).rows[0];
   if (!o || o.status !== 'queued') return;
+  // Tenant rows are delivered by the tenant handler with the tenant's own
+  // sender identity (saas/emails-panel); never with platform settings.
+  if (o.tenant_id) {
+    const plat = (await query(`SELECT id FROM saas_tenants WHERE slug='orbit'`)).rows[0];
+    if (!plat || Number(o.tenant_id) !== Number(plat.id)) return;
+  }
   const bulk = o.kind !== 'single';
-  const addrOptedOut = bulk && (await query('SELECT 1 FROM email_optouts WHERE email=lower($1)', [o.to_addr])).rows[0];
+  const addrOptedOut = bulk && (await query('SELECT 1 FROM email_optouts WHERE tenant_id IS NULL AND email=lower($1)', [o.to_addr])).rows[0];
   if (bulk && (o.email_opt_out_at || addrOptedOut)) { await query(`UPDATE outbound_emails SET status='skipped', error='unsubscribed' WHERE id=$1`, [id]); return finish(o.campaign_id); }
   const m = (await getSetting({ query }, 'mail')) || {};
   const { html, text } = await render({ lang: o.lang, subject: o.subject, body: o.body_text, cta: o.cta, leadId: o.lead_id, unsub: bulk });
@@ -177,18 +192,18 @@ const kpiOf = (c, extra = {}) => kpi({ attempted: c.attempted, sent: c.sent, del
 const kpi = (r) => Object.fromEntries(Object.entries(r || {}).map(([k, v]) => [k, Number(v) || 0]));
 // all customer emails: the email center's and the replies sent from request pages
 const ALL = `(SELECT 'email' AS src, o.id, o.campaign_id, o.lead_id, NULL::bigint AS submission_id, NULL::text AS ref_code, o.to_addr, o.to_name, o.subject, o.status, o.error, o.delivery, o.last_event, o.sent_by, COALESCE(o.sent_at, o.created_at) AS at
-    FROM outbound_emails o
+    FROM outbound_emails o WHERE o.tenant_id IS NULL OR o.tenant_id = ${PLATFORM}
   UNION ALL
   SELECT 'request', m.id, NULL, s.lead_id, s.id, s.ref_code, m.to_addr, l.name, m.subject, m.status, m.error, m.delivery, m.last_event, m.sent_by, m.created_at
-    FROM request_messages m JOIN form_submissions s ON s.id=m.submission_id LEFT JOIN hub_leads l ON l.id=s.lead_id WHERE m.direction='out') x`;
+    FROM request_messages m JOIN form_submissions s ON s.id=m.submission_id AND s.tenant_id = ${PLATFORM} LEFT JOIN hub_leads l ON l.id=s.lead_id AND l.tenant_id = ${PLATFORM} WHERE m.direction='out') x`;
 async function overview(actor, f = {}) {
   requirePerm(actor, 'leads.read');
   const days = Math.min(Math.max(parseInt(f.days, 10) || 30, 1), 365);
   const totals = kpi((await query(`SELECT ${KPI} FROM ${ALL} WHERE at >= now() - ($1 || ' days')::interval`, [days])).rows[0]);
   // replies arrive on a request or straight on the lead (lead_messages, owner 6.94): count both
-  const replies = Number((await query(`SELECT (SELECT count(*) FROM request_messages WHERE direction='in' AND created_at >= now() - ($1 || ' days')::interval)
-    + (SELECT count(*) FROM lead_messages WHERE direction='in' AND created_at >= now() - ($1 || ' days')::interval) AS n`, [days])).rows[0].n);
-  const unsub = Number((await query(`SELECT count(*) FROM hub_leads WHERE email_opt_out_at >= now() - ($1 || ' days')::interval`, [days])).rows[0].count);
+  const replies = Number((await query(`SELECT (SELECT count(*) FROM request_messages m JOIN form_submissions s ON s.id=m.submission_id AND s.tenant_id = ${PLATFORM} WHERE m.direction='in' AND m.created_at >= now() - ($1 || ' days')::interval)
+    + (SELECT count(*) FROM lead_messages lm JOIN hub_leads l ON l.id=lm.lead_id AND l.tenant_id = ${PLATFORM} WHERE lm.direction='in' AND lm.created_at >= now() - ($1 || ' days')::interval) AS n`, [days])).rows[0].n);
+  const unsub = Number((await query(`SELECT count(*) FROM hub_leads WHERE tenant_id = ${PLATFORM} AND email_opt_out_at >= now() - ($1 || ' days')::interval`, [days])).rows[0].count);
   const daily = (await query(`SELECT to_char(date_trunc('day', at AT TIME ZONE 'Asia/Riyadh'), 'YYYY-MM-DD') AS day, count(*) FILTER (WHERE status='sent')::int AS sent,
       count(*) FILTER (WHERE delivery ? 'opened_at')::int AS opened FROM ${ALL} WHERE at >= now() - interval '14 days' GROUP BY 1 ORDER BY 1`)).rows;
   return { days, totals: { ...totals, replies, unsubscribed: unsub }, daily };
@@ -216,13 +231,13 @@ const present = (r) => ({ key: `${r.src === 'request' ? 'r' : 'e'}${r.id}`, src:
   to: r.to_addr, name: r.to_name, subject: r.subject, status: r.status, error: r.error, delivery: r.delivery || {}, last_event: r.last_event, by: r.sent_by, at: r.at });
 async function campaigns(actor) {
   requirePerm(actor, 'leads.read');
-  const rows = (await query(`SELECT c.*, k.* FROM email_campaigns c LEFT JOIN LATERAL (SELECT ${KPI} FROM outbound_emails WHERE campaign_id=c.id) k ON true WHERE c.kind<>'single' ORDER BY c.id DESC LIMIT 100`)).rows;
+  const rows = (await query(`SELECT c.*, k.* FROM email_campaigns c LEFT JOIN LATERAL (SELECT ${KPI} FROM outbound_emails WHERE campaign_id=c.id) k ON true WHERE (c.tenant_id IS NULL OR c.tenant_id = ${PLATFORM}) AND c.kind<>'single' ORDER BY c.id DESC LIMIT 100`)).rows;
   return { items: rows.map(c => ({ id: Number(c.id), name: c.name, subject: c.subject, kind: c.kind, audience: c.audience, status: c.status, recipients: c.recipients, created_by: c.created_by, created_at: c.created_at,
     stats: kpiOf(c) })) };
 }
 async function campaign(actor, id) {
   requirePerm(actor, 'leads.read');
-  const c = (await query(`SELECT c.*, k.* FROM email_campaigns c LEFT JOIN LATERAL (SELECT ${KPI}, count(*) FILTER (WHERE status='queued') AS queued, count(*) FILTER (WHERE status='skipped') AS skipped FROM outbound_emails WHERE campaign_id=c.id) k ON true WHERE c.id=$1`, [Number(id) || 0])).rows[0];
+  const c = (await query(`SELECT c.*, k.* FROM email_campaigns c LEFT JOIN LATERAL (SELECT ${KPI}, count(*) FILTER (WHERE status='queued') AS queued, count(*) FILTER (WHERE status='skipped') AS skipped FROM outbound_emails WHERE campaign_id=c.id) k ON true WHERE (c.tenant_id IS NULL OR c.tenant_id = ${PLATFORM}) AND c.id=$1`, [Number(id) || 0])).rows[0];
   if (!c) fail(404, 'campaign not found', 'not_found');
   return { id: Number(c.id), name: c.name, subject: c.subject, body: c.body_text, lang: c.lang, kind: c.kind, audience: c.audience, cta: c.cta, status: c.status, recipients: c.recipients, created_by: c.created_by, created_at: c.created_at, finished_at: c.finished_at,
     single: c.kind === 'single' ? Number((await query('SELECT id FROM outbound_emails WHERE campaign_id=$1 LIMIT 1', [c.id])).rows[0].id) : null,
@@ -236,7 +251,7 @@ async function message(actor, key) {
   if (!r) fail(404, 'email not found', 'not_found');
   const body = m[1] === 'r' ? (await query('SELECT body_text, provider_id FROM request_messages WHERE id=$1', [r.id])).rows[0] : (await query('SELECT body_text, provider_id, lang FROM outbound_emails WHERE id=$1', [r.id])).rows[0];
   const lead = r.lead_id ? (await query(`SELECT l.id, l.ref_code, l.name, l.email, l.phone, l.company, l.status, l.created_at, l.email_opt_out_at, l.customer_id,
-      (SELECT count(*)::int FROM form_submissions WHERE lead_id=l.id) AS requests FROM hub_leads l WHERE l.id=$1`, [r.lead_id])).rows[0] : null;
+      (SELECT count(*)::int FROM form_submissions WHERE lead_id=l.id AND tenant_id = ${PLATFORM}) AS requests FROM hub_leads l WHERE l.id=$1 AND l.tenant_id = ${PLATFORM}`, [r.lead_id])).rows[0] : null;
   const evs = body.provider_id ? (await query(`SELECT type, occurred_at, data FROM email_events WHERE email_id=$1 AND type = ANY($2::text[]) ORDER BY occurred_at, id`, [body.provider_id, EV_TYPES])).rows : [];
   const replies = r.submission_id ? (await query(`SELECT count(*)::int AS n FROM request_messages WHERE submission_id=$1 AND direction='in' AND created_at > $2`, [r.submission_id, r.at])).rows[0].n : 0;
   return { ...present(r), body: body.body_text, provider_id: body.provider_id || null, replies,
@@ -254,4 +269,4 @@ async function html(actor, key, draft) {
   const c = m.campaign ? (await query('SELECT cta, kind FROM email_campaigns WHERE id=$1', [m.campaign.id])).rows[0] : null;
   return (await render({ lang, subject: m.subject, body: m.body, cta: c && c.cta, ref: m.request ? m.request.ref_code : null, leadId: m.lead_id, unsub: c && c.kind !== 'single' })).html;
 }
-module.exports = { compose, deliver, audience, overview, list, campaigns, campaign, message, html, render, unsubscribe, unsubToken, leadOfToken };
+module.exports = { compose, deliver, audience, overview, list, campaigns, campaign, message, html, render, unsubscribe, unsubToken, unsubUrl, leadOfToken };

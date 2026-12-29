@@ -1,5 +1,46 @@
 # Changelog
 
+## [Unreleased] — 2026-12-29 (emails, customers & forms panel parity: exact admin copy)
+
+- Emails: the tenant page is now a near-verbatim copy of the admin email
+  center (12-metric hero, 7/30/90-day ranges, 14-day chart, messages /
+  bulk-campaign tabs with counters, delivery-state chips, campaign and
+  message details with tracking tiles and preview iframe, compose
+  single/segment/all with audience filters, recipient count, live preview
+  and the admin draft-review dialog; send errors render beside the send
+  button with the real reason). Backend `emails-panel.js` mirrors admin
+  shapes under `/api/app/emails*`, tenant-scoped (foreign id 404, locked
+  module 403 `upgrade_required`), recipients only from the tenant's own
+  leads, sender identity from the tenant's own settings, honest
+  sent/failed/skipped states. Migration `077_emails_tenant_parity` adds
+  `tenant_id` to `email_events`/`email_optouts` (opt-out is per tenant)
+  and the campaign `skipped` state; platform admin email reads platform
+  data only. The From address stays the platform's verified address with
+  the tenant's name and reply-to (tenant-domain From needs the tenant's
+  own verified domain — named exclusion).
+- Customers: the tenant list is the admin list (status chips with counts,
+  trash chip, search, same sortable table/columns) plus a named tenant-only
+  manual-create header button; detail matches admin element order with
+  full edit, opportunities, linked requests/payments/messages/leads, and
+  delete/restore under admin rules. Backend `customers-panel.js` owns
+  `/api/app/customers*` tenant-scoped; migration
+  `078_customers_tenant_parity` adds tenant indexes only.
+- Forms: the tenant page is the admin page (`#/forms`, `#/forms/:key`,
+  same create dialog, seven-column table, full schematic field editor with
+  all ten field types and options, `expected_version` saves with a clear
+  409 conflict dialog, archive/activate, live preview, submissions with
+  request/lead links). Backend `forms-panel.js` mirrors admin shapes;
+  migration `079_forms_tenant_parity` adds the clean per-tenant
+  `tenant_key` (stored key stays tenant-prefixed, same slug at two tenants
+  is two forms, foreign/archived/platform = 404). Public tenant form page
+  `/{username}/forms/{key}` submits through the single intake into that
+  tenant's requests/leads only, with tenant-scoped bell/email notification
+  (unconfigured mail recorded `skipped`).
+- Visual side-by-side review: `screenshots/emails-customers-forms-parity-2026-12-29/`
+  (emails list/campaign/message/compose, customers list/detail, forms
+  list/editor/preview/submissions; admin vs tenant, 1440 + 390, identical
+  labelled demo data).
+
 ## [Unreleased] — 2026-12-29 (orders & leads panel parity: exact admin copy)
 
 - Orders/inquiries: the tenant page is now a near-verbatim copy of the

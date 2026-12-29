@@ -87,7 +87,7 @@ function mount(app, A) {
       [req.tenant.id, req.tenantUser.id])).rows;
     const attention = (await query(`SELECT
       (SELECT count(*)::int FROM form_submissions s JOIN forms f ON f.id=s.form_id
-        WHERE s.tenant_id=$1 AND f.key='orbit-inquiry' AND s.status='new'
+        WHERE s.tenant_id=$1 AND (f.tenant_id=$1 OR f.key='orbit-inquiry') AND s.status='new'
           AND s.deleted_at IS NULL) AS new_inquiries,
       (SELECT count(*)::int FROM orbit_orders WHERE tenant_id=$1
         AND fulfillment_status='awaiting_payment') AS awaiting_payment,
@@ -116,210 +116,12 @@ function mount(app, A) {
     return { ok: true };
   }));
 
-  // ---------- emails (admin #/emails) ----------
-  app.get('/emails', A(async (req) => {
-    gate(req, 'emails');
-    const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
-    const [overview, items, campaigns] = await Promise.all([
-      query(`SELECT count(*)::int AS total,
-               count(*) FILTER (WHERE status='sent')::int AS sent,
-               count(*) FILTER (WHERE status='failed')::int AS failed,
-               count(*) FILTER (WHERE status='skipped')::int AS skipped
-             FROM outbound_emails WHERE tenant_id=$1
-              AND created_at >= now() - ($2 || ' days')::interval`,
-        [req.tenant.id, String(days)]),
-      query(`SELECT id, campaign_id, to_addr, to_name, subject, status, error,
-               last_event, sent_by, created_at, sent_at
-             FROM outbound_emails WHERE tenant_id=$1
-            ORDER BY created_at DESC LIMIT 200`, [req.tenant.id]),
-      query(`SELECT id, name, subject, kind, status, recipients, created_by, created_at
-             FROM email_campaigns WHERE tenant_id=$1
-            ORDER BY created_at DESC LIMIT 100`, [req.tenant.id]),
-    ]);
-    const mailer = require('../../services/mailer');
-    const st = await Promise.resolve().then(() => mailer.status()).catch(() => ({}));
-    return { ok: true, days, overview: overview.rows[0],
-      items: items.rows.map(r => ({ ...r, id: Number(r.id),
-        campaign_id: r.campaign_id == null ? null : Number(r.campaign_id) })),
-      campaigns: campaigns.rows.map(r => ({ ...r, id: Number(r.id) })),
-      sender_ready: !!(st && st.configured),
-      note_ar: st && st.configured ? null
-        : 'إرسال البريد غير مهيأ من إدارة المنصة حاليًا؛ تُحفظ رسائلك هنا بحالة «تخطّي» ولا تصل عملاءك حتى يُفعَّل الإرسال.' };
-  }));
-  app.get('/emails/:id', A(async (req) => {
-    gate(req, 'emails');
-    const row = (await query(
-      'SELECT * FROM outbound_emails WHERE tenant_id=$1 AND id=$2',
-      [req.tenant.id, idOf(req.params.id) || 0])).rows[0];
-    if (!row) notFound('email');
-    return { ok: true, item: { ...row, id: Number(row.id) } };
-  }));
-  // Compose to one of the tenant's own contacts, a segment, or all contacts.
-  // Recipients are always drawn from the tenant's own leads/customers/
-  // accounts — never an arbitrary list — so the panel cannot be a spam relay.
-  app.post('/emails', A(async (req) => {
-    gate(req, 'emails'); manager(req);
-    const b = req.body || {};
-    const subject = S.clean(b.subject, 200);
-    const body = S.clean(b.body_text, 20000);
-    if (!subject || !body) S.fail(400, 'subject and body_text are required');
-    const kind = ['single', 'segment', 'all'].includes(b.kind) ? b.kind : 'single';
-    let recipients = [];
-    if (kind === 'single') {
-      const to = S.clean(b.to_addr, 200);
-      if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to)) S.fail(400, 'a valid to_addr is required');
-      const known = (await query(
-        `SELECT 1 FROM hub_leads WHERE tenant_id=$1 AND lower(email)=lower($2)
-         UNION ALL SELECT 1 FROM customers WHERE tenant_id=$1 AND lower(email)=lower($2)
-         UNION ALL SELECT 1 FROM orbit_clients WHERE tenant_id=$1 AND lower(email)=lower($2)
-         LIMIT 1`, [req.tenant.id, to])).rows[0];
-      if (!known && to.toLowerCase() !== String(req.tenantUser.email).toLowerCase()) {
-        S.fail(400, 'recipient must be one of your own leads, customers or accounts',
-          'recipient_not_yours');
-      }
-      recipients = [{ email: to, name: S.clean(b.to_name, 120) }];
-    } else {
-      const status = kind === 'segment' ? S.clean(b.segment_status, 40) : null;
-      const rows = (await query(
-        `SELECT DISTINCT ON (lower(email)) email, name FROM (
-           SELECT email, name FROM hub_leads
-            WHERE tenant_id=$1 AND email IS NOT NULL AND email <> ''
-              AND email_opt_out_at IS NULL AND ($2::text IS NULL OR status=$2)
-           UNION ALL
-           SELECT email, name FROM customers
-            WHERE tenant_id=$1 AND email IS NOT NULL AND email <> ''
-           UNION ALL
-           SELECT email, name FROM orbit_clients
-            WHERE tenant_id=$1 AND email IS NOT NULL AND email <> ''
-         ) c ORDER BY lower(email) LIMIT 500`,
-        [req.tenant.id, status])).rows;
-      recipients = rows;
-    }
-    if (!recipients.length) S.fail(400, 'no recipients in this audience', 'no_recipients');
-    const mailer = require('../../services/mailer');
-    const campaign = (await query(
-      `INSERT INTO email_campaigns(tenant_id, name, subject, body_text, lang, kind,
-         audience, status, recipients, created_by)
-       VALUES ($1,$2,$3,$4,'ar',$5,$6,'sending',$7,$8) RETURNING id`,
-      [req.tenant.id, S.clean(b.name, 160) || subject, subject, body, kind,
-       { segment_status: b.segment_status || null }, recipients.length,
-       `tenant:${req.tenantUser.email}`])).rows[0];
-    let sent = 0;
-    for (const r of recipients) {
-      const res = await mailer.send({ to: r.email, subject, text: body,
-        html: `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;line-height:1.8">` +
-          body.split(/\n{2,}/).map(p => `<p>${p.replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;').replace(/\n/g, '<br>')}</p>`).join('') + '</div>',
-        replyTo: (settingsOf(req).contact_email) || req.tenantUser.email })
-        .catch(() => ({ ok: false }));
-      const status = res && res.ok ? 'sent' : (res && res.skipped ? 'skipped' : 'failed');
-      if (status === 'sent') sent++;
-      await query(
-        `INSERT INTO outbound_emails(tenant_id, campaign_id, to_addr, to_name, subject,
-           body_text, lang, status, sent_by, sent_at)
-         VALUES ($1,$2,$3,$4,$5,$6,'ar',$7,$8,$9)`,
-        [req.tenant.id, campaign.id, r.email, r.name || null, subject, body, status,
-         `tenant:${req.tenantUser.email}`, status === 'sent' ? new Date() : null]);
-    }
-    await query(
-      `UPDATE email_campaigns SET status=$3, finished_at=now()
-        WHERE tenant_id=$1 AND id=$2`,
-      [req.tenant.id, campaign.id, sent ? 'sent' : 'failed']);
-    return { ok: true, campaign_id: Number(campaign.id),
-      recipients: recipients.length, sent };
-  }));
+  // Emails live in ./emails-panel (admin email-center parity); the thin
+  // handlers that used to be here are removed so /api/app/emails* has
+  // one owner.
 
-  // ---------- forms (admin #/forms) ----------
-  const presentForm = (f, subs) => ({ id: Number(f.id),
-    key: String(f.key).replace(/^t\d+-/, ''), name: f.name, lang: f.lang,
-    fields: f.fields || [], settings: f.settings || {}, status: f.status,
-    version: f.version, submissions: subs == null ? undefined : subs,
-    created_at: f.created_at, updated_at: f.updated_at });
-  app.get('/forms', A(async (req) => {
-    gate(req, 'forms');
-    const rows = (await query(
-      `SELECT f.*, (SELECT count(*)::int FROM form_submissions s
-                      WHERE s.form_id=f.id AND s.tenant_id=$1
-                        AND s.deleted_at IS NULL) AS submissions
-         FROM forms f WHERE f.tenant_id=$1 ORDER BY f.created_at DESC LIMIT 100`,
-      [req.tenant.id])).rows;
-    const inquiry = (await query(
-      `SELECT count(*)::int AS n FROM form_submissions s JOIN forms f ON f.id=s.form_id
-        WHERE s.tenant_id=$1 AND f.key='orbit-inquiry' AND s.deleted_at IS NULL`,
-      [req.tenant.id])).rows[0].n;
-    return { ok: true, items: rows.map(f => presentForm(f, f.submissions)),
-      inquiry_form: { key: 'orbit-inquiry', name: 'نموذج الاستفسار في صفحتك',
-        submissions: inquiry,
-        note_ar: 'نموذج صفحتك الأساسي؛ استفساراته تصل قسم الطلبات والاستفسارات.' } };
-  }));
-  app.put('/forms', A(async (req) => {
-    gate(req, 'forms'); manager(req);
-    const b = req.body || {};
-    const name = S.clean(b.name, 160);
-    if (!name) S.fail(400, 'name is required');
-    const slug = S.clean(b.key, 60).toLowerCase().replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '');
-    if (!slug) S.fail(400, 'an English key is required');
-    const fields = (Array.isArray(b.fields) ? b.fields : []).slice(0, 30).map(f => ({
-      key: S.clean(f && f.key, 60).toLowerCase().replace(/[^a-z0-9_]+/g, '_'),
-      type: ['text', 'email', 'phone', 'textarea', 'select', 'number'].includes(f && f.type)
-        ? f.type : 'text',
-      label: S.clean(f && f.label, 120), required: !!(f && f.required),
-      options: Array.isArray(f && f.options)
-        ? f.options.slice(0, 20).map(o => S.clean(o && (o.label || o.value || o), 80)).filter(Boolean)
-        : undefined,
-    })).filter(f => f.key && f.label);
-    if (!fields.length) S.fail(400, 'at least one field is required');
-    const settings = { submit_label: S.clean(b.submit_label, 60) || 'إرسال',
-      success_message: S.clean(b.success_message, 400) || 'وصلنا طلبك، شكرًا لك.',
-      interest: S.clean(b.interest, 120) || name };
-    const status = b.status === 'archived' ? 'archived' : 'active';
-    const wantedId = b.id == null ? null : idOf(b.id);
-    const key = `t${req.tenant.id}-${slug}`;
-    let row;
-    if (wantedId) {
-      row = (await query(
-        `UPDATE forms SET name=$3, fields=$4, settings=$5, status=$6,
-           version=version+1, updated_at=now()
-          WHERE tenant_id=$1 AND id=$2 RETURNING *`,
-        [req.tenant.id, wantedId, name, JSON.stringify(fields),
-         JSON.stringify(settings), status])).rows[0];
-      if (!row) notFound('form');
-    } else {
-      row = (await query(
-        `INSERT INTO forms(tenant_id, key, name, lang, fields, settings, status, created_by)
-         VALUES ($1,$2,$3,'ar',$4,$5,$6,$7)
-         ON CONFLICT (key) DO UPDATE SET name=$3, fields=$4, settings=$5, status=$6,
-           version=forms.version+1, updated_at=now()
-           WHERE forms.tenant_id=$1
-         RETURNING *`,
-        [req.tenant.id, key, name, JSON.stringify(fields), JSON.stringify(settings),
-         status, `tenant:${req.tenantUser.email}`])).rows[0];
-      if (!row) S.fail(409, 'a form with this key already exists', 'slug_taken');
-    }
-    return { ok: true, item: presentForm(row) };
-  }));
-  app.get('/forms/:id/submissions', A(async (req) => {
-    gate(req, 'forms');
-    const form = (await query('SELECT * FROM forms WHERE tenant_id=$1 AND id=$2',
-      [req.tenant.id, idOf(req.params.id) || 0])).rows[0];
-    if (!form) notFound('form');
-    const rows = (await query(
-      `SELECT id, ref_code, status, data, created_at FROM form_submissions
-        WHERE tenant_id=$1 AND form_id=$2 AND deleted_at IS NULL
-        ORDER BY created_at DESC LIMIT 200`, [req.tenant.id, form.id])).rows;
-    return { ok: true, form: presentForm(form),
-      items: rows.map(r => ({ ...r, id: Number(r.id) })) };
-  }));
-  app.post('/forms/:id/archive', A(async (req) => {
-    gate(req, 'forms'); manager(req);
-    const row = (await query(
-      `UPDATE forms SET status='archived', updated_at=now()
-        WHERE tenant_id=$1 AND id=$2 RETURNING id`,
-      [req.tenant.id, idOf(req.params.id) || 0])).rows[0];
-    if (!row) notFound('form');
-    return { ok: true };
-  }));
+  // Forms live in ./forms-panel (admin editor parity); the thin handlers
+  // that used to be here are removed so /api/app/forms* has one owner.
 
   // ---------- lead / customer detail (admin detail pages) ----------
   // Request detail/notes/reply live in ./requests-panel (admin inbox parity).
@@ -359,40 +161,6 @@ function mount(app, A) {
     if (!row) notFound('lead');
     return { ok: true, id: Number(row.id), status: row.status };
   }));
-  app.get('/customers/:id', A(async (req) => {
-    gate(req, 'customers');
-    const id = idOf(req.params.id);
-    const manual = id && (await query(
-      'SELECT * FROM customers WHERE tenant_id=$1 AND id=$2', [req.tenant.id, id])).rows[0];
-    const account = !manual && id && (await query(
-      'SELECT id, email, name, phone, created_at FROM orbit_clients WHERE tenant_id=$1 AND id=$2',
-      [req.tenant.id, id])).rows[0];
-    if (!manual && !account) notFound('customer');
-    const email = (manual || account).email;
-    const orders = (await query(
-      `SELECT o.submission_id AS id, s.ref_code, o.fulfillment_status,
-         o.total::float AS total, o.currency, o.paid_at, o.created_at
-       FROM orbit_orders o JOIN form_submissions s ON s.id=o.submission_id
-      WHERE o.tenant_id=$1 AND (o.client_id=$2
-         OR ($3::text IS NOT NULL AND lower(s.data->>'email')=lower($3)))
-      ORDER BY o.created_at DESC LIMIT 100`,
-      [req.tenant.id, account ? account.id : 0, email || null])).rows;
-    const invoices = manual ? (await query(
-      `SELECT id, ref, number, subtotal::float AS subtotal, vat_amount::float AS vat_amount,
-         total::float AS total, currency, status, due_at, created_at
-       FROM invoices WHERE tenant_id=$1 AND customer_id=$2 ORDER BY created_at DESC LIMIT 100`,
-      [req.tenant.id, manual.id])).rows : [];
-    return { ok: true,
-      item: manual
-        ? { id: Number(manual.id), kind: manual.kind, name: manual.name,
-            company_name: manual.company_name, email: manual.email, phone: manual.phone,
-            source: 'manual', created_at: manual.created_at }
-        : { id: Number(account.id), name: account.name, email: account.email,
-            phone: account.phone, source: 'account', created_at: account.created_at },
-      orders: orders.map(r => ({ ...r, id: Number(r.id) })),
-      invoices: invoices.map(r => ({ ...r, id: Number(r.id) })) };
-  }));
-
   // ---------- referrals + affiliate program (admin split pages) ----------
   const referralRows = (tenantId) => query(
     `SELECT r.id, r.profile_id, p.display_name AS partner_name, r.code, s.ref_code,

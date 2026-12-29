@@ -82,16 +82,22 @@ async function assertLandingStandard(form) {
     throw e;
   }
 }
+/* Platform forms only (tenant_id IS NULL): tenant forms belong to their
+ * business and never appear in, or get overwritten from, the super-admin
+ * panel (forms panel parity, migration 079). Submission counts are the
+ * platform tenant's, so a shared form's tenant replies do not inflate
+ * the platform numbers either. */
+const PLATFORM = `(SELECT id FROM saas_tenants WHERE slug='orbit')`;
 async function listForms(actor) {
   requirePerm(actor, 'forms.read');
-  const { rows } = await query(`SELECT f.*, (SELECT count(*) FROM form_submissions s WHERE s.form_id=f.id AND NOT s.is_spam) AS submissions FROM forms f ORDER BY f.updated_at DESC`);
+  const { rows } = await query(`SELECT f.*, (SELECT count(*) FROM form_submissions s WHERE s.form_id=f.id AND s.tenant_id=${PLATFORM} AND NOT s.is_spam) AS submissions FROM forms f WHERE f.tenant_id IS NULL ORDER BY f.updated_at DESC`);
   const items = [];
   for (const r of rows) { const p = present(r); const st = await landingStandard(p); items.push(st ? { ...p, landing_standard: st } : p); }
   return { items, field_types: TYPES, lead_keys: LEAD_KEYS, field_schema: FIELD, settings_schema: SETTINGS };
 }
 async function getForm(actor, key) {
   requirePerm(actor, 'forms.read');
-  const f = (await query('SELECT * FROM forms WHERE key=$1 OR id::text=$1', [String(key)])).rows[0];
+  const f = (await query('SELECT * FROM forms WHERE tenant_id IS NULL AND (key=$1 OR id::text=$1)', [String(key)])).rows[0];
   if (!f) fail(404, 'form not found', 'not_found');
   const p = present(f); const st = await landingStandard(p);
   return st ? { ...p, landing_standard: st } : p;
@@ -106,6 +112,9 @@ async function saveForm(actor, input = {}) {
   const { bumpCache } = require('../landing/service');
   return tx(async (db) => {
     const before = (await db.query('SELECT * FROM forms WHERE key=$1 FOR UPDATE', [key])).rows[0];
+    // A tenant's form (prefixed internal key) is never the platform's to
+    // overwrite; answer as if it did not exist.
+    if (before && before.tenant_id != null) fail(404, 'form not found', 'not_found');
     if (before && input.expected_version != null && Number(input.expected_version) !== before.version) fail(409, `version conflict: form is at version ${before.version}`, 'version_conflict');
     const { rows } = await db.query(`INSERT INTO forms(key, name, lang, fields, settings, created_by) VALUES ($1,$2,$3,$4,$5,$6)
       ON CONFLICT (key) DO UPDATE SET name=$2, lang=$3, fields=$4, settings=$5, status='active', version=forms.version+1, updated_at=now() RETURNING *`,
@@ -119,7 +128,7 @@ async function archiveForm(actor, key) {
   requirePerm(actor, 'forms.write');
   const { bumpCache } = require('../landing/service');
   return tx(async (db) => {
-    const { rows } = await db.query(`UPDATE forms SET status='archived', updated_at=now() WHERE key=$1 RETURNING *`, [key]);
+    const { rows } = await db.query(`UPDATE forms SET status='archived', updated_at=now() WHERE key=$1 AND tenant_id IS NULL RETURNING *`, [key]);
     if (!rows[0]) fail(404, 'form not found', 'not_found');
     await audit(db, actor, 'form.archive', { entityType: 'form', entityId: rows[0].id });
     bumpCache();
@@ -179,7 +188,7 @@ function validateSubmission(form, raw = {}) {
 
 async function formsByKeys(db, keys) {
   if (!keys.length) return new Map();
-  const { rows } = await db.query(`SELECT * FROM forms WHERE key = ANY($1)`, [keys]);
+  const { rows } = await db.query(`SELECT * FROM forms WHERE key = ANY($1) AND tenant_id IS NULL`, [keys]);
   return new Map(rows.map(r => [r.key, r]));
 }
 

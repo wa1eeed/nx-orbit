@@ -314,7 +314,14 @@ async function submitForm(input) {
   // so a repeat contact joins only their record at THIS business.
   const tenantId = await resolveTenantId({ query }, input.tenantId);
   const form = (await query(`SELECT * FROM forms WHERE key=$1 AND status='active'`, [String(input.key || '')])).rows[0];
-  if (!form) fail(404, 'form not found', 'not_found');
+  // A tenant-owned form only ever receives into its own business: the
+  // platform landing endpoint and another tenant's page both answer 404,
+  // exactly like a form that does not exist. Shared platform forms
+  // (tenant_id NULL: orbit-inquiry/orbit-order) serve every storefront,
+  // with the submission row carrying the tenant.
+  if (!form || (form.tenant_id != null && Number(form.tenant_id) !== Number(tenantId))) {
+    fail(404, 'form not found', 'not_found');
+  }
   const body = input.body || {};
   const st = await leadsSettings();
   const ipH = T.ipHash(input.ip);

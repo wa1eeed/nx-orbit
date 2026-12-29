@@ -85,8 +85,44 @@ async function describe(ev) {
   const p = ev.payload || {};
   if (ev.type === 'request.received') {
     const R = require('../requests/service');
-    const r = (await query(`SELECT s.id FROM form_submissions s WHERE s.id=$1`, [p.submission_id])).rows[0];
+    const r = (await query(`SELECT s.id, s.tenant_id FROM form_submissions s WHERE s.id=$1`, [p.submission_id])).rows[0];
     if (!r) return null;
+    // A tenant's request (storefront inquiry or their own form) notifies
+    // that business only — bell + email to its owner/admins and the form's
+    // own notify_emails when the form belongs to the same tenant. It never
+    // reaches platform rules or platform addresses (forms parity).
+    if (r.tenant_id && platformTenantCache
+        && Number(r.tenant_id) !== platformTenantCache) {
+      if (await requestGone(p.submission_id)) return null;
+      const t = (await query(
+        `SELECT s.id, s.ref_code, s.data, s.tenant_id, f.name AS form_name,
+                f.settings AS form_settings, f.tenant_id AS form_tenant_id,
+                l.name AS lead_name, l.company AS lead_company
+           FROM form_submissions s JOIN forms f ON f.id=s.form_id
+           LEFT JOIN hub_leads l ON l.id=s.lead_id AND l.tenant_id=s.tenant_id
+          WHERE s.id=$1 AND s.tenant_id=$2`, [r.id, r.tenant_id])).rows[0];
+      if (!t) return null;
+      const d = t.data || {};
+      const name = d.name || t.lead_name || 'عميل';
+      const company = d.company || t.lead_company || null;
+      const rows = [['رقم الطلب', t.ref_code], ['النموذج', t.form_name],
+        ['الاسم', name], ['المنشأة', company], ['الجوال', d.phone || null],
+        ['البريد', d.email || null],
+        ...Object.entries(d)
+          .filter(([k]) => !['name', 'email', 'phone', 'company', 'message', 'interest'].includes(k))
+          .slice(0, 8)
+          .map(([k, v]) => [k, Array.isArray(v) ? v.join('، ') : String(v)])];
+      return { title: `طلب جديد ${t.ref_code}: ${t.form_name}`,
+        mailTitle: `طلب جديد: ${t.form_name}`,
+        body: `${name}${company ? ` من ${company}` : ''} أرسل طلباً من نموذج «${t.form_name}».`,
+        link: `#/orders/${t.id}`, assigned: null, tenantId: Number(t.tenant_id),
+        extraEmails: Number(t.form_tenant_id) === Number(t.tenant_id)
+          ? ((t.form_settings || {}).notify_emails || []) : [],
+        rows, sections: [{ title: 'تفاصيل الطلب', rows }],
+        customer: null, quote: d.message || null,
+        badge: `طلب جديد · ${t.ref_code}`,
+        subject: `طلب جديد ${t.ref_code}: ${t.form_name} · ${name}` };
+    }
     const q = await R.get(require('../../core/actor').systemActor('notifications'), r.id).catch(() => null);
     if (!q || q.deleted_at || await requestGone(p.submission_id)) return null;
     const c = q.customer; const v = q.visit || {}; const ss = v.session || {}; const dv = v.device || {};
@@ -202,16 +238,21 @@ async function describe(ev) {
       badge: `تذكير متابعة · ${q.ref_code}`, subject: `تذكير: الطلب ${q.ref_code} ما زال بلا رد${c.name ? ` · ${c.name}` : ''}` };
   }
   if (ev.type === 'lead.created') {
-    const l = (await query(`SELECT l.ref_code, l.source, l.interest, l.assigned_to, l.assigned_tenant_user_id, l.tenant_id, l.deleted_at, l.archived_at, l.merged_into_id, p.slug, (SELECT f.settings FROM form_submissions s JOIN forms f ON f.id=s.form_id WHERE s.lead_id=l.id AND s.tenant_id=l.tenant_id ORDER BY s.id LIMIT 1) AS form_settings
+    const l = (await query(`SELECT l.ref_code, l.source, l.interest, l.assigned_to, l.assigned_tenant_user_id, l.tenant_id, l.deleted_at, l.archived_at, l.merged_into_id, p.slug, (SELECT f.settings FROM form_submissions s JOIN forms f ON f.id=s.form_id WHERE s.lead_id=l.id AND s.tenant_id=l.tenant_id ORDER BY s.id LIMIT 1) AS form_settings, (SELECT f.tenant_id FROM form_submissions s JOIN forms f ON f.id=s.form_id WHERE s.lead_id=l.id AND s.tenant_id=l.tenant_id ORDER BY s.id LIMIT 1) AS form_tenant_id
       FROM hub_leads l LEFT JOIN landing_pages p ON p.id=l.page_id WHERE l.id=$1`, [p.lead_id])).rows[0];
     if (leadGone(l)) return null;
     const where = l.slug ? ` · /landing/${l.slug}/` : '';
     return { title: `عميل محتمل جديد ${l.ref_code}`, body: `المصدر: ${l.source}${where}${l.interest ? ` · ${l.interest}` : ''}${p.referral ? ' · عن طريق مسوق' : ''}`,
       link: leadLink(l, p.lead_id), assigned: l.assigned_to, tenantId: Number(l.tenant_id),
       tenantUserId: l.assigned_tenant_user_id && Number(l.assigned_tenant_user_id),
-      // form notify_emails are a platform-form setting; never mail a
-      // tenant's lead details to platform addresses
-      extraEmails: isTenantLead(l) ? [] : ((l.form_settings || {}).notify_emails || []) };
+      // notify_emails are honored only when the form belongs to the same
+      // tenant as the lead (a tenant's own form) or is a platform form on
+      // a platform lead; a shared form's platform addresses never receive
+      // a tenant's lead details.
+      extraEmails: (isTenantLead(l)
+        ? Number(l.form_tenant_id) === Number(l.tenant_id)
+        : l.form_tenant_id == null)
+        ? ((l.form_settings || {}).notify_emails || []) : [] };
   }
   if (ev.type === 'referral.registered') {
     const r = (await query(`SELECT r.status, ap.display_name, l.ref_code, l.deleted_at, l.archived_at, l.merged_into_id FROM referrals r JOIN affiliate_profiles ap ON ap.id=r.profile_id JOIN hub_leads l ON l.id=r.lead_id WHERE r.id=$1`, [p.referral_id])).rows[0];
@@ -300,25 +341,33 @@ async function recipients(rule, info) {
   return users;
 }
 
-const TENANT_EVENTS = ['content.problem', 'content.review', 'command.done', 'executor.changed', 'media.orphan_expiring', 'lead.created', 'lead.stale', 'lead.reminder'];
+const TENANT_EVENTS = ['content.problem', 'content.review', 'command.done', 'executor.changed', 'media.orphan_expiring', 'lead.created', 'lead.stale', 'lead.reminder', 'request.received'];
 async function handleTenant(ev, info, tid) {
   const users = (await query(
     `SELECT id, email FROM saas_tenant_users
       WHERE tenant_id=$1 AND status='active'
         AND (role IN ('owner','admin') OR id=$2)`, [tid, info.tenantUserId || 0])).rows;
   let failed = null;
-  for (const u of users) {
-    const recipient = `tenant:${tid}:${u.id}`;
-    const seen = (await query(
-      `SELECT id FROM notification_deliveries WHERE event_id=$1 AND recipient=$2`,
-      [ev.id, recipient])).rows[0];
-    const ins = seen ? { rows: [] } : await query(
-      `INSERT INTO notification_deliveries(event_id, rule_id, channel, recipient, status, attempts, sent_at)
-       VALUES ($1, NULL, 'in_app', $2, 'sent', 1, now()) RETURNING id`,
-      [ev.id, recipient]).catch(() => ({ rows: [] }));
-    if (ins.rows[0]) {
-      await query(`INSERT INTO notifications(tenant_id, tenant_user_id, type, title, body, link)
-        VALUES ($1,$2,$3,$4,$5,$6)`, [tid, u.id, ev.type, info.title, info.body, info.link]);
+  // Form notify_emails (already tenant-checked in describe) get the same
+  // email, deduped against the team; they have no in-app bell.
+  const extra = [...new Set((info.extraEmails || [])
+    .map((e) => String(e).toLowerCase()).filter((e) => FORMATS.email(e)))]
+    .filter((e) => !users.some((u) => String(u.email || '').toLowerCase() === e))
+    .map((email) => ({ id: null, email, extra: true }));
+  for (const u of [...users, ...extra]) {
+    if (!u.extra) {
+      const recipient = `tenant:${tid}:${u.id}`;
+      const seen = (await query(
+        `SELECT id FROM notification_deliveries WHERE event_id=$1 AND recipient=$2`,
+        [ev.id, recipient])).rows[0];
+      const ins = seen ? { rows: [] } : await query(
+        `INSERT INTO notification_deliveries(event_id, rule_id, channel, recipient, status, attempts, sent_at)
+         VALUES ($1, NULL, 'in_app', $2, 'sent', 1, now()) RETURNING id`,
+        [ev.id, recipient]).catch(() => ({ rows: [] }));
+      if (ins.rows[0]) {
+        await query(`INSERT INTO notifications(tenant_id, tenant_user_id, type, title, body, link)
+          VALUES ($1,$2,$3,$4,$5,$6)`, [tid, u.id, ev.type, info.title, info.body, info.link]);
+      }
     }
     if (u.email && FORMATS.email(u.email)) {
       const mail = { ar: true, title: info.mailTitle || info.title, intro: info.body,

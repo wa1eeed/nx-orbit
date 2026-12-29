@@ -372,6 +372,77 @@
         }
       }
     },
+    "/api/orbit/forms/{key}": {
+      "get": {
+        "tags": [
+          "Storefront"
+        ],
+        "summary": "Tenant custom form definition by slug (own tenant only; archived/foreign 404)",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/orbit/forms/{key}/submissions": {
+      "post": {
+        "tags": [
+          "Storefront"
+        ],
+        "summary": "Submit a tenant custom form; lands as request + lead in that tenant only",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/orbit/checkout": {
       "post": {
         "tags": [
@@ -2899,7 +2970,7 @@
         "tags": [
           "Tenant panel"
         ],
-        "summary": "Accounts, buyers, manual customers [customers]",
+        "summary": "Tenant customers list (admin shape: status chips with counts, search, trash for owner/admin) [customers]",
         "security": [
           {
             "tenantCookie": []
@@ -2930,11 +3001,57 @@
           }
         }
       },
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Create manual customer [customers]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      },
       "put": {
         "tags": [
           "Tenant panel"
         ],
-        "summary": "Create/update manual customer [customers]",
+        "summary": "Create/update manual customer (legacy upsert) [customers]",
         "security": [
           {
             "tenantCookie": []
@@ -5529,6 +5646,70 @@
         }
       }
     },
+    "/api/app/emails/overview": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/emails/overview",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/emails/audience": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/emails/audience",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/emails/campaigns": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/emails/campaigns",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/emails/campaigns/{id}": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/emails/campaigns/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
     "/api/app/emails": {
       "get": {
         "summary": "Tenant panel parity: GET /api/app/emails",
@@ -5559,9 +5740,41 @@
         }
       }
     },
-    "/api/app/emails/{id}": {
+    "/api/app/emails/preview": {
       "get": {
-        "summary": "Tenant panel parity: GET /api/app/emails/{id}",
+        "summary": "Tenant panel parity: GET /api/app/emails/preview",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/emails/{key}/html": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/emails/{key}/html",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/emails/{key}": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/emails/{key}",
         "responses": {
           "200": {
             "description": "OK"
@@ -5577,7 +5790,37 @@
     },
     "/api/app/forms": {
       "get": {
-        "summary": "Tenant panel parity: GET /api/app/forms",
+        "summary": "Tenant forms parity: GET /api/app/forms (admin list shape + schemas)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      },
+      "post": {
+        "summary": "Tenant forms parity: POST /api/app/forms (create, admin shape)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/forms/{key}": {
+      "get": {
+        "summary": "Tenant forms parity: GET /api/app/forms/{key}",
         "responses": {
           "200": {
             "description": "OK"
@@ -5591,7 +5834,7 @@
         }
       },
       "put": {
-        "summary": "Tenant panel parity: PUT /api/app/forms",
+        "summary": "Tenant forms parity: PUT /api/app/forms/{key} (expected_version, 409 version_conflict)",
         "responses": {
           "200": {
             "description": "OK"
@@ -5605,9 +5848,9 @@
         }
       }
     },
-    "/api/app/forms/{id}/submissions": {
+    "/api/app/forms/{key}/submissions": {
       "get": {
-        "summary": "Tenant panel parity: GET /api/app/forms/{id}/submissions",
+        "summary": "Tenant forms parity: GET /api/app/forms/{key}/submissions (replies)",
         "responses": {
           "200": {
             "description": "OK"
@@ -5621,9 +5864,41 @@
         }
       }
     },
-    "/api/app/forms/{id}/archive": {
+    "/api/app/forms/{key}/preview": {
+      "get": {
+        "summary": "Tenant forms parity: GET /api/app/forms/{key}/preview",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/forms/{key}/archive": {
       "post": {
-        "summary": "Tenant panel parity: POST /api/app/forms/{id}/archive",
+        "summary": "Tenant forms parity: POST /api/app/forms/{key}/archive",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/forms/{key}/activate": {
+      "post": {
+        "summary": "Tenant forms parity: POST /api/app/forms/{key}/activate",
         "responses": {
           "200": {
             "description": "OK"
@@ -5736,7 +6011,7 @@
     },
     "/api/app/customers/{id}": {
       "get": {
-        "summary": "Tenant panel parity: GET /api/app/customers/{id}",
+        "summary": "Tenant customer detail (admin shape: opportunities, payments when finance enabled, requests, linked leads) [customers]",
         "responses": {
           "200": {
             "description": "OK"
@@ -7801,6 +8076,54 @@
           },
           "404": {
             "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/opportunities/{id}/status": {
+      "post": {
+        "tags": [
+          "Tenant panel"
+        ],
+        "summary": "Set opportunity status open/won/lost [customers]",
+        "security": [
+          {
+            "tenantCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
           }
         }
       }

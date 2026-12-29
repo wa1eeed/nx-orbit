@@ -15,7 +15,12 @@ Application code always filters by the session tenant; foreign ids return
 owns the namespace: products/plans/booking services `(tenant_id, slug)`,
 media `(tenant_id, url)`, campaigns `(tenant_id, slug)`, manual invoice
 number `(tenant_id, number)`, blog article slug per tenant, client email
-per tenant (the same email may hold accounts at several stores). Public
+per tenant (the same email may hold accounts at several stores). Tenant
+forms (079): the slug a business shares is `forms.tenant_key`, unique
+per tenant `(tenant_id, tenant_key)`; the stored `forms.key` stays
+globally unique and prefixed `t<tenant>-<slug>`, so it can never collide
+with a platform form or another tenant's. Platform/shared forms keep
+`tenant_id`/`tenant_key` NULL. Public
 codes that appear in URLs platform-wide stay globally unique (affiliate
 codes, tracking-link codes, order/invoice references).
 

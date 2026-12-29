@@ -68,6 +68,26 @@ const postLimit = rateLimit({ windowMs: 60 * 1000, max: 30, standardHeaders: tru
 router.post('/api/orbit/inquiries', postLimit, express.json({ limit: '32kb' }),
   wrap(async (req, res) => { const { meta: m } = await tenantMeta(req);
     res.status(201).json(await O.inquiry(req.body || {}, m)); }));
+// Tenant custom forms (forms parity): the tenant's own form page at
+// /{username}/forms/{key}. Definition + submission resolve inside the
+// resolved tenant only; another tenant's slug, a platform form and an
+// archived form all answer 404. Submissions land as request + lead in
+// that business only.
+router.get('/api/orbit/forms/:key', wrap(async (req, res) => {
+  const tenant = await tenantOf(req);
+  const { item } = await require('../saas/forms-panel')
+    .publicForm(tenant, req.params.key);
+  res.json({ ok: true, item });
+}));
+router.post('/api/orbit/forms/:key/submissions', postLimit,
+  express.json({ limit: '32kb' }), wrap(async (req, res) => {
+    const { tenant, meta: m } = await tenantMeta(req);
+    const b = req.body || {};
+    res.status(201).json(await require('../saas/forms-panel')
+      .submitPublicForm(tenant, req.params.key, b,
+        { ...m, ref: b.ref || b.affiliate_code || null,
+          idempotencyKey: req.get('idempotency-key') || null }));
+  }));
 router.post('/api/orbit/checkout', postLimit, express.json({ limit: '32kb' }),
   wrap(async (req, res) => { const { tenant, meta: m } = await tenantMeta(req);
     res.status(201).json(await O.checkout(req.body || {}, m, await clientFor(req, tenant))); }));
@@ -167,7 +187,7 @@ router.post('/api/orbit/payments/webhooks/tap', express.json({ limit: '256kb' })
 // ---- storefront frontend (static, same origin) ----
 const FRONT = path.join(__dirname, '..', '..', '..', '..', 'frontend');
 const STOREFRONT = [/^\/(en\/?)?$/, /^\/(en\/)?services\/[a-z0-9-]+\/?$/, /^\/(en\/)?checkout\/[a-z0-9-]+\/?$/,
-  /^\/(en\/)?inquiry\/?$/, /^\/(en\/)?thanks\/[A-Za-z0-9-]+\/?$/, /^\/pay-order\/[A-Za-z0-9-]+\/?$/,
+  /^\/(en\/)?inquiry\/?$/, /^\/(en\/)?thanks\/[A-Za-z0-9-]+\/?$/, /^\/pay-order\/[A-Za-z0-9-]+\/?$/, /^\/(en\/)?forms\/[a-z0-9-]+\/?$/,
   /^\/(en\/)?(products|subscriptions|booking|login|register|account)\/?$/, /^\/(en\/)?solutions\/[a-z-]+\/?$/,
   /^\/(en\/)?subscribe\/[a-z0-9-]+\/?$/, /^\/(en\/)?booking\/[a-z0-9-]+\/?$/,
   /^\/(en\/)?blog\/?$/, /^\/(en\/)?blog\/[a-z0-9-]+\/?$/];
@@ -337,7 +357,7 @@ router.get(STOREFRONT, serveStorefront);
 // tenant's storefront (the frontend scopes every API call to the username).
 // Reserved first segments are platform pages and never usernames; an
 // unknown username falls through to the normal 404.
-router.get(/^\/([a-z0-9][a-z0-9-]{2,30})(\/(?:en\/?)?(?:services\/[a-z0-9-]+|checkout\/[a-z0-9-]+|subscribe\/[a-z0-9-]+|booking\/[a-z0-9-]+|blog(?:\/[a-z0-9-]+)?|products|subscriptions|booking|inquiry|login|register|account|thanks\/[A-Za-z0-9-]+)?)?\/?$/,
+router.get(/^\/([a-z0-9][a-z0-9-]{2,30})(\/(?:en\/?)?(?:services\/[a-z0-9-]+|checkout\/[a-z0-9-]+|subscribe\/[a-z0-9-]+|booking\/[a-z0-9-]+|forms\/[a-z0-9-]+|blog(?:\/[a-z0-9-]+)?|products|subscriptions|booking|inquiry|login|register|account|thanks\/[A-Za-z0-9-]+)?)?\/?$/,
   wrap(async (req, res, next) => {
     const username = req.params[0];
     if (SAAS.RESERVED_SLUGS.has(username)) return next();

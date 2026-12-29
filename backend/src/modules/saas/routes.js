@@ -29,6 +29,9 @@ const PANEL = require('./panel');
 const CONTENT_PANEL = require('./content-panel');
 const REQUESTS_PANEL = require('./requests-panel');
 const LEADS_PANEL = require('./leads-panel');
+const EMAILS_PANEL = require('./emails-panel');
+const FORMS_PANEL = require('./forms-panel');
+const CUSTOMERS_PANEL = require('./customers-panel');
 const DESIGN = require('./design');
 
 const COOKIE = 'orbit_tenant';
@@ -179,9 +182,18 @@ CONTENT_PANEL.mount(app, A);
 // Admin-shape requests inbox (orders + inquiries) next, so it wins over the
 // legacy thin request/order handlers in panel/panel-parity below.
 REQUESTS_PANEL.mount(app, A);
-// Admin-shape leads pipeline + linked customer detail next, so it wins
-// over the legacy thin lead/customer handlers in panel/panel-parity.
+// Admin-shape leads pipeline next, so it wins over the legacy thin
+// lead handlers in panel/panel-parity.
 LEADS_PANEL.mount(app, A);
+// Admin-shape email center next, so it wins over the legacy thin email
+// handlers that used to live in panel-parity.
+EMAILS_PANEL.mount(app, A);
+// Admin-shape customers list/detail next, so it wins over the legacy
+// thin customer handlers in panel/panel-parity.
+CUSTOMERS_PANEL.mount(app, A);
+// Admin-shape forms editor next, so it wins over the legacy thin form
+// handlers that used to live in panel-parity.
+FORMS_PANEL.mount(app, A);
 
 app.get('/dashboard', A(async (req) => PANEL.overview(req)));
 app.get('/entitlements', A(async (req) => ({ ok: true, plan: req.ent.plan,

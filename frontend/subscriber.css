@@ -345,11 +345,13 @@ input,select,textarea{border-radius:10px}
   .topbar{padding:0 1rem}
   .settings-layout{grid-template-columns:minmax(0,1fr)}
   .settings-nav{position:static;flex-direction:row;flex-wrap:wrap}
-  .tb-cmdk .tb-cmdk-t{display:none}
 }
 .tb-cmdk{white-space:nowrap}
 .toolbar select,.toolbar input[type="search"],.toolbar input[type="text"]{width:auto;min-width:180px}
 .topbar .tb-cmdk{width:auto!important;min-width:132px;justify-content:flex-start}
+/* Admin parity: at <=700px admin.css hides the search label/kbd and the
+   pill shrinks to the icon; the tenant min-width must not keep it wide. */
+@media (max-width:700px){.topbar .tb-cmdk{min-width:0}}
 /* Request/lead detail grid: items must shrink below content min-width on
    mobile (order table/totals), else the column blows out past 390px and
    the page shifts sideways (2026-12-29 screenshot review). */

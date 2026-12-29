@@ -43,6 +43,12 @@ test.before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
   A = await register('parity-a');
   B = await register('parity-b');
+  for (const t of [A, B]) {
+    await pool.query(
+      `INSERT INTO saas_entitlement_overrides(tenant_id, module, enabled)
+       VALUES ($1,'forms',true)
+       ON CONFLICT (tenant_id, module) DO UPDATE SET enabled=true`, [t.tenant.id]);
+  }
 });
 test.after(async () => {
   if (server) server.close();
@@ -84,14 +90,15 @@ test('commands, forms, webhooks, notifications: created by A, invisible to B', a
   assert.equal((await call(`/api/app/commands/${cmdId}/cancel`,
     { method: 'POST', cookie: A.cookie, body: {} })).status, 200);
 
-  const form = await call('/api/app/forms', { method: 'PUT', cookie: A.cookie, body: {
-    name: 'طلب عرض سعر', key: 'quote',
-    fields: [{ key: 'name', label: 'الاسم', type: 'text', required: true }] } });
+  const form = await call('/api/app/forms', { method: 'POST', cookie: A.cookie, body: {
+    name: 'طلب عرض سعر', key: 'quote', lang: 'ar',
+    fields: [{ key: 'name', label: 'الاسم', type: 'text', required: true },
+      { key: 'phone', label: 'الجوال', type: 'phone', required: true }],
+    settings: { submit_label: 'إرسال', success_message: 'وصلنا طلبك.' } } });
   assert.equal(form.status, 200, JSON.stringify(form.json));
-  const formId = form.json.item.id;
-  assert.equal((await call(`/api/app/forms/${formId}/submissions`,
+  assert.equal((await call('/api/app/forms/quote/submissions',
     { cookie: B.cookie })).status, 404);
-  assert.equal((await call(`/api/app/forms/${formId}/submissions`,
+  assert.equal((await call('/api/app/forms/quote/submissions',
     { cookie: A.cookie })).status, 200);
 
   const hook = await call('/api/app/integrations/webhooks',
@@ -150,14 +157,32 @@ test('invoice workflow: issued -> partially_paid -> paid; foreign 404', async ()
 });
 
 test('emails: only own contacts; recorded skipped when mail unconfigured', async () => {
+  // Admin-shape email center (emails-panel): recipients are the tenant's
+  // own leads by id, never an arbitrary address.
+  for (const t of [A, B]) {
+    await pool.query(
+      `INSERT INTO saas_entitlement_overrides(tenant_id, module, enabled)
+       VALUES ($1,'emails',true)
+       ON CONFLICT (tenant_id, module) DO UPDATE SET enabled=true`,
+      [t.tenant.id]);
+  }
   const bad = await call('/api/app/emails', { method: 'POST', cookie: A.cookie, body: {
-    kind: 'single', to_addr: 'stranger@example.com',
-    subject: 'مرحبا', body_text: 'نص' } });
-  assert.equal(bad.status, 400, 'arbitrary recipient refused');
+    kind: 'single', lead_id: 999999, subject: 'مرحبا', body: 'نص' } });
+  assert.equal(bad.status, 404, 'unknown/foreign recipient refused');
+  const lead = (await pool.query(
+    `SELECT id FROM hub_leads WHERE tenant_id=$1 AND email='lead-a@example.com'`,
+    [A.tenant.id])).rows[0];
+  assert.ok(lead, 'own lead exists');
   const ok = await call('/api/app/emails', { method: 'POST', cookie: A.cookie, body: {
-    kind: 'single', to_addr: 'lead-a@example.com',
-    subject: 'عرضنا لك', body_text: 'تفاصيل العرض' } });
-  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+    kind: 'single', lead_id: Number(lead.id),
+    subject: 'عرضنا لك', body: 'تفاصيل العرض' } });
+  // Mail is unconfigured in tests: honest 502 + a skipped row, no claim.
+  assert.equal(ok.status, 502, JSON.stringify(ok.json));
+  assert.equal(ok.json.code, 'mail_not_configured');
+  const row = (await pool.query(
+    `SELECT status FROM outbound_emails WHERE tenant_id=$1 AND subject='عرضنا لك'`,
+    [A.tenant.id])).rows[0];
+  assert.equal(row.status, 'skipped');
   const list = await call('/api/app/emails', { cookie: B.cookie });
   assert.equal(list.status, 200, JSON.stringify(list.json));
   assert.equal(list.json.items.length, 0, 'B sees none of A emails');

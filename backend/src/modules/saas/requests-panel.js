@@ -45,7 +45,7 @@ const audit = (db, req, action, detail) =>
 
 // Tenant-scoped twin of the admin SELECT: lead/customer/affiliate only join
 // inside the same tenant; the assignee is a tenant team member.
-const SELECT = `SELECT s.*, f.key AS form_key, f.name AS form_name, f.lang AS form_lang,
+const SELECT = `SELECT s.*, COALESCE(f.tenant_key, f.key) AS form_key, f.name AS form_name, f.lang AS form_lang,
     f.fields AS form_fields, f.settings AS form_settings,
     NULL::text AS page_slug, NULL::text AS page_title,
     l.ref_code AS lead_ref, l.name AS lead_name, l.email AS lead_email,
@@ -99,7 +99,10 @@ function filters(req, f = {}) {
   if (f.kind === 'purchase') where.push(`EXISTS (SELECT 1 FROM orbit_orders oo WHERE oo.submission_id=s.id AND oo.tenant_id=s.tenant_id AND oo.kind='purchase')`);
   else if (f.kind === 'subscription') where.push(`EXISTS (SELECT 1 FROM orbit_orders oo WHERE oo.submission_id=s.id AND oo.tenant_id=s.tenant_id AND oo.kind='subscription')`);
   else if (f.kind === 'inquiry') where.push(`NOT EXISTS (SELECT 1 FROM orbit_orders oo WHERE oo.submission_id=s.id AND oo.tenant_id=s.tenant_id)`);
-  if (f.form && /^[a-z0-9-]{1,80}$/.test(String(f.form))) where.push(`f.key=$${push(String(f.form))}`);
+  if (f.form && /^[a-z0-9-]{1,80}$/.test(String(f.form))) {
+    const i = push(String(f.form));
+    where.push(`(f.key=$${i} OR f.tenant_key=$${i})`);
+  }
   if (f.source === 'landing') where.push(`(s.page_id IS NOT NULL OR s.source_path LIKE '/landing/%')`);
   else if (f.source === 'site') where.push(`s.page_id IS NULL AND (s.source_path IS NULL OR s.source_path NOT LIKE '/landing/%')`);
   if (f.assigned === 'me') where.push(`s.assigned_tenant_user_id=$${push(req.tenantUser.id)}`);
@@ -145,11 +148,11 @@ async function list(req, f = {}) {
       COALESCE(s.reply_unread_at, s.created_at) DESC
     LIMIT ${limit} OFFSET ${offset}`, args)).rows;
   const forms = (await query(
-    `SELECT f.key, f.name, count(s.id)::int AS n FROM forms f
+    `SELECT COALESCE(f.tenant_key, f.key) AS key, f.name, count(s.id)::int AS n FROM forms f
       LEFT JOIN form_submissions s ON s.form_id=f.id AND s.tenant_id=$1
         AND s.status<>'spam' AND s.lead_id IS NOT NULL AND s.deleted_at IS NULL
       WHERE f.tenant_id=$1 OR f.key IN ('orbit-order','orbit-inquiry')
-      GROUP BY f.key, f.name, f.tenant_id HAVING count(s.id) > 0 OR f.tenant_id=$1
+      GROUP BY f.key, f.tenant_key, f.name, f.tenant_id HAVING count(s.id) > 0 OR f.tenant_id=$1
       ORDER BY n DESC, f.name`, [req.tenant.id])).rows;
   const summaries = await ORB.orderSummaries(rows.map((r) => r.id)).catch(() => new Map());
   return { ok: true, total, forms,
@@ -187,8 +190,8 @@ async function stats(req, { days = 30 } = {}) {
       count(*) FILTER (WHERE s.duplicate)::int AS known,
       count(*) FILTER (WHERE s.page_id IS NOT NULL OR s.source_path LIKE '/landing/%')::int AS from_landing
     ${base}`, [req.tenant.id, d])).rows[0];
-  const byForm = (await query(`SELECT f.key, f.name, count(*)::int AS n ${base}
-    GROUP BY f.key, f.name ORDER BY n DESC LIMIT 6`, [req.tenant.id, d])).rows;
+  const byForm = (await query(`SELECT COALESCE(f.tenant_key, f.key) AS key, f.name, count(*)::int AS n ${base}
+    GROUP BY f.key, f.tenant_key, f.name ORDER BY n DESC LIMIT 6`, [req.tenant.id, d])).rows;
   const one = async (sql, args) => Number((await query(sql, args)).rows[0].count);
   const scope = `FROM form_submissions WHERE tenant_id=$1 AND lead_id IS NOT NULL AND deleted_at IS NULL`;
   const [open, unread, stale, followupsDue] = await Promise.all([

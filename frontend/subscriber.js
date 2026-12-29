@@ -2375,73 +2375,84 @@
   }
 
 
+  // ---------- customers list (admin parity copy) ----------
+  // Near-verbatim copy of the super-admin viewCustomers (same how-it-
+  // works, status chips with counts, trash chip, search form, note and
+  // table columns/order); only the API base (/api/app), shell arity and
+  // tenant wording differ. Named adaptation: admin has no manual
+  // create (conversion only); the tenant «عميل يدوي» header button and
+  // its form stay where they were (top of the page) because manual
+  // invoices need manual customers, and the note/how-it-works say so.
+  // The old accounts/buyers/manual sections are gone: one admin table.
+  const CUST_T = { interested_lead: 'عميل مهتم', under_review: 'قيد المراجعة',
+    in_progress: 'قيد التنفيذ', awaiting_payment: 'بانتظار الدفع',
+    successful: 'ناجحة', cancelled: 'ملغاة', reversed: 'معكوسة',
+    pending: 'معلّقة', processing: 'قيد التحويل', confirmed: 'مؤكدة',
+    failed: 'فاشلة', partially_refunded: 'مستردة جزئيا', refunded: 'مستردة',
+    payable: 'مستحقة الصرف', paid: 'مدفوعة' };
+  const CUST_SRC = { form: 'نموذج', whatsapp: 'واتساب', phone: 'اتصال',
+    email: 'بريد', manual: 'يدوي', referral: 'إحالة', event: 'فعالية',
+    mcp: 'وكيل ذكاء اصطناعي', storefront: 'المتجر',
+    inquiry: 'نموذج الاستفسار', subscribe: 'النشرة البريدية',
+    booking: 'حجز موعد', website_form: 'نموذج الموقع',
+    walk_in: 'زيارة مباشرة', other: 'أخرى' };
   async function viewCustomers() {
-    await section('customers', 'العملاء',
-      'حسابات عملائك على صفحتك، ومشترو طلباتك، وعملاؤك الذين تضيفهم يدويًا.', null, async (main) => {
-      const d = await api('GET', '/api/app/customers');
-      const accounts = d.accounts || [], buyers = d.buyers || [], manual = d.manual || [];
-      const formWrap = h('div');
-      const manualForm = (c) => {
-        const { card } = formCard(c && c.id ? `تحرير عميل: ${c.name}` : 'عميل يدوي جديد', [
-          { key: 'name', label: 'الاسم', value: c && c.name, wide: true },
-          { key: 'email', label: 'البريد الإلكتروني', value: c && c.email, ltr: true },
-          { key: 'phone', label: 'الجوال', value: c && c.phone, ltr: true },
-          { key: 'company_name', label: 'المنشأة', value: c && c.company_name },
-          { key: 'kind', label: 'النوع', type: 'select', value: (c && c.kind) || 'person',
-            options: [['person', 'فرد'], ['company', 'منشأة']] },
-        ], 'حفظ العميل', async (v) => {
-          if (!v.name) throw new Error('أدخل اسم العميل.');
-          if (c && c.id) v.id = c.id;
-          await api('PUT', '/api/app/customers', v);
-          toast('حُفظ العميل.'); route();
-        }, 'العميل اليدوي يصلح لإصدار فواتير يدوية له من قسم المالية.');
-        clear(formWrap).appendChild(card); card.scrollIntoView({ behavior: 'smooth' });
-      };
-      main.appendChild(h('div', { class: 'row', style: 'margin-bottom:16px' },
-        h('button', { class: 'btn primary', type: 'button', onclick: () => manualForm(null) },
-          icon('plus'), 'عميل يدوي'),
-        h('a', { class: 'btn', href: '#/leads' }, 'العملاء المحتملون')));
-      main.appendChild(formWrap);
-      main.appendChild(h('h2', { class: 'sec-h' }, 'حسابات على صفحتك'));
-      main.appendChild(accounts.length
-        ? dataTable(['العميل', 'البريد', 'الجوال', 'طلباته', 'مدفوعاته', 'منذ'],
-          accounts.map(c => h('tr', null,
-            td('العميل', h('b', null, c.name || '—')),
-            td('البريد', h('span', { dir: 'ltr' }, c.email || '—')),
-            td('الجوال', h('span', { dir: 'ltr' }, c.phone || '—')),
-            td('طلباته', num(c.orders_count)),
-            td('مدفوعاته', moneyEl(c.paid_total, 'SAR')),
-            td('منذ', fmtDay(c.created_at)))))
-        : emptyCard('users', 'لا حسابات بعد', 'عملاؤك يسجلون حساباتهم من صفحتك ويظهرون هنا.'));
-      main.appendChild(h('h2', { class: 'sec-h' }, 'مشترو الطلبات'));
-      main.appendChild(buyers.length
-        ? dataTable(['العميل', 'البريد', 'الطلبات', 'المدفوعة', 'إجمالي الإنفاق', 'آخر طلب'],
-          buyers.map(c => h('tr', null,
-            td('العميل', h('b', null, c.name || '—')),
-            td('البريد', h('span', { dir: 'ltr' }, c.email || '—')),
-            td('الطلبات', num(c.orders_count)), td('المدفوعة', moneyEl(c.paid_total, 'SAR')),
-            td('إجمالي الإنفاق', moneyEl(c.paid_total, 'SAR')),
-            td('آخر طلب', fmtDay(c.last_order_at)))))
-        : emptyCard('clipboard-list', 'لا مشترين بعد', 'من يشتري من صفحتك يظهر هنا مع إجمالي إنفاقه.'));
-      main.appendChild(h('h2', { class: 'sec-h' }, 'عملائي اليدويون'));
-      main.appendChild(manual.length
-        ? dataTable(['العميل', 'التواصل', 'المنشأة', 'إجراءات'],
-          manual.map(c => h('tr', null,
-            td('العميل', h('b', null, c.name)),
-            td('التواصل', h('span', { dir: 'ltr' }, c.email || c.phone || '—')),
-            td('المنشأة', c.company_name || '—'),
-            td('إجراءات', h('button', { class: 'btn sm', type: 'button',
-              onclick: () => manualForm(c) }, icon('pencil'), 'تحرير')))))
-        : emptyCard('user-check', 'لا عملاء يدويين', 'أضف عملاء تتعامل معهم خارج الصفحة لتفوتر لهم يدويًا.'));
-      return null;
-    });
+    if (ctGate('customers')) return;
+    dirtyCheck = null;
+    const qs = new URLSearchParams((location.hash.split('?')[1]) || '');
+    const list = await api('GET', '/api/app/customers?' + qs);
+    const formWrap = h('div');
+    const manualForm = () => {
+      const { card } = formCard('عميل يدوي جديد', [
+        { key: 'name', label: 'الاسم', wide: true },
+        { key: 'email', label: 'البريد الإلكتروني', ltr: true },
+        { key: 'phone', label: 'الجوال', ltr: true },
+        { key: 'company_name', label: 'المنشأة' },
+        { key: 'kind', label: 'النوع', type: 'select', value: 'person',
+          options: [['person', 'شخص'], ['company', 'منشأة']] },
+      ], 'حفظ العميل', async (v) => {
+        if (!v.name) throw new Error('أدخل اسم العميل.');
+        await api('POST', '/api/app/customers', v);
+        toast('حُفظ العميل.'); route();
+      }, 'العميل اليدوي يصلح لإصدار فواتير يدوية له من قسم المالية.');
+      clear(formWrap).appendChild(card); card.scrollIntoView({ behavior: 'smooth' });
+    };
+    const main = shell('العملاء', null, [
+      can('customers.write') ? h('button', { class: 'btn primary', type: 'button', onclick: () => manualForm() }, icon('plus'), 'عميل يدوي') : null]);
+    main.appendChild(formWrap);
+    main.append(lcHow([
+      ['الطلب والعميل المحتمل والعميل', LC_DEFS],
+      ['كيف يصل العميل إلى هنا؟', [
+        'من ملف العميل المحتمل بزر «تحويل إلى عميل»، فيُنشأ سجل العميل وفرصة تجارية مفتوحة معاً.',
+        'أو يدويًا بزر «عميل يدوي» أعلى الصفحة، وهو يصلح لإصدار فواتير يدوية له من قسم المالية.',
+        'طلب جديد من عميل قائم ينضم إلى سجل عميله المحتمل، ويظهر في سجل طلبات العميل هنا، ولا ينشئ عميلاً جديداً.',
+        'حالة العميل: نشط، أو سابق غير نشط، أو محظور. تعديل بيانات التواصل والملاحظات من صفحة العميل.']],
+      ['الحذف والاستعادة', [...LC_DELETE, 'حذف عميل لا يحذف عملاءه المحتملين ولا طلباتهم، ويُمنع إن كانت له فرصة مفتوحة أو دفعة قائمة.']]]));
+    const chip = (v, l) => { const q2 = new URLSearchParams(qs); if (v) q2.set('status', v); else q2.delete('status');
+      const n = v && list.counts && list.counts[v] != null ? ` (${list.counts[v]})` : '';
+      return h('a', { class: 'btn sm' + ((qs.get('status') || '') === v ? ' primary' : ''), href: '#/customers?' + q2 }, l + n); };
+    main.append(h('div', { class: 'row' }, chip('', 'كل العملاء'), Object.entries(CUST_ST).map(([k, v]) => chip(k, v)), trashChip('#/customers', qs)));
+    const q = h('input', { type: 'search', placeholder: 'اسم، شركة، بريد أو جوال', value: qs.get('q') || '' });
+    main.append(h('form', { class: 'card row', onsubmit: (e) => { e.preventDefault();
+        const n = new URLSearchParams(Object.entries({ q: q.value, status: qs.get('status') || '', deleted: qs.get('deleted') || '' }).filter(([, v]) => v));
+        location.hash = '#/customers' + (n.toString() ? '?' + n : ''); } }, q, h('button', { class: 'btn', type: 'submit' }, 'بحث')),
+      h('p', { class: 'small muted' }, qs.get('deleted') === '1' ? 'العملاء المحذوفون. افتح العميل لاستعادته.' : 'العملاء يُنشأون بتحويل عميل محتمل من قسم العملاء المحتملين، أو يدويًا بزر «عميل يدوي».'),
+      // 'cards' + data-labels: admin labelTables() turns every table into
+      // labelled cards on phones; raw tenant tables carry it themselves.
+      sortableTable(h('table', { class: 'cards' }, h('thead', null, h('tr', null, ['العميل', 'الحالة', 'التواصل', 'الفرص والطلبات', 'المسوق', 'أُضيف'].map(t => h('th', null, t)))),
+        h('tbody', null, list.items.length ? list.items.map(c => h('tr', null, h('td', { 'data-label': 'العميل' }, h('a', { href: `#/customers/${c.id}` }, c.name), c.company_name ? h('div', { class: 'small muted' }, c.company_name) : null,
+            c.deleted_at ? h('div', null, h('span', { class: 'badge spam' }, 'محذوف')) : null),
+          h('td', { 'data-label': 'الحالة' }, badge(c.status, CUST_ST[c.status] || c.status)),
+          h('td', { class: 'small ltr', 'data-label': 'التواصل' }, c.email || '', c.phone ? h('div', null, c.phone) : null),
+          h('td', { 'data-label': 'الفرص والطلبات' }, `${c.open_opportunities} فرصة مفتوحة / ${c.opportunities}`, h('div', { class: 'small muted' }, `${num(c.requests || 0)} طلب`)),
+          h('td', { 'data-label': 'المسوق' }, c.affiliate_name || '—'), h('td', { class: 'small', 'data-label': 'أُضيف', 'data-sort-value': c.created_at || '' }, fmtDate(c.created_at)))) : h('tr', null, h('td', { colspan: 6, class: 'muted', 'data-label': 'العميل' }, 'لا يوجد عملاء بهذه التصفية.')))), { filter: true, label: 'العملاء' }));
   }
   // ---------- leads pipeline + linked customer (admin parity copy) ----------
   // Near-verbatim copy of the super-admin leads board/list/detail and the
   // linked customer detail (same components, classes and order); only the
   // API base (/api/app), the shell arity and tenant wording differ. Named
   // adaptations: the lead «مراسلة بالبريد» button opens the tenant mailbox
-  // (#/emails; no lead deep link there), the customer «إصدار فاتورة» button
+  // (#/emails/new?lead=:id), the customer «إصدار فاتورة» button
   // opens the tenant invoices page (#/invoices), and request links use the
   // tenant's canonical #/orders/:id. Platform-only surfaces (affiliate
   // referral lock, typed codes, landing/campaign attribution, lead intake
@@ -2991,7 +3002,7 @@
       archived && can('leads.write') ? h('button', { class: 'btn primary', type: 'button', onclick: unarchive }, icon('repeat'), 'إخراج من الأرشيف') : null,
       writable && !archived ? h('button', { class: 'btn primary', type: 'button', onclick: goLogContact }, icon('messages'), 'تسجيل تواصل') : null,
       canConvert ? h('button', { class: 'btn primary ld-convert', type: 'button', onclick: () => crmConvertDialog(l, reload) }, icon('circle-check'), 'تحويل إلى عميل') : null,
-      can('leads.write') && l.email ? h('a', { class: 'btn', href: `#/emails` }, icon('send'), 'مراسلة بالبريد') : null,
+      can('leads.write') && l.email ? h('a', { class: 'btn', href: `#/emails/new?lead=${l.id}` }, icon('send'), 'مراسلة بالبريد') : null,
       h('a', { class: 'btn', href: archived ? '#/leads?archived=1&view=list' : '#/leads' }, icon('arrow-right'), archived ? 'المؤرشفة' : 'إدارة العملاء المحتملين')]);
     main.appendChild(out);
     if (l.deleted_at) main.appendChild(deletedBanner(l, `/api/app/leads/${id}/restore`, '#/leads?deleted=1'));
@@ -3076,7 +3087,7 @@
       p.messages.slice().reverse().forEach(m => th.appendChild(h('div', { class: 'rq-bubble ' + m.direction + (m.status === 'failed' ? ' failed' : '') },
         h('div', { class: 'rq-bub-h' }, h('b', null, m.direction === 'in' ? (l.name || m.from) : (m.by || 'NX')), h('span', { class: 'muted small' }, fmtDate(m.at)),
           m.request ? h('a', { class: 'badge cp-refb mono', href: `#/orders/${m.request.id}` }, m.request.ref_code) : h('span', { class: 'badge cp-refb' }, 'مركز المراسلات'),
-          m.key ? h('a', { class: 'small', href: '#/emails' }, 'تتبع الرسالة') : null, m.status === 'failed' ? h('span', { class: 'badge failed' }, 'لم تُرسل') : null),
+          m.key ? h('a', { class: 'small', href: `#/emails/${m.key}` }, 'تتبع الرسالة') : null, m.status === 'failed' ? h('span', { class: 'badge failed' }, 'لم تُرسل') : null),
         m.subject ? h('div', { class: 'small muted' }, m.subject) : null, h('div', { class: 'pre' }, m.body || ''),
         m.direction === 'out' ? deliveryChips(m) : null)));
       requestAnimationFrame(() => { th.scrollTop = th.scrollHeight; });
@@ -3211,7 +3222,7 @@
     main.appendChild(out);
     if (c.deleted_at) main.appendChild(deletedBanner(c, `/api/app/customers/${id}/restore`, '#/customers?deleted=1'));
     main.appendChild(h('div', { class: 'card' },
-      h('div', { class: 'row' }, leadBadge(c.status, CUST_ST[c.status] || c.status), h('span', { class: 'small muted' }, c.kind === 'company' ? 'منشأة' : 'شخص')),
+      h('div', { class: 'row' }, badge(c.status, CUST_ST[c.status] || c.status), h('span', { class: 'small muted' }, c.kind === 'company' ? 'منشأة' : 'شخص')),
       c.company_name ? h('div', null, `الشركة: ${c.company_name}`) : null,
       h('div', { class: 'ltr' }, c.email || '', c.phone ? ` · ${c.phone}` : ''),
       h('div', { class: 'small muted' }, `أُضيف ${fmtDate(c.created_at)}`),
@@ -3233,40 +3244,40 @@
         } }, 'حفظ التعديلات')));
     }
     main.append(h('h2', null, 'الفرص التجارية'),
-      h('table', null, h('thead', null, h('tr', null, ['الفرصة', 'الحالة', 'العميل المحتمل', 'الإحالة'].map(t => h('th', null, t)))),
+      h('table', { class: 'cards' }, h('thead', null, h('tr', null, ['الفرصة', 'الحالة', 'العميل المحتمل', 'الإحالة'].map(t => h('th', null, t)))),
         h('tbody', null, c.opportunities.length ? c.opportunities.map(o => {
           const st = h('select', { disabled: !can('customers.write') }, ['open', 'won', 'lost'].map(x => h('option', { value: x, selected: o.status === x }, CRM_T.status[x])));
           st.addEventListener('change', () => act(() => api('POST', `/api/app/opportunities/${o.id}/status`, { status: st.value }), 'حُدّثت الحالة', out));
-          return h('tr', null, h('td', null, o.title || `#${o.id}`, o.interest ? h('div', { class: 'small muted' }, o.interest) : null), h('td', null, st),
-            h('td', null, o.lead_id ? h('a', { class: 'mono', href: `#/leads/${o.lead_id}` }, o.lead_ref) : '—'),
-            h('td', null, o.referral_id ? [leadBadge(o.referral_status), ' ', o.affiliate_id ? h('a', { href: `#/affiliates/${o.affiliate_id}` }, o.affiliate_name) : null] : '—'));
-        }) : h('tr', null, h('td', { colspan: 4, class: 'muted' }, 'لا فرص.')))),
+          return h('tr', null, h('td', { 'data-label': 'الفرصة' }, o.title || `#${o.id}`, o.interest ? h('div', { class: 'small muted' }, o.interest) : null), h('td', { 'data-label': 'الحالة' }, st),
+            h('td', { 'data-label': 'العميل المحتمل' }, o.lead_id ? h('a', { class: 'mono', href: `#/leads/${o.lead_id}` }, o.lead_ref) : '—'),
+            h('td', { 'data-label': 'الإحالة' }, o.referral_id ? [badge(o.referral_status, CUST_T[o.referral_status] || CRM_T.status[o.referral_status] || o.referral_status), ' ', o.affiliate_id ? h('a', { href: `#/affiliates/${o.affiliate_id}` }, o.affiliate_name) : null] : '—'));
+        }) : h('tr', null, h('td', { colspan: 4, class: 'muted', 'data-label': 'الفرصة' }, 'لا فرص.')))),
       h('p', { class: 'small muted' }, 'ربح الفرصة أو خسارتها نتيجة مبيعات فقط. الإحالة تصبح ناجحة بتأكيد الدفعة، لا بتغيير حالة الفرصة.'),
-      ...(c.payments ? [h('h2', null, 'المدفوعات'), h('table', null, h('tbody', null, c.payments.length ? c.payments.map(pay => h('tr', null, h('td', null, h('a', { class: 'mono', href: `#/payments/${pay.id}` }, pay.ref)),
-        h('td', null, moneyEl(pay.amount)), h('td', null, leadBadge(pay.status)), h('td', { class: 'small' }, String(pay.paid_at || '').slice(0, 10)))) : h('tr', null, h('td', { class: 'muted' }, 'لا دفعات.'))))] : []),
+      ...(c.payments ? [h('h2', null, 'المدفوعات'), h('table', { class: 'plain' }, h('tbody', null, c.payments.length ? c.payments.map(pay => h('tr', null, h('td', null, h('a', { class: 'mono', href: `#/payments/${pay.id}` }, pay.ref)),
+        h('td', null, moneyEl(pay.amount, pay.currency)), h('td', null, badge(pay.status, CUST_T[pay.status] || pay.status)), h('td', { class: 'small' }, String(pay.paid_at || '').slice(0, 10)))) : h('tr', null, h('td', { class: 'muted' }, 'لا دفعات.'))))] : []),
       h('h2', null, 'سجل الطلبات'),
       h('p', { class: 'small muted' }, 'كل طلبات هذا العميل عبر سجلاته كعميل محتمل، بما فيها طلبات سجل محذوف. الطلب المحذوف وحده لا يظهر.'),
-      h('table', null, h('thead', null, h('tr', null, ['الطلب', 'النموذج', 'الحالة', 'العميل المحتمل', 'التاريخ'].map(t => h('th', null, t)))),
+      h('table', { class: 'cards' }, h('thead', null, h('tr', null, ['الطلب', 'النموذج', 'الحالة', 'العميل المحتمل', 'التاريخ'].map(t => h('th', null, t)))),
         h('tbody', null, (c.requests || []).length ? c.requests.map(r => h('tr', null,
-          h('td', null, h('a', { class: 'mono', href: `#/orders/${r.id}` }, r.ref_code)),
-          h('td', null, r.form_name), h('td', null, rsBadge(r.status)),
-          h('td', null, r.lead_deleted ? h('span', { class: 'mono small' }, r.lead_ref + ' (محذوف)') : h('a', { class: 'mono', href: `#/leads/${r.lead_id}` }, r.lead_ref)),
-          h('td', { class: 'small' }, fmtDate(r.created_at)))) : h('tr', null, h('td', { colspan: 5, class: 'muted' }, 'لا طلبات مسجلة لهذا العميل.')))),
+          h('td', { 'data-label': 'الطلب' }, h('a', { class: 'mono', href: `#/orders/${r.id}` }, r.ref_code)),
+          h('td', { 'data-label': 'النموذج' }, r.form_name), h('td', { 'data-label': 'الحالة' }, rsBadge(r.status)),
+          h('td', { 'data-label': 'العميل المحتمل' }, r.lead_deleted ? h('span', { class: 'mono small' }, r.lead_ref + ' (محذوف)') : h('a', { class: 'mono', href: `#/leads/${r.lead_id}` }, r.lead_ref)),
+          h('td', { class: 'small', 'data-label': 'التاريخ' }, fmtDate(r.created_at)))) : h('tr', null, h('td', { colspan: 5, class: 'muted', 'data-label': 'الطلب' }, 'لا طلبات مسجلة لهذا العميل.')))),
       h('h2', null, 'المراسلات بالبريد'),
       h('div', { class: 'card rq-conv', id: 'cust-mail' }, h('p', { class: 'small muted' }, liveLead ? 'جار تحميل مراسلات العميل وردوده وحالة كل رسالة...' : 'لا ملف عميل محتمل حي مرتبط، فلا مراسلات لعرضها هنا.')),
       h('h2', null, 'العملاء المحتملون المرتبطون'),
       h('ul', null, c.leads.map(l => h('li', null,
         l.deleted || l.merged ? h('span', { class: 'mono' }, l.ref_code) : h('a', { class: 'mono', href: `#/leads/${l.id}` }, l.ref_code),
-        ' ', leadBadge(l.status), l.deleted ? h('span', { class: 'badge spam' }, 'محذوف') : null, l.merged ? h('span', { class: 'badge closed' }, 'مدمج') : null,
-        ' ', CRM_T.source[l.source] || l.source, ' · ', fmtDate(l.created_at)))));
+        ' ', badge(l.status, CRM_T.status[l.status] || l.status), l.deleted ? h('span', { class: 'badge spam' }, 'محذوف') : null, l.merged ? h('span', { class: 'badge closed' }, 'مدمج') : null,
+        ' ', CUST_SRC[l.source] || CRM_T.source[l.source] || l.source, ' · ', fmtDate(l.created_at)))));
     if (liveLead) api('GET', `/api/app/leads/${liveLead.id}/profile`).then(p => {
       const box = document.getElementById('cust-mail'); if (!box) return; clear(box);
       if (!p.messages.length) { box.appendChild(h('p', { class: 'small muted' }, 'لا مراسلات بالبريد بعد. الرسائل المرسلة للعميل وردوده تظهر هنا وفي ملفه.')); return; }
       const th = h('div', { class: 'rq-scroll rq-thread' }); box.appendChild(th);
       p.messages.slice().reverse().forEach(m => th.appendChild(h('div', { class: 'rq-bubble ' + m.direction + (m.status === 'failed' ? ' failed' : '') },
-        h('div', { class: 'rq-bub-h' }, h('b', null, m.direction === 'in' ? (c.name || m.from) : (m.by || 'NX')), h('span', { class: 'muted small' }, fmtDate(m.at)),
+        h('div', { class: 'rq-bub-h' }, h('b', null, m.direction === 'in' ? (c.name || m.from) : (m.by || tenantOf().name || 'NX')), h('span', { class: 'muted small' }, fmtDate(m.at)),
           m.request ? h('a', { class: 'badge cp-refb mono', href: `#/orders/${m.request.id}` }, m.request.ref_code) : h('span', { class: 'badge cp-refb' }, 'مركز المراسلات'),
-          m.key ? h('a', { class: 'small', href: '#/emails' }, 'تتبع الرسالة') : null, m.status === 'failed' ? h('span', { class: 'badge failed' }, 'لم تُرسل') : null),
+          m.key ? h('a', { class: 'small', href: `#/emails/${m.key}` }, 'تتبع الرسالة') : null, m.status === 'failed' ? h('span', { class: 'badge failed' }, 'لم تُرسل') : null),
         m.subject ? h('div', { class: 'small muted' }, m.subject) : null, h('div', { class: 'pre' }, m.body || ''),
         m.direction === 'out' ? deliveryChips(m) : null)));
       th.scrollTop = th.scrollHeight;
@@ -3683,157 +3694,607 @@
     });
   }
 
+  // ---------- email center (admin parity copy) ----------
+  // Near-verbatim copy of the super-admin email center (viewEmails /
+  // viewEmailCampaign / viewEmail / viewEmailNew: same hero KPIs, tabs
+  // with counters, delivery-state chips, campaign cards, tracking tiles,
+  // event timeline, compose audience picker, live preview frame and the
+  // draft-review dialog). Only the API base (/api/app/emails*), the shell
+  // arity, the plan gate (emails module), the write role (owner/admin),
+  // tenant lead labels and the request deep link (#/orders/:id) differ.
+  // Named adaptations: an honest unconfigured-mail note when the platform
+  // mailer is off, 'skipped' wording for that state, and the send error
+  // beside the dialog's send button instead of the top of the page.
+  // Super-admin exclusions: platform mail settings and the platform-wide
+  // Resend event log; tracking here is this tenant's messages only.
+  const emCanWrite = () => ['owner', 'admin'].includes((S.me && S.me.user && S.me.user.role) || '');
+  const emErrText = (e) => (e && e.code === 'mail_not_configured'
+    ? 'إرسال البريد غير مهيأ من إدارة المنصة بعد؛ حُفظت الرسالة بحالة «تخطّي» ولم تصل للعميل.'
+    : e && e.code === 'mail_failed'
+      ? `لم يقبل مزود البريد الرسالة؛ حُفظت بحالة «فشل». السبب: ${e.message || ''}`
+      : e && e.code === 'forbidden_role'
+        ? 'الإرسال لمالك المنشأة والمديرين فقط.'
+        : errText(e));
+  const EMK = [['sent', 'المرسلة', 'send'], ['delivered', 'وصلت', 'checks'], ['opened', 'فُتحت', 'mail-opened'], ['clicked', 'ضغطوا رابطاً', 'hand-click'],
+    ['replies', 'ردود العملاء', 'message-2'], ['delayed', 'تأخر تسليمها', 'clock'], ['bounced', 'ارتدّت', 'mail-x'], ['complained', 'شكاوى', 'alert-triangle'],
+    ['suppressed', 'محظورة لدى Resend', 'circle-x'], ['scheduled', 'جُدولت', 'calendar'], ['failed', 'فشل إرسالها', 'mail-x'], ['unsubscribed', 'ألغوا الاشتراك', 'circle-x']];
+  const pct = (a, b) => (b ? `${Math.round((a / b) * 100)}%` : '—');
+  const EM_KIND = { single: 'عميل محدد', segment: 'فئة', all: 'كل العملاء' };
+  function emailRow(m) {
+    return h('a', { class: 'em-row', href: `#/emails/${m.key}` },
+      h('span', { class: 'rq-av' }, initials(m.name || m.to)),
+      h('div', { class: 'em-row-main' },
+        h('div', { class: 'em-row-top' }, h('b', null, m.name || m.to), h('span', { class: 'small muted mono' }, m.to), h('span', { class: 'spacer' }), h('span', { class: 'small muted' }, fmtDate(m.at))),
+        h('div', { class: 'em-row-subj' }, m.subject,
+          m.request ? h('span', { class: 'em-src req' }, icon('inbox'), ' ', m.request.ref_code) : m.campaign && m.campaign.kind !== 'single' ? h('span', { class: 'em-src camp' }, icon('speakerphone'), ' ', m.campaign.name) : h('span', { class: 'em-src' }, icon('mail'), ' رسالة مباشرة')),
+        m.status === 'failed' && !(m.delivery || {}).bounced ? h('div', { class: 'rq-dl' }, h('span', { class: 'dl bad', title: m.error || '' }, icon('mail-x'), ' لم تُرسل')) : m.status === 'skipped' ? h('div', { class: 'rq-dl' }, h('span', { class: 'dl warn' }, icon('circle-x'), m.error === 'unsubscribed' ? ' لم تُرسل: ألغى الاشتراك' : ' لم تُرسل: البريد غير مهيأ')) : m.status === 'queued' ? h('div', { class: 'rq-dl' }, h('span', { class: 'dl' }, icon('clock'), ' في الطابور')) : deliveryChips(m)));
+  }
   async function viewEmails() {
-    await section('emails', 'المراسلات',
-      'راسل عميلًا واحدًا أو شريحة أو كل عملائك، وتابع حالة كل رسالة وحملة.',
-      null, async (main) => {
-      let days = 30; let tab = 'overview';
-      const wrap = h('div');
-      const draw = async () => {
-        clear(wrap);
-        const d = await api('GET', `/api/app/emails?days=${days}`);
-        const o = d.overview || {};
-        if (d.note_ar) wrap.appendChild(h('div', { class: 'alert warn' }, d.note_ar));
-        wrap.appendChild(toolbar(
-          tabsRow([[7, '7 أيام'], [30, '30 يومًا'], [90, '90 يومًا']], days,
-            (k) => { days = k; draw(); })));
-        wrap.appendChild(h('div', { class: 'grid4' },
-          kpiCard('mail', 'كل الرسائل', num(o.total), `خلال ${num(days)} يومًا`),
-          kpiCard('check', 'أُرسلت', num(o.sent), null),
-          kpiCard('x', 'فشلت', num(o.failed), null),
-          kpiCard('history', 'تخطّيت', num(o.skipped), 'الإرسال غير مهيأ بعد')));
-        const formWrap = h('div');
-        const compose = () => {
-          const { card } = formCard('رسالة جديدة', [
-            { key: 'kind', label: 'الجمهور', type: 'select',
-              options: [['single', 'عميل واحد من عملائك'],
-                ['segment', 'شريحة حسب حالة العميل المحتمل'],
-                ['all', 'كل عملائك وعملائك المحتملين']] },
-            { key: 'to_addr', label: 'بريد العميل (لرسالة فردية)', ltr: true },
-            { key: 'segment_status', label: 'حالة الشريحة', type: 'select',
-              options: [['new', 'جديد'], ['contacted', 'تم التواصل'],
-                ['qualified', 'مؤهل'], ['converted', 'تحوّل لعميل']] },
-            { key: 'subject', label: 'العنوان', wide: true },
-            { key: 'body_text', label: 'نص الرسالة', type: 'textarea', wide: true },
-          ], 'إرسال', async (v) => {
-            if (!v.subject || !v.body_text) throw new Error('أدخل العنوان ونص الرسالة.');
-            const r = await api('POST', '/api/app/emails', v);
-            toast(`أُرسلت إلى ${num(r.sent)} من ${num(r.recipients)}.`); route();
-          }, 'المستلمون دائمًا من عملائك وعملائك المحتملين المسجلين عندك فقط.');
-          clear(formWrap).appendChild(card);
-        };
-        wrap.appendChild(toolbar(h('button', { class: 'btn primary', type: 'button',
-          onclick: compose }, icon('plus'), 'رسالة جديدة')));
-        wrap.appendChild(formWrap);
-        wrap.appendChild(h('h2', { class: 'sec-h' }, 'الحملات'));
-        wrap.appendChild((d.campaigns || []).length
-          ? dataTable(['الحملة', 'العنوان', 'الجمهور', 'المستلمون', 'الحالة', 'الوقت'],
-            d.campaigns.map(c => h('tr', null,
-              td('الحملة', h('b', null, c.name)), td('العنوان', c.subject),
-              td('الجمهور', { single: 'فردية', segment: 'شريحة', all: 'الكل' }[c.kind] || c.kind),
-              td('المستلمون', num(c.recipients)), td('الحالة', statusBadge(c.status)),
-              td('الوقت', fmtDate(c.created_at)))))
-          : emptyCard('mail', 'لا حملات بعد', 'أول رسالة ترسلها تظهر حملتها هنا.'));
-        wrap.appendChild(h('h2', { class: 'sec-h' }, 'الرسائل'));
-        wrap.appendChild((d.items || []).length
-          ? dataTable(['إلى', 'العنوان', 'الحالة', 'آخر حدث', 'الوقت'],
-            d.items.map(m => h('tr', null,
-              td('إلى', h('span', { dir: 'ltr' }, m.to_addr),
-                m.to_name ? h('div', { class: 'small muted' }, m.to_name) : null),
-              td('العنوان', m.subject), td('الحالة', statusBadge(m.status)),
-              td('آخر حدث', m.last_event || '—'), td('الوقت', fmtDate(m.created_at)))))
-          : emptyCard('mail', 'لا رسائل بعد', 'رسائلك لعملائك تظهر هنا بحالتها.'));
-      };
-      main.appendChild(wrap);
-      await draw();
-      return null;
-    });
+    if (ctGate('emails')) return;
+    dirtyCheck = null;
+    const qs = new URLSearchParams(location.hash.split('?')[1] || '');
+    const days = qs.get('days') || '30'; const state = qs.get('state') || ''; const tab = qs.get('tab') || 'messages';
+    const go = (k, v) => { const q = new URLSearchParams(location.hash.split('?')[1] || ''); if (v) q.set(k, v); else q.delete(k); location.hash = '#/emails?' + q.toString(); };
+    const [o, list, camps] = await Promise.all([api('GET', `/api/app/emails/overview?days=${days}`), api('GET', `/api/app/emails?limit=100${state ? '&state=' + state : ''}`), api('GET', '/api/app/emails/campaigns')]);
+    const main = shell('المراسلات بالبريد', null, [emCanWrite() ? h('a', { class: 'btn primary', href: '#/emails/new' }, icon('send'), 'رسالة جديدة') : null]);
+    const per = h('select', { class: 'em-per', onchange: (e) => go('days', e.target.value) }, [['7', 'آخر 7 أيام'], ['30', 'آخر 30 يوماً'], ['90', 'آخر 90 يوماً'], ['365', 'آخر سنة']].map(([v, l]) => h('option', { value: v, selected: v === days }, l)));
+    const T0 = o.totals;
+    const sub = { sent: 'رسائل الحملات والطلبات', delivered: pct(T0.delivered, T0.sent) + ' من المرسلة', opened: pct(T0.opened, T0.delivered || T0.sent) + ` · ${num(T0.opens)} مرة فتح`,
+      clicked: pct(T0.clicked, T0.opened) + ' ممن فتحوا', replies: 'ردود على الطلبات ومركز المراسلات', delayed: 'تأخرت ولو وصلت بعدها', bounced: pct(T0.bounced, T0.sent) + ' من المرسلة',
+      complained: 'علّموا الرسالة كمزعجة', suppressed: 'العنوان في قائمة حظر Resend', scheduled: 'جُدولت لدى Resend قبل إرسالها', failed: 'لم يقبلها Resend أو فشل تسليمها', unsubscribed: 'من رابط الإلغاء أو الشكوى' };
+    if (o.sender && !o.sender.configured) main.appendChild(h('div', { class: 'alert warn' }, 'إرسال البريد غير مهيأ من إدارة المنصة حاليًا؛ رسائلك تُحفظ هنا بحالة «تخطّي» ولا تصل عملاءك حتى يُفعَّل الإرسال.'));
+    main.appendChild(h('section', { class: 'em-hero' },
+      h('div', { class: 'em-hero-h' }, h('div', null, h('small', null, 'أداء البريد'), h('h2', null, `${num(T0.sent)} رسالة · فتح ${pct(T0.opened, T0.delivered || T0.sent)}`)), h('span', { class: 'spacer' }), per),
+      h('div', { class: 'em-kpis' }, EMK.map(([k, l, ic]) => h('div', { class: 'em-kpi' + (['bounced', 'complained', 'suppressed', 'failed'].includes(k) && T0[k] ? ' bad' : k === 'delayed' && T0[k] ? ' warn' : '') },
+        h('span', { class: 'em-kpi-ic' }, icon(ic)), h('small', null, l), h('b', null, num(T0[k] || 0)), h('em', null, sub[k])))),
+      o.daily.length ? h('div', { class: 'em-chart' }, h('small', null, 'آخر 14 يوماً: المرسلة والمفتوحة'), h('div', { class: 'em-bars' }, (() => { const mx = Math.max(1, ...o.daily.map(d => d.sent));
+        return o.daily.map(d => h('div', { class: 'em-bar', title: `${d.day}: ${d.sent} مرسلة · ${d.opened} مفتوحة` }, h('progress', { class: 'em-b-s', max: mx, value: d.sent }), h('progress', { class: 'em-b-o', max: mx, value: d.opened }), h('span', null, d.day.slice(8)))); })())) : null));
+    const tabs = h('div', { class: 'tabs cp-tabs' }, [['messages', 'الرسائل', list.total], ['campaigns', 'الحملات الجماعية', camps.items.length]].map(([k, l, n]) =>
+      h('button', { type: 'button', class: tab === k ? 'on' : null, onclick: () => go('tab', k === 'messages' ? '' : k) }, l, h('span', { class: 'cp-n' }, num(n)))));
+    main.appendChild(tabs);
+    if (tab === 'campaigns') {
+      main.appendChild(camps.items.length ? h('div', { class: 'em-camps' }, camps.items.map(c => h('a', { class: 'card em-camp', href: `#/emails/campaigns/${c.id}` },
+        h('div', { class: 'row' }, h('b', null, c.name), h('span', { class: 'spacer' }), h('span', { class: 'badge' }, EM_KIND[c.kind])),
+        h('div', { class: 'small muted' }, `${fmtDate(c.created_at)} · ${c.created_by} · ${num(c.recipients)} مستلم`),
+        h('div', { class: 'em-camp-k' }, [['أُرسلت', c.stats.sent], ['وصلت', pct(c.stats.delivered, c.stats.sent)], ['فُتحت', pct(c.stats.opened, c.stats.delivered || c.stats.sent)], ['ضغطوا', pct(c.stats.clicked, c.stats.opened)],
+          ['ارتدّت', c.stats.bounced], ['تأخرت', c.stats.delayed], ['محظورة', c.stats.suppressed], ['جُدولت', c.stats.scheduled]]
+          .map(([k, v]) => h('div', null, h('small', null, k), h('b', null, typeof v === 'number' ? num(v) : v))))))) : h('div', { class: 'card' }, emptyState('speakerphone', 'لا توجد حملات جماعية بعد', 'ابدأ من «رسالة جديدة» واختر فئة أو كل العملاء، وستمر بمراجعة المسودة قبل الإرسال.', emCanWrite() ? h('a', { class: 'btn primary sm', href: '#/emails/new' }, icon('send'), 'رسالة جديدة') : null)));
+      return;
+    }
+    main.appendChild(filterChips([['', 'الكل'], ['delivered', 'وصلت'], ['opened', 'فُتحت'], ['unopened', 'لم تُفتح'], ['clicked', 'ضغطوا رابطاً'], ['delayed', 'تأخر تسليمها'],
+      ['bounced', 'ارتدّت أو فشلت'], ['complained', 'شكاوى'], ['suppressed', 'محظورة لدى Resend'], ['scheduled', 'جُدولت']]
+      .map(([k, l]) => ({ label: l, active: state === k, onClick: () => go('state', k) })), 'تصفية الرسائل حسب حالة التسليم'));
+    main.appendChild(list.items.length ? h('div', { class: 'card em-list' }, list.items.map(emailRow))
+      : h('div', { class: 'card' }, emptyState('mail', 'لا توجد رسائل هنا', state ? 'لا رسائل بهذه الحالة في الفترة المعروضة. جرّب تصفية أخرى.' : 'عندما ترسل رسالة من مركز المراسلات تظهر هنا مع حالة تسليمها وفتحها.')));
+  }
+  async function viewEmailCampaign(id) {
+    if (ctGate('emails')) return;
+    dirtyCheck = null;
+    const [c, list] = await Promise.all([api('GET', `/api/app/emails/campaigns/${id}`), api('GET', `/api/app/emails?campaign=${id}&limit=200`)]);
+    const main = shell(c.name, null, [h('a', { class: 'btn', href: '#/emails?tab=campaigns' }, icon('arrow-right'), 'كل الحملات')]);
+    const s = c.stats;
+    main.appendChild(h('section', { class: 'em-hero' },
+      h('div', { class: 'em-hero-h' }, h('div', null, h('small', null, `${EM_KIND[c.kind]} · ${fmtDate(c.created_at)} · ${c.created_by}`), h('h2', null, c.subject)), h('span', { class: 'spacer' }),
+        h('span', { class: 'badge' }, c.status === 'sending' ? `قيد الإرسال · بقي ${num(s.queued)}` : c.status === 'sent' ? 'اكتمل الإرسال' : c.status === 'skipped' ? 'لم يُرسل: البريد غير مهيأ' : 'فشل الإرسال')),
+      h('div', { class: 'em-kpis' }, [['المستلمون', c.recipients, 'users'], ['أُرسلت', s.sent, 'send'], ['وصلت', s.delivered, 'checks', pct(s.delivered, s.sent)], ['فُتحت', s.opened, 'mail-opened', pct(s.opened, s.delivered || s.sent)],
+        ['ضغطوا', s.clicked, 'hand-click', pct(s.clicked, s.opened)], ['تأخر تسليمها', s.delayed, 'clock'], ['ارتدّت', s.bounced, 'mail-x'], ['شكاوى', s.complained, 'alert-triangle'],
+        ['محظورة لدى Resend', s.suppressed, 'circle-x'], ['جُدولت', s.scheduled, 'calendar'], ['فشل إرسالها', s.failed, 'mail-x'], ['تُخطّوا (ألغوا الاشتراك)', s.skipped, 'circle-x']]
+        .map(([l, v, ic, sub]) => h('div', { class: 'em-kpi' }, h('span', { class: 'em-kpi-ic' }, icon(ic)), h('small', null, l), h('b', null, num(v || 0)), sub ? h('em', null, sub) : null)))));
+    main.appendChild(h('div', { class: 'card' }, h('h3', null, icon('mail'), ' نص الرسالة'), h('div', { class: 'pre em-body' }, c.body), c.cta ? h('div', { class: 'small muted' }, 'زر: ', c.cta.label, ' · ', h('span', { class: 'ltr' }, c.cta.url)) : null));
+    main.appendChild(h('h3', null, 'المستلمون'), h('div', { class: 'card em-list rq-scroll' }, list.items.map(emailRow)));
+  }
+  async function viewEmail(key) {
+    if (ctGate('emails')) return;
+    dirtyCheck = null;
+    const m = await api('GET', `/api/app/emails/${key}`);
+    const L = m.lead; const d = m.delivery || {};
+    const main = shell('تفاصيل الرسالة', null, [h('a', { class: 'btn', href: '#/emails' }, icon('arrow-right'), 'كل الرسائل')]);
+    const state = m.status === 'skipped' ? ['bad', m.error === 'unsubscribed' ? 'لم تُرسل: ألغى الاشتراك' : 'لم تُرسل: البريد غير مهيأ'] : d.suppressed_at ? ['bad', 'محظورة لدى Resend'] : d.bounced || m.status === 'failed' ? ['bad', 'لم تصل'] : d.complained_at ? ['bad', 'علّمها كمزعجة'] : d.clicked_at ? ['ok', 'ضغط رابطاً'] : d.opened_at ? ['ok', 'فتحها العميل'] : d.delivered_at ? ['ok', 'وصلت'] : d.delayed_at ? ['', 'تأخر التسليم'] : d.scheduled_at && !d.sent_at ? ['', 'مجدولة لدى Resend'] : m.status === 'queued' ? ['', 'في الطابور'] : ['', 'أُرسلت'];
+    main.appendChild(h('section', { class: 'rq-hero em-mhero' },
+      h('div', { class: 'rq-hero-top' }, h('span', { class: 'rq-av lg' }, icon('mail')),
+        h('div', { class: 'rq-hero-id' }, h('div', { class: 'rq-hero-ref' }, m.request ? `رد على الطلب ${m.request.ref_code}` : m.campaign && m.campaign.kind !== 'single' ? `حملة: ${m.campaign.name}` : 'رسالة مباشرة من مركز المراسلات'), h('h2', null, m.subject)),
+        h('span', { class: 'spacer' }), h('span', { class: 'badge em-state ' + state[0] }, state[1])),
+      h('div', { class: 'rq-hero-meta' },
+        h('div', null, h('small', null, 'إلى'), h('span', { class: 'ltr mono' }, m.to)), h('div', null, h('small', null, 'أرسلها'), h('span', null, m.by || '—')),
+        h('div', null, h('small', null, 'وقت الإرسال'), h('span', null, fmtDate(m.at))), h('div', null, h('small', null, 'ردود بعدها'), h('span', null, m.request ? num(m.replies) : '—')))));
+    const left = h('div', { class: 'rq-main' }); const right = h('aside', { class: 'rq-side' });
+    main.appendChild(h('div', { class: 'rq-layout' }, left, right));
+    // tracking tiles
+    const tm = (v) => (v ? fmtDate(v) : '—');
+    left.appendChild(h('div', { class: 'card' }, h('h3', null, icon('route-2'), ' تتبع الرسالة'),
+      h('div', { class: 'rq-tiles em-track' },
+        h('div', { class: 'rq-tile' }, h('span', { class: 'rq-tile-ic' }, icon('checks')), h('div', null, h('small', null, 'الوصول'), h('b', null, d.delivered_at ? 'وصلت' : d.bounced ? 'ارتدّت' : '—'), h('em', null, tm(d.delivered_at || (d.bounced && d.bounced.at))))),
+        h('div', { class: 'rq-tile' }, h('span', { class: 'rq-tile-ic' }, icon('mail-opened')), h('div', null, h('small', null, 'مرات الفتح'), h('b', null, num(d.opens || 0)), h('em', null, d.opened_at ? 'أول فتح ' + tm(d.opened_at) : 'لم تُفتح بعد'))),
+        h('div', { class: 'rq-tile' }, h('span', { class: 'rq-tile-ic' }, icon('hand-click')), h('div', null, h('small', null, 'روابط ضغطها'), h('b', null, num((d.clicks || []).length)), h('em', null, d.clicked_at ? 'أول ضغطة ' + tm(d.clicked_at) : '—'))),
+        h('div', { class: 'rq-tile' }, h('span', { class: 'rq-tile-ic' }, icon('alert-triangle')), h('div', null, h('small', null, 'مشاكل'), h('b', null, d.suppressed_at ? 'محظورة لدى Resend' : d.bounced ? 'ارتداد' : d.complained_at ? 'شكوى' : d.failed ? 'فشل' : d.delayed_at ? 'تأخير' + (d.delivered_at ? ' ثم وصلت' : '') : d.scheduled_at && !d.sent_at ? 'مجدولة' : 'لا يوجد'),
+          h('em', null, (d.bounced && d.bounced.message) || (d.failed && d.failed.reason) || m.error || '')))),
+      (d.clicks || []).length ? h('div', { class: 'em-links' }, h('small', null, 'الروابط التي ضغطها'), d.clicks.map(c => h('div', { class: 'em-link' }, icon('external-link'), h('a', { class: 'ltr', href: c.link, target: '_blank', rel: 'noopener' }, c.link), h('span', { class: 'small muted' }, tm(c.at))))) : null));
+    const EV = { 'email.sent': ['أُرسلت من Resend', 'send'], 'email.delivered': ['وصلت إلى بريد العميل', 'checks'], 'email.opened': ['فتح الرسالة', 'mail-opened'], 'email.clicked': ['ضغط رابطاً', 'hand-click'],
+      'email.bounced': ['ارتدّت', 'mail-x'], 'email.complained': ['علّمها كمزعجة', 'alert-triangle'], 'email.delivery_delayed': ['تأخر التسليم', 'clock'], 'email.failed': ['فشل الإرسال', 'mail-x'], 'email.suppressed': ['محظور لدى Resend', 'circle-x'], 'email.scheduled': ['جُدولت', 'calendar'] };
+    left.appendChild(h('div', { class: 'card' }, h('h3', null, icon('history'), ' كل الأحداث'),
+      m.events.length ? h('ol', { class: 'rq-tl rq-scroll' }, m.events.slice().reverse().map(e => { const k = EV[e.type] || [e.type, 'point'];
+        return h('li', { class: 'rq-ev em-ev-' + e.type.split('.')[1] }, h('span', { class: 'rq-ev-ic' }, icon(k[1])),
+          h('div', null, h('div', null, h('b', null, k[0]), ' ', h('span', { class: 'small muted' }, fmtDate(e.at))),
+            e.link ? h('div', { class: 'small ltr' }, e.link) : null, e.reason ? h('div', { class: 'small text-danger' }, e.reason) : null, e.ua ? h('div', { class: 'small muted ltr' }, e.ua) : null)); }))
+        : h('p', { class: 'small muted' }, m.provider_id ? 'لم تصل أحداث تتبع لهذه الرسالة بعد.' : m.status === 'skipped' ? 'هذه الرسالة لم تُرسل لأن إرسال البريد غير مهيأ بعد.' : 'هذه الرسالة لم تُسلّم إلى مزود البريد.')));
+    left.appendChild(h('div', { class: 'card' }, h('h3', null, icon('eye'), ' الرسالة كما وصلت للعميل'), h('iframe', { class: 'em-frame', src: `/api/app/emails/${key}/html`, title: 'معاينة الرسالة', sandbox: 'allow-same-origin' })));
+    // customer card
+    if (L) right.appendChild(h('div', { class: 'card em-cust' },
+      h('div', { class: 'em-cust-h' }, h('span', { class: 'rq-av lg' }, initials(L.name)), h('div', null, h('b', null, L.name || L.email), L.company ? h('div', { class: 'small muted' }, L.company) : null)),
+      h('dl', { class: 'rq-kv' }, [['الملف', h('a', { class: 'mono', href: `#/leads/${L.id}` }, L.ref_code)], ['الحالة', leadBadge(L.status)], ['البريد', h('span', { class: 'ltr mono' }, L.email || '—')], ['الجوال', L.phone ? h('a', { class: 'ltr mono', href: 'tel:' + L.phone }, L.phone) : '—'],
+        ['الطلبات', num(L.requests)], ['أول تواصل', fmtDate(L.created_at).split('،')[0]]].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
+      L.unsubscribed_at ? h('div', { class: 'msg err small' }, `ألغى الاشتراك ${ago(L.unsubscribed_at)}: لا تصله الحملات الجماعية.`) : null,
+      h('div', { class: 'em-cust-a' }, h('a', { class: 'btn w-100', href: `#/leads/${L.id}` }, icon('user-search'), 'ملف العميل'),
+        emCanWrite() && L.email ? h('a', { class: 'btn primary w-100', href: `#/emails/new?lead=${L.id}` }, icon('send'), 'رسالة جديدة له') : null)));
+    right.appendChild(h('div', { class: 'card' }, h('h3', null, 'تفاصيل الإرسال'),
+      h('dl', { class: 'rq-kv' }, [['المصدر', m.request ? h('a', { href: `#/orders/${m.request.id}` }, `طلب ${m.request.ref_code}`) : m.campaign && m.campaign.kind !== 'single' ? h('a', { href: `#/emails/campaigns/${m.campaign.id}` }, m.campaign.name) : 'رسالة مباشرة'],
+        ['آخر حدث', m.last_event ? (EV[m.last_event] || [m.last_event])[0] : '—'], ['معرّف مزود البريد', m.provider_id ? h('span', { class: 'mono small ltr' }, m.provider_id) : '—']].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)]))));
+  }
+  async function viewEmailNew() {
+    if (ctGate('emails')) return;
+    const qs = new URLSearchParams(location.hash.split('?')[1] || '');
+    const main = shell('رسالة جديدة', null, [h('a', { class: 'btn', href: '#/emails' }, icon('arrow-right'), 'المراسلات')]);
+    const v = { kind: qs.get('lead') ? 'single' : 'segment', lead_id: qs.get('lead') ? Number(qs.get('lead')) : null, statuses: [], lang: 'ar' };
+    const count = h('div', { class: 'em-count' }); const frame = h('iframe', { class: 'em-frame', title: 'معاينة', sandbox: 'allow-same-origin' });
+    const subj = h('input', { type: 'text', maxlength: 180, placeholder: 'عنوان الرسالة' });
+    const body = h('textarea', { rows: 10, placeholder: 'مرحباً {{name}}،\n\nاكتب رسالتك هنا. كل سطر فارغ يبدأ فقرة جديدة.' });
+    const ctaL = h('input', { type: 'text', maxlength: 60, placeholder: 'نص الزر (اختياري)' }); const ctaU = h('input', { type: 'url', class: 'ltr', placeholder: 'https://orbit.nx.sa/...' });
+    const lang = h('select', null, h('option', { value: 'ar' }, 'عربي'), h('option', { value: 'en' }, 'English'));
+    let tm = null;
+    const refresh = () => { clearTimeout(tm); tm = setTimeout(async () => {
+      const q = new URLSearchParams({ subject: subj.value, body: body.value, lang: lang.value, kind: v.kind, cta_label: ctaL.value, cta_url: ctaU.value });
+      frame.src = '/api/app/emails/preview?' + q.toString();
+      const a = new URLSearchParams({ kind: v.kind }); if (v.kind === 'single') a.set('lead_id', v.lead_id || 0);
+      if (v.kind === 'segment') { if (v.statuses.length) a.set('statuses', v.statuses.join(',')); ['source', 'converted', 'from', 'to'].forEach(k => { if (v[k]) a.set(k, v[k]); }); }
+      clear(count);
+      if (v.kind === 'single' && !v.lead_id) { count.append('اختر العميل أولاً.'); return; }
+      try { const r = await api('GET', '/api/app/emails/audience?' + a.toString()); v.count = r.count;
+        count.append(...[h('b', null, num(r.count)), ' مستلم', r.sample.length && v.kind !== 'single' ? h('div', { class: 'small muted' }, 'منهم: ', r.sample.map(x => x.name || x.email).join('، ')) : null,
+          v.kind !== 'single' && r.opted_out ? h('div', { class: 'small muted' }, `لا يشمل ${num(r.opted_out)} ألغوا الاشتراك.`) : null].filter(Boolean));
+      } catch (e) { v.count = 0; count.append(h('span', { class: 'text-danger' }, e.message)); }
+    }, 350); };
+    [subj, body, ctaL, ctaU].forEach(x => x.addEventListener('input', refresh)); lang.addEventListener('change', refresh);
+    // audience
+    const audBox = h('div');
+    const seg = h('div', { class: 'em-seg' }, [['single', 'عميل محدد', 'user-search'], ['segment', 'فئة من العملاء', 'filter'], ['all', 'كل العملاء', 'users']].map(([k, l, ic]) =>
+      h('button', { type: 'button', class: v.kind === k ? 'on' : null, 'data-k': k, onclick: () => { v.kind = k; [...seg.children].forEach(b => b.classList.toggle('on', b.dataset.k === k)); drawAud(); refresh(); } }, icon(ic), l)));
+    const drawAud = async () => {
+      clear(audBox);
+      if (v.kind === 'single') {
+        const pick = h('div', { class: 'em-pick' }); const q = h('input', { type: 'search', placeholder: 'ابحث بالاسم أو البريد أو الجوال' });
+        const showChosen = async () => { clear(pick); if (!v.lead_id) return; try { const l = await api('GET', `/api/app/leads/${v.lead_id}`); pick.append(h('div', { class: 'em-chosen' }, h('span', { class: 'rq-av' }, initials(l.name)), h('div', null, h('b', null, l.name || '—'), h('div', { class: 'small mono' }, l.email || 'بدون بريد')))); } catch (_) {} };
+        let t2 = null; q.addEventListener('input', () => { clearTimeout(t2); t2 = setTimeout(async () => { if (q.value.trim().length < 2) return; const r = await api('GET', `/api/app/leads?q=${encodeURIComponent(q.value.trim())}&limit=8`); clear(pick);
+          r.items.filter(x => x.email).forEach(x => pick.append(h('button', { type: 'button', class: 'em-opt', onclick: () => { v.lead_id = x.id; q.value = ''; showChosen(); refresh(); } }, h('b', null, x.name || x.email), ' ', h('span', { class: 'small mono muted' }, x.email)))); }, 300); });
+        audBox.append(q, pick); showChosen();
+      } else if (v.kind === 'segment') {
+        const ST = ['new', 'contacted', 'qualified', 'unqualified', 'converted', 'lost'];
+        audBox.append(h('div', { class: 'small muted' }, 'حالة العميل'), h('div', { class: 'em-chips' }, ST.map(s => h('button', { type: 'button', class: 'chip' + (v.statuses.includes(s) ? ' on' : ''), onclick: (e) => { v.statuses = v.statuses.includes(s) ? v.statuses.filter(x => x !== s) : [...v.statuses, s]; e.target.classList.toggle('on'); refresh(); } }, CRM_T.status[s] || s))),
+          h('div', { class: 'grid2' },
+            h('label', { class: 'f' }, h('span', null, 'المصدر'), h('select', { onchange: (e) => { v.source = e.target.value; refresh(); } }, h('option', { value: '' }, 'الكل'), Object.entries(CRM_T.source).map(([k, l]) => h('option', { value: k }, l)))),
+            h('label', { class: 'f' }, h('span', null, 'تحول لعميل'), h('select', { onchange: (e) => { v.converted = e.target.value; refresh(); } }, h('option', { value: '' }, 'الكل'), h('option', { value: 'yes' }, 'نعم'), h('option', { value: 'no' }, 'لا'))),
+            h('label', { class: 'f' }, h('span', null, 'سجّل من تاريخ'), h('input', { type: 'date', onchange: (e) => { v.from = e.target.value; refresh(); } })),
+            h('label', { class: 'f' }, h('span', null, 'إلى تاريخ'), h('input', { type: 'date', onchange: (e) => { v.to = e.target.value; refresh(); } }))));
+      } else audBox.append(h('p', { class: 'small muted' }, 'كل من ترك بريداً، عدا من ألغى الاشتراك أو صُنّف مزعجاً. الرسائل الجماعية فيها رابط إلغاء اشتراك تلقائياً.'));
+    };
+    // Email draft review (owner 6.128): sending always passes through a
+    // review step — recipient summary, editable subject/body synced back to
+    // the compose form, and a live preview panel — then the existing
+    // POST /emails send. Nothing is sent from the compose form directly.
+    const sendBtn = h('button', { class: 'btn primary', type: 'button', onclick: () => {
+      if (!subj.value.trim() || !body.value.trim()) { toast('اكتب العنوان ونص الرسالة', true); return; }
+      if (!v.count) { toast('لا يوجد مستلمون لهذا الاختيار', true); return; }
+      const dSubj = h('input', { type: 'text', maxlength: 180, value: subj.value, 'aria-label': 'عنوان المسودة' });
+      const dBody = h('textarea', { rows: 9, value: body.value, 'aria-label': 'نص المسودة' });
+      const dFrame = h('iframe', { class: 'em-frame nx-draft-frame', title: 'معاينة المسودة', sandbox: 'allow-same-origin' });
+      let dtm = null;
+      const paintDraft = () => { clearTimeout(dtm); dtm = setTimeout(() => {
+        const q = new URLSearchParams({ subject: dSubj.value, body: dBody.value, lang: lang.value, kind: v.kind, cta_label: ctaL.value, cta_url: ctaU.value });
+        dFrame.src = '/api/app/emails/preview?' + q.toString();
+      }, 250); };
+      const sync = () => { subj.value = dSubj.value; body.value = dBody.value; refresh(); paintDraft(); };
+      dSubj.addEventListener('input', sync); dBody.addEventListener('input', sync); paintDraft();
+      const who = v.kind === 'single' ? 'عميل واحد محدد' : v.kind === 'segment' ? 'فئة من العملاء' : 'كل العملاء';
+      const dlg = dialog('مراجعة المسودة قبل الإرسال', [
+        h('div', { class: 'nx-draft-meta' }, icon('users'),
+          h('span', null, h('b', null, `${num(v.count)} مستلم`), ` · ${who} · ${lang.value === 'ar' ? 'العربية' : 'English'}`),
+          v.kind !== 'single' ? h('span', { class: 'small muted' }, 'لا يمكن التراجع بعد الإرسال، ومن ألغوا الاشتراك مستبعدون تلقائياً.') : null),
+        h('div', { class: 'nx-draft-grid' },
+          h('div', { class: 'nx-draft-edit' },
+            h('label', { class: 'f' }, h('span', null, 'العنوان'), dSubj),
+            h('label', { class: 'f' }, h('span', null, 'النص'), dBody,
+              h('small', null, 'أي تعديل هنا ينعكس في نموذج الرسالة والمعاينة فوراً، ولا يُرسل شيء حتى تضغط «إرسال الآن».'))),
+          h('div', { class: 'nx-draft-prev' }, h('h3', null, icon('eye'), ' معاينة كما تصل للعميل'), dFrame)),
+      ], async () => {
+        if (!dSubj.value.trim() || !dBody.value.trim()) { toast('اكتب العنوان ونص الرسالة', true); return null; }
+        sendBtn.disabled = true;
+        const payload = { kind: v.kind, lead_id: v.lead_id, subject: dSubj.value, body: dBody.value, lang: lang.value, statuses: v.statuses, source: v.source, converted: v.converted, from: v.from, to: v.to,
+          cta: ctaU.value ? { url: ctaU.value, label: ctaL.value } : undefined };
+        const foot = dlg.querySelector('.dlg-foot');
+        const okBtn = foot && foot.querySelector('.btn.primary');
+        let slot = foot && foot.querySelector('.em-send-err');
+        if (slot) slot.textContent = '';
+        if (okBtn) okBtn.disabled = true;
+        let r = null;
+        try {
+          r = await api('POST', '/api/app/emails', payload);
+          toast(v.kind === 'single' ? 'أُرسلت الرسالة' : 'بدأ الإرسال');
+        } catch (e) {
+          sendBtn.disabled = false;
+          if (okBtn) okBtn.disabled = false;
+          if (foot && !slot) {
+            slot = h('span', { class: 'em-send-err small text-danger', role: 'alert' });
+            foot.insertBefore(slot, okBtn);
+          }
+          if (slot) slot.textContent = emErrText(e);
+          return null;
+        }
+        location.hash = r.single ? `#/emails/e${r.single}` : `#/emails/campaigns/${r.id}`;
+        return r;
+      }, 'إرسال الآن');
+      dlg.classList.add('wide');
+    } }, icon('send'), 'مراجعة وإرسال');
+    main.appendChild(h('div', { class: 'em-compose' },
+      h('div', { class: 'em-form' },
+        h('div', { class: 'card' }, h('h3', null, icon('users'), ' إلى من؟'), seg, audBox, count),
+        h('div', { class: 'card' }, h('h3', null, icon('mail'), ' الرسالة'),
+          h('div', { class: 'grid2' }, h('label', { class: 'f' }, h('span', null, 'العنوان'), subj), h('label', { class: 'f' }, h('span', null, 'اللغة'), lang)),
+          h('label', { class: 'f' }, h('span', null, 'النص'), body, h('small', null, 'اكتب {{name}} ليظهر اسم كل عميل. الرد على الرسالة يصل لبريد الاستقبال في الإعدادات.')),
+          h('div', { class: 'grid2' }, h('label', { class: 'f' }, h('span', null, 'زر في الرسالة (اختياري)'), ctaL), h('label', { class: 'f' }, h('span', null, 'رابط الزر'), ctaU)),
+          h('div', { class: 'row' }, h('span', { class: 'spacer' }), sendBtn))),
+      h('div', { class: 'em-preview card' }, h('h3', null, icon('eye'), ' معاينة كما تصل للعميل'), frame)));
+    drawAud(); refresh();
   }
 
-  async function viewForms() {
-    await section('forms', 'النماذج',
-      'نماذجك المخصصة بحقولك، وردود كل نموذج محفوظة عندك.',
-      null, async (main) => {
-      const d = await api('GET', '/api/app/forms');
-      const items = itemsOf(d);
-      const formWrap = h('div');
-      const showForm = (f) => {
-        const fieldsText = f ? (f.fields || []).map(x =>
-          `${x.label} | ${x.type}${x.required ? ' | مطلوب' : ''}`).join('\n') : '';
-        const { card } = formCard(f ? `تحرير: ${f.name}` : 'نموذج جديد', [
-          { key: 'name', label: 'اسم النموذج', value: f && f.name, wide: true },
-          { key: 'key', label: 'المفتاح الإنجليزي', value: f && f.key, ltr: true,
-            hint: 'حروف إنجليزية صغيرة وشرطات.' },
-          { key: 'fields_text', label: 'الحقول (سطر لكل حقل: الاسم | النوع | مطلوب)',
-            type: 'textarea', wide: true, value: fieldsText,
-            hint: 'الأنواع: text, email, phone, textarea, select, number. مثال: الاسم | text | مطلوب' },
-          { key: 'submit_label', label: 'نص زر الإرسال', value: f && f.settings && f.settings.submit_label },
-          { key: 'success_message', label: 'رسالة النجاح', value: f && f.settings && f.settings.success_message, wide: true },
-          { key: 'status', label: 'الحالة', type: 'select', value: (f && f.status) || 'active',
-            options: [['active', 'نشط'], ['archived', 'مؤرشف']] },
-        ], 'حفظ النموذج', async (v) => {
-          const fields = String(v.fields_text || '').split('\n').map((line, i) => {
-            const [label, type, req] = line.split('|').map(x => (x || '').trim());
-            return { key: `f${i + 1}`, label, type: type || 'text',
-              required: /مطلوب|required/.test(req || '') };
-          }).filter(x => x.label);
-          if (!v.name || !fields.length) throw new Error('أدخل الاسم وحقلًا واحدًا على الأقل.');
-          await api('PUT', '/api/app/forms', { id: f && f.id, name: v.name, key: v.key,
-            fields, submit_label: v.submit_label, success_message: v.success_message,
-            status: v.status });
-          toast('حُفظ النموذج.'); route();
-        });
-        clear(formWrap).appendChild(card); card.scrollIntoView({ behavior: 'smooth' });
-      };
-      main.appendChild(toolbar(h('button', { class: 'btn primary', type: 'button',
-        onclick: () => showForm(null) }, icon('plus'), 'نموذج جديد')));
-      main.appendChild(formWrap);
-      if (d.inquiry_form) {
-        main.appendChild(h('div', { class: 'card' },
-          h('div', { class: 'row' }, icon('forms'),
-            h('b', { class: 'grow' }, d.inquiry_form.name),
-            h('span', { class: 'badge ok' }, `${num(d.inquiry_form.submissions)} رد`)),
-          h('p', { class: 'small muted' }, d.inquiry_form.note_ar),
-          h('a', { class: 'btn sm', href: '#/orders' }, 'عرض الاستفسارات')));
+  // ==================== forms parity: copied from the admin panel ====================
+  // viewForms/viewForm below are the admin pages themselves (same table,
+  // create dialog, schema field editor, button places and workflow), copied
+  // because admin.js is not loaded here. Only the API base (/api/app/forms*),
+  // shell() arity and tenant wording differ. Named tenant additions after
+  // the admin editor, in order: preview + public page link, replies list,
+  // and an activate button beside archive (admin reactivates by saving).
+  // Super-admin exclusions: landing-page form standard and lead_form
+  // binding are platform machinery; a tenant form binds by its page link.
+  const FORM_LABELS = {
+    label: 'النص الظاهر', value: 'القيمة', key: 'المفتاح', type: 'النوع',
+    required: 'إلزامي', placeholder: 'نص توضيحي داخل الحقل', help: 'مساعدة',
+    options: 'الخيارات', min: 'الحد الأدنى', max: 'الحد الأعلى',
+    max_length: 'أقصى طول', width: 'العرض', show_if: 'إظهار بشرط',
+    field: 'الحقل', equals: 'يساوي', consent_text: 'نص الموافقة',
+    submit_label: 'نص زر الإرسال', success_message: 'رسالة النجاح',
+    success_title: 'عنوان رسالة النجاح', thank_you_path: 'صفحة الشكر',
+    notify_emails: 'بريد إضافي للتنبيه', interest: 'المنتج / الخدمة المطلوبة',
+  };
+  const formLabelOf = (k) => (FORM_LABELS[k] ? `${FORM_LABELS[k]} (${k})` : k);
+  // Admin schema-driven field editor (admin.js field()), same markup/order:
+  // enum select, boolean check, number, string/textarea by maxLength,
+  // object fieldset, array with move up/down/delete/add.
+  function formSchemaField(schema, key, get, set, required) {
+    schema = schema || {};
+    const type = Array.isArray(schema.type)
+      ? (schema.type.includes('string') ? 'string' : schema.type[0]) : schema.type;
+    const hint = schema.description ? h('small', null, schema.description) : null;
+    const title = formLabelOf(key) + (required ? ' *' : '');
+    if (schema.enum) {
+      const sel = h('select', { onchange: () => set(sel.value === '' ? undefined : sel.value) },
+        h('option', { value: '' }, '—'), schema.enum.map(v => h('option', { value: v }, String(v))));
+      sel.value = get() == null ? '' : String(get());
+      return h('label', { class: 'f' }, h('span', null, title), sel, hint);
+    }
+    if (type === 'boolean') {
+      const cb = h('input', { type: 'checkbox', checked: !!get(), onchange: () => set(cb.checked) });
+      return h('label', { class: 'check' }, cb, h('span', null, title));
+    }
+    if (type === 'integer' || type === 'number') {
+      const inp = h('input', { type: 'number', value: get() == null ? '' : get(),
+        min: schema.minimum, max: schema.maximum,
+        oninput: () => set(inp.value === '' ? undefined
+          : (type === 'integer' ? parseInt(inp.value, 10) : Number(inp.value))) });
+      return h('label', { class: 'f' }, h('span', null, title), inp, hint);
+    }
+    if (type === 'string' || (!type && !schema.properties && !schema.items)) {
+      const ltr = ['link', 'https', 'media', 'email', 'phone', 'slug', 'date_time'].includes(schema.format);
+      const long = (schema.maxLength || 0) > 160;
+      const inp = long
+        ? h('textarea', { maxlength: schema.maxLength,
+            oninput: () => set(inp.value === '' ? undefined : inp.value) })
+        : h('input', { type: 'text', class: ltr ? 'ltr' : null, maxlength: schema.maxLength,
+            oninput: () => set(inp.value === '' ? undefined : inp.value) });
+      inp.value = get() == null ? '' : String(get());
+      return h('label', { class: 'f' }, h('span', null, title), inp,
+        schema.maxLength
+          ? h('small', null, `${schema.description ? schema.description + ' · ' : ''}حتى ${schema.maxLength} حرف`)
+          : hint);
+    }
+    if (type === 'object' && schema.properties) {
+      const req = new Set(schema.required || []);
+      const obj = () => { const v = get(); return v && typeof v === 'object' ? v : {}; };
+      const fs = h('fieldset', null, h('legend', null, title));
+      if (schema.description) fs.appendChild(h('small', { class: 'muted' }, schema.description));
+      for (const [k, sub] of Object.entries(schema.properties)) {
+        fs.appendChild(formSchemaField(sub, k, () => obj()[k], (v) => {
+          const o = { ...obj() };
+          if (v === undefined || (typeof v === 'object' && v && !Array.isArray(v) && !Object.keys(v).length)) delete o[k];
+          else o[k] = v;
+          set(Object.keys(o).length ? o : undefined);
+        }, req.has(k)));
       }
-      main.appendChild(items.length
-        ? dataTable(['النموذج', 'الحقول', 'الردود', 'الحالة', 'إجراءات'],
-          items.map(f => h('tr', null,
-            td('النموذج', h('b', null, f.name),
-              h('div', { class: 'mono small muted', dir: 'ltr' }, f.key)),
-            td('الحقول', num((f.fields || []).length)),
-            td('الردود', num(f.submissions)),
-            td('الحالة', statusBadge(f.status)),
-            td('إجراءات', h('div', { class: 'row' },
-              h('a', { class: 'btn sm', href: `#/forms/${f.id}` }, 'الردود'),
-              h('button', { class: 'btn sm', type: 'button', onclick: () => showForm(f) }, 'تحرير'),
-              h('button', { class: 'btn sm danger', type: 'button', onclick: async () => {
-                if (!confirm(`أرشفة نموذج «${f.name}»؟`)) return;
-                try { await api('POST', `/api/app/forms/${f.id}/archive`, {});
-                  toast('أُرشف النموذج.'); route(); }
-                catch (e) { toast(errText(e), true); }
-              } }, 'أرشفة'))))))
-        : emptyCard('forms', 'لا نماذج مخصصة بعد', 'أنشئ نموذجًا بحقولك لطلبات خاصة بنشاطك.'));
-      return null;
+      return fs;
+    }
+    if (type === 'array') {
+      const box = h('fieldset', null,
+        h('legend', null, title + (schema.maxItems ? ` (حتى ${schema.maxItems})` : '')));
+      const list = h('div');
+      const arr = () => (Array.isArray(get()) ? get() : []);
+      const move = (i, d) => { const a = arr().slice(); const j = i + d;
+        if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; set(a); draw(); };
+      const draw = () => {
+        clear(list);
+        arr().forEach((_, i) => {
+          const tools = h('div', { class: 'row' }, h('strong', { class: 'small' }, `#${i + 1}`),
+            h('span', { class: 'spacer' }),
+            h('button', { type: 'button', class: 'btn sm', 'aria-label': 'تحريك لأعلى',
+              onclick: () => move(i, -1) }, '↑'),
+            h('button', { type: 'button', class: 'btn sm', 'aria-label': 'تحريك لأسفل',
+              onclick: () => move(i, 1) }, '↓'),
+            h('button', { type: 'button', class: 'btn sm danger',
+              onclick: () => { const a = arr().slice(); a.splice(i, 1);
+                set(a.length ? a : undefined); draw(); } }, 'حذف'));
+          list.appendChild(h('div', { class: 'arr-item' }, tools,
+            formSchemaField(schema.items, `${key}[${i + 1}]`, () => arr()[i],
+              (v) => { const a = arr().slice(); a[i] = v; set(a); })));
+        });
+      };
+      const itemType = schema.items
+        && (Array.isArray(schema.items.type) ? schema.items.type[0] : schema.items.type);
+      box.append(list, h('button', { type: 'button', class: 'btn sm', onclick: () => {
+        if (schema.maxItems && arr().length >= schema.maxItems) return toast('وصلت للحد الأعلى', true);
+        set([...arr(), itemType === 'object' ? {} : itemType === 'integer' || itemType === 'number' ? 0 : '']);
+        draw();
+      } }, icon('plus'), 'إضافة عنصر'));
+      draw();
+      return box;
+    }
+    const ta = h('textarea', { class: 'code' });
+    ta.value = get() === undefined ? '' : JSON.stringify(get(), null, 2);
+    const err = h('small', { class: 'muted' });
+    ta.addEventListener('input', () => {
+      if (!ta.value.trim()) { set(undefined); err.textContent = ''; return; }
+      try { set(JSON.parse(ta.value)); err.textContent = ''; }
+      catch (_) { err.textContent = 'JSON غير صالح'; }
     });
+    return h('label', { class: 'f' }, h('span', null, title), ta, err, hint);
   }
-
-  async function viewFormSubmissions(id) {
-    await section('forms', 'ردود النموذج', null,
-      h('a', { class: 'btn', href: '#/forms' }, 'عودة إلى النماذج'), async (main) => {
-      const d = await api('GET', `/api/app/forms/${id}/submissions`);
-      main.appendChild(h('h2', { class: 'sec-h' }, d.form.name));
-      main.appendChild(itemsOf(d).length
-        ? dataTable(['المرجع', 'البيانات', 'الحالة', 'الوقت'],
-          itemsOf(d).map(s => h('tr', null,
-            td('المرجع', h('span', { class: 'mono' }, s.ref_code || s.id)),
-            td('البيانات', Object.entries(s.data || {})
-              .map(([k, v]) => `${k}: ${v}`).join(' · ').slice(0, 240)),
-            td('الحالة', statusBadge(s.status)),
-            td('الوقت', fmtDate(s.created_at)))))
-        : emptyCard('forms', 'لا ردود بعد', 'ردود هذا النموذج تظهر هنا فور وصولها.'));
-      return null;
-    });
+  const FORM_LANG = { ar: 'العربية', en: 'English' };
+  async function viewForms() {
+    if (ctGate('forms')) return;
+    dirtyCheck = null;
+    const list = await api('GET', '/api/app/forms');
+    const main = shell('النماذج', null, can('forms.write') ? [h('button',
+      { class: 'btn primary', type: 'button', onclick: () => {
+        const key = h('input', { type: 'text', class: 'ltr', required: true,
+          pattern: '[a-z0-9]+(-[a-z0-9]+)*', placeholder: 'demo-request' });
+        const name = h('input', { type: 'text', required: true });
+        const lang = h('select', null, h('option', { value: 'ar' }, 'عربي'),
+          h('option', { value: 'en' }, 'English'));
+        dialog('نموذج جديد', [h('label', { class: 'f' }, h('span', null, 'المفتاح'), key,
+            h('small', null, 'يظهر في رابط النموذج على صفحتك.')),
+          h('label', { class: 'f' }, h('span', null, 'الاسم'), name),
+          h('label', { class: 'f' }, h('span', null, 'اللغة'), lang)],
+          async () => {
+            const ar = lang.value === 'ar';
+            const biz = tenantOf().name || '';
+            const r = await api('POST', '/api/app/forms', { key: key.value,
+              name: name.value, lang: lang.value, fields: [
+                { key: 'name', type: 'text', label: ar ? 'الاسم' : 'Name', required: true, width: 'half' },
+                { key: 'phone', type: 'phone', label: ar ? 'رقم الجوال' : 'Mobile number',
+                  required: true, width: 'half', placeholder: '05XXXXXXXX' },
+                { key: 'email', type: 'email', label: ar ? 'البريد الإلكتروني' : 'Email',
+                  required: true, width: 'full' },
+                { key: 'company', type: 'text', label: ar ? 'اسم المنشأة' : 'Business name', width: 'half' }],
+              settings: { submit_label: ar ? 'أرسل الطلب' : 'Send the request',
+                success_message: ar
+                  ? `وصلنا طلبك. سيتواصل معك مختص من ${biz} خلال يوم عمل.`
+                  : `We have your request. A specialist from ${biz} will contact you within one business day.`,
+                interest: name.value } });
+            location.hash = `#/forms/${r.key}`; return r;
+          }, 'إنشاء');
+      } }, icon('plus'), 'نموذج جديد')] : null);
+    main.appendChild(h('p', { class: 'small muted' },
+      'النموذج له صفحة على رابط منشأتك تشاركها مع عملائك. كل إرسال يُحفظ أولاً ثم يصلك طلباً وعميلاً محتملاً داخل منشأتك فقط.'));
+    main.appendChild(h('table', { class: 'cards' },
+      h('thead', null, h('tr', null,
+        ['النموذج', 'المفتاح', 'اللغة', 'الحقول', 'الإرسالات', 'الحالة', 'آخر تعديل']
+          .map(t => h('th', null, t)))),
+      h('tbody', null, list.items.length ? list.items.map(f => h('tr', null,
+        h('td', { 'data-label': 'النموذج' }, h('a', { href: `#/forms/${f.key}` }, f.name)),
+        h('td', { class: 'mono', 'data-label': 'المفتاح' }, f.key),
+        h('td', { 'data-label': 'اللغة' }, FORM_LANG[f.lang]),
+        h('td', { 'data-label': 'الحقول' }, f.fields.length),
+        h('td', { 'data-label': 'الإرسالات' }, f.submissions),
+        h('td', { 'data-label': 'الحالة' }, badge(f.status)),
+        h('td', { class: 'small', 'data-label': 'آخر تعديل' }, fmtDate(f.updated_at))))
+        : h('tr', null, h('td', { colspan: 7, class: 'muted', 'data-label': 'النموذج' }, 'لا توجد نماذج بعد.')))));
+  }
+  // Visitor preview of the current editor state: same field types, options
+  // order, width, help, conditional show_if and consent as the public page.
+  function formPreview(state) {
+    const box = h('div', { class: 'grid2' });
+    const inputs = {};
+    const valueOf = (f) => {
+      const n = inputs[f.key];
+      if (!n) return '';
+      if (f.type === 'multi_select') return n.filter(x => x.checked).map(x => x.value);
+      if (f.type === 'radio') { const on = n.find(x => x.checked); return on ? on.value : ''; }
+      if (f.type === 'checkbox' || f.type === 'consent') return !!n.checked;
+      return n.value;
+    };
+    const wraps = {};
+    for (const f of state.fields || []) {
+      const req = f.required ? h('b', { class: 'req', 'aria-hidden': 'true' }, ' *') : null;
+      let control;
+      if (f.type === 'textarea') {
+        control = h('textarea', { placeholder: f.placeholder || null,
+          maxlength: f.max_length || null });
+        inputs[f.key] = control;
+      } else if (f.type === 'select') {
+        control = h('select', null, h('option', { value: '' }, '—'),
+          (f.options || []).map(o => h('option', { value: o.value }, o.label)));
+        inputs[f.key] = control;
+      } else if (f.type === 'radio' || f.type === 'multi_select') {
+        inputs[f.key] = (f.options || []).map(o =>
+          h('input', { type: f.type === 'radio' ? 'radio' : 'checkbox',
+            name: `preview-${f.key}`, value: o.value }));
+        control = h('div', null, inputs[f.key].map((n, i) =>
+          h('label', { class: 'check' }, n, h('span', null, f.options[i].label))));
+      } else if (f.type === 'checkbox' || f.type === 'consent') {
+        inputs[f.key] = h('input', { type: 'checkbox' });
+        control = h('label', { class: 'check' }, inputs[f.key],
+          h('span', null, f.type === 'consent' ? (f.consent_text || f.label) : f.label, req));
+      } else {
+        const type = { email: 'email', phone: 'tel', number: 'number' }[f.type] || 'text';
+        control = h('input', { type, placeholder: f.placeholder || null,
+          class: type === 'text' ? null : 'ltr',
+          min: f.type === 'number' ? f.min : null,
+          max: f.type === 'number' ? f.max : null,
+          maxlength: f.max_length || null });
+        inputs[f.key] = control;
+      }
+      const node = (f.type === 'checkbox' || f.type === 'consent')
+        ? h('div', null, control, f.help ? h('small', { class: 'muted' }, f.help) : null)
+        : h('label', { class: 'f' }, h('span', null, f.label, req), control,
+            f.help ? h('small', null, f.help) : null);
+      if (f.width !== 'half') node.style.gridColumn = '1 / -1';
+      wraps[f.key] = node;
+      box.appendChild(node);
+    }
+    const applyShowIf = () => {
+      for (const f of state.fields || []) {
+        if (!f.show_if || !wraps[f.key]) continue;
+        const dep = (state.fields || []).find(x => x.key === f.show_if.field);
+        wraps[f.key].style.display = dep
+          && String(valueOf(dep) ?? '') === String(f.show_if.equals) ? '' : 'none';
+      }
+    };
+    box.addEventListener('change', applyShowIf);
+    box.addEventListener('input', applyShowIf);
+    applyShowIf();
+    return h('div', null, box,
+      h('button', { class: 'btn primary', type: 'button',
+        onclick: () => toast('هذه معاينة فقط؛ الإرسال الفعلي من رابط النموذج على صفحتك.') },
+        (state.settings || {}).submit_label || 'إرسال'));
+  }
+  async function viewForm(key) {
+    if (ctGate('forms')) return;
+    const [f, meta] = await Promise.all([
+      api('GET', `/api/app/forms/${encodeURIComponent(key)}`),
+      api('GET', '/api/app/forms')]);
+    const out = h('div');
+    const state = { name: f.name, lang: f.lang, fields: clone(f.fields),
+      settings: clone(f.settings || {}) };
+    const initial = JSON.stringify(state);
+    dirtyCheck = () => JSON.stringify(state) !== initial;
+    const previewSlot = h('div');
+    const drawPreview = () => clear(previewSlot).appendChild(formPreview(state));
+    const save = async () => {
+      clear(out);
+      try {
+        await api('PUT', `/api/app/forms/${encodeURIComponent(key)}`,
+          { ...state, expected_version: f.version });
+        toast('حُفظ النموذج (إصدار جديد)');
+        dirtyCheck = null; viewForm(key);
+      } catch (e) {
+        if (e.code === 'version_conflict') {
+          out.appendChild(h('div', { class: 'msg err', role: 'alert' },
+            h('strong', null, 'تغيّر النموذج منذ فتحته (إصدار أحدث محفوظ).'),
+            h('div', { class: 'small' },
+              'لم يُحفظ تعديلك حتى لا يضيع عمل غيرك. حدّث الصفحة وراجع أحدث إصدار ثم أعد التعديل.'),
+            h('button', { class: 'btn sm', type: 'button',
+              onclick: () => { dirtyCheck = null; viewForm(key); } }, 'تحديث الصفحة')));
+        } else out.appendChild(errBox(e));
+      }
+    };
+    const main = shell(`النموذج: ${f.name}`, null, can('forms.write') ? [
+      h('button', { class: 'btn primary', type: 'button', onclick: save }, 'حفظ'),
+      f.status === 'active'
+        ? h('button', { class: 'btn danger', type: 'button', onclick: async () => {
+            if (confirm('أرشفة النموذج؟ سيختفي من صفحتك ولن يستقبل ردودًا جديدة.')
+              && await act(() => api('POST',
+                `/api/app/forms/${encodeURIComponent(key)}/archive`, {}), 'أُرشف', out)) {
+              dirtyCheck = null; viewForm(key);
+            } } }, 'أرشفة')
+        : h('button', { class: 'btn', type: 'button', onclick: async () => {
+            if (await act(() => api('POST',
+              `/api/app/forms/${encodeURIComponent(key)}/activate`, {}), 'فُعّل النموذج', out)) {
+              dirtyCheck = null; viewForm(key);
+            } } }, 'تفعيل'),
+      h('button', { class: 'btn', type: 'button', onclick: () => {
+        drawPreview();
+        previewSlot.scrollIntoView({ behavior: 'smooth' });
+      } }, icon('eye'), 'معاينة')] : null);
+    main.append(out, h('p', { class: 'small muted' },
+      `المفتاح ${f.key} · الإصدار ${f.version} · `, badge(f.status),
+      ' · حقول name و email و phone و company و message و interest تملأ بيانات العميل المحتمل مباشرة، وأي حقل آخر يُحفظ مع الإرسال.'));
+    const name = h('input', { type: 'text', value: state.name,
+      oninput: () => { state.name = name.value; } });
+    const lang = h('select', { onchange: () => { state.lang = lang.value; } },
+      h('option', { value: 'ar' }, 'عربي'), h('option', { value: 'en' }, 'English'));
+    lang.value = state.lang;
+    main.appendChild(h('div', { class: 'card' },
+      h('label', { class: 'f' }, h('span', null, 'الاسم'), name),
+      h('label', { class: 'f' }, h('span', null, 'اللغة'), lang)));
+    main.appendChild(h('div', { class: 'card' }, h('h2', null, 'الحقول'),
+      formSchemaField({ type: 'array', maxItems: 30, items: meta.field_schema },
+        'fields', () => state.fields, (v) => { state.fields = v || []; })));
+    main.appendChild(h('div', { class: 'card' }, h('h2', null, 'بعد الإرسال'),
+      formSchemaField(meta.settings_schema, 'settings',
+        () => state.settings, (v) => { state.settings = v || {}; })));
+    // Tenant additions after the admin editor: preview + page link, replies.
+    drawPreview();
+    main.appendChild(h('div', { class: 'card' }, h('h2', null, 'المعاينة ورابط النموذج'),
+      h('p', { class: 'small muted' },
+        f.status === 'active'
+          ? 'هكذا يرى الزائر نموذجك على صفحتك. شارك الرابط ليصلك كل رد طلبًا وعميلًا محتملاً عندك.'
+          : 'النموذج مؤرشف: رابطه لا يستقبل ردودًا حتى تفعّله. المعاينة تحت لمراجعة شكله.'),
+      copyRow(f.public_url),
+      h('div', { class: 'row' },
+        h('a', { class: 'btn sm', href: f.public_url, target: '_blank', rel: 'noopener' },
+          icon('external-link'), 'فتح صفحة النموذج'),
+        h('button', { class: 'btn sm', type: 'button', onclick: drawPreview },
+          icon('refresh'), 'تحديث المعاينة من تعديلاتك')),
+      previewSlot));
+    const subsSlot = h('div', null, h('p', { class: 'small muted' }, 'جارٍ تحميل الردود…'));
+    main.appendChild(h('div', { class: 'card' }, h('h2', null, 'الردود'), subsSlot));
+    api('GET', `/api/app/forms/${encodeURIComponent(key)}/submissions`).then((d) => {
+      const labelOfValue = (k, v) => {
+        const fld = (f.fields || []).find(x => x.key === k);
+        const one = (x) => {
+          const o = fld && (fld.options || []).find(o2 => o2.value === x);
+          return o ? o.label : x;
+        };
+        return Array.isArray(v) ? v.map(one).join('، ') : one(v);
+      };
+      clear(subsSlot).appendChild(d.items.length
+        ? dataTable(['المرجع', 'البيانات', 'الحالة', 'الوقت', 'فتح'],
+            d.items.map(s => h('tr', null,
+              td('المرجع', h('span', { class: 'mono' }, s.ref_code || s.id),
+                h('div', { class: 'small muted' }, `إصدار النموذج ${s.form_version}`)),
+              td('البيانات', Object.entries(s.data || {}).map(([k, v]) => {
+                const fld = (f.fields || []).find(x => x.key === k);
+                return `${fld ? fld.label : k}: ${labelOfValue(k, v)}`;
+              }).join(' · ').slice(0, 300) || '—'),
+              td('الحالة', statusBadge(s.is_spam ? 'spam' : s.status)),
+              td('الوقت', fmtDate(s.created_at)),
+              td('فتح', h('div', { class: 'row' },
+                h('a', { class: 'btn sm', href: `#/orders/${s.id}` }, 'الطلب'),
+                s.lead_id ? h('a', { class: 'btn sm', href: `#/leads/${s.lead_id}` },
+                  'العميل المحتمل') : null)))))
+        : emptyCard('forms', 'لا ردود بعد',
+            'ردود هذا النموذج تظهر هنا فور وصولها، وتصلك أيضًا في الطلبات والعملاء المحتملين.'));
+      if (d.total > d.items.length) {
+        subsSlot.appendChild(h('p', { class: 'small muted' },
+          `يعرض أحدث ${num(d.items.length)} من ${num(d.total)} ردًا؛ الباقي في قسم الطلبات.`));
+      }
+    }).catch((e) => { clear(subsSlot).appendChild(errBox(e)); });
   }
 
   const referralTable = (items, withActions) => dataTable(
@@ -6249,6 +6710,9 @@
     [/^\/orders\/(\d+)$/, viewRequestDetail],
     [/^\/requests\/(\d+)$/, viewRequestDetail],
     [/^\/leads\/(\d+)$/, viewLead],
+    [/^\/emails\/new$/, viewEmailNew],
+    [/^\/emails\/campaigns\/(\d+)$/, viewEmailCampaign],
+    [/^\/emails\/([er]\d+)$/, viewEmail],
     [/^\/customers\/(\d+)$/, viewCustomer],
     [/^\/affiliates\/(\d+)$/, viewAffiliateDetail],
     [/^\/links\/(\d+)$/, viewLinkDetail],
@@ -6256,7 +6720,7 @@
     [/^\/invoices\/(\d+)$/, viewInvoiceDetail],
     [/^\/payments\/(\d+)$/, viewPaymentDetail],
     [/^\/commissions\/(\d+)$/, viewCommissionDetail],
-    [/^\/forms\/(\d+)$/, viewFormSubmissions],
+    [/^\/forms\/([a-z0-9-]+)$/, viewForm],
     [/^\/blog\/article\/([a-z0-9-]+)$/, viewArticle],
     [/^\/settings\/([a-z-]+)$/, viewSettings],
   ];

@@ -697,6 +697,7 @@
 | `received_at` | timestamp with time zone | no | `now()` |  |
 | `outbound_id` | bigint | yes |  |  |
 | `lead_id` | bigint | yes |  | hub_leads |
+| `tenant_id` | bigint | yes |  | saas_tenants |
 
 ## email_optouts
 
@@ -706,6 +707,7 @@
 | `opted_out_at` | timestamp with time zone | no | `now()` |  |
 | `source` | text | no | `'unsubscribe'::text` |  |
 | `lead_id` | bigint | yes |  | hub_leads |
+| `tenant_id` | bigint | yes |  | saas_tenants |
 
 ## event_handler_runs
 
@@ -778,6 +780,7 @@
 | `created_at` | timestamp with time zone | no | `now()` |  |
 | `updated_at` | timestamp with time zone | no | `now()` |  |
 | `tenant_id` | bigint | yes |  | saas_tenants |
+| `tenant_key` | text | yes |  |  |
 
 ## gateway_charges
 

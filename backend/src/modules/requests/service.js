@@ -650,11 +650,11 @@ async function trackEvent(ev, svixId) {
     bounce: d.bounce ? { type: clean(d.bounce.type, 40), sub_type: clean(d.bounce.subType, 60), message: clean(d.bounce.message, 500) } : undefined,
     failed: d.failed ? { reason: clean(d.failed.reason, 300) } : undefined, tags: d.tags && typeof d.tags === 'object' ? d.tags : undefined };
   return tx(async (db) => {
-    const m = emailId ? (await db.query(`SELECT rm.id, rm.submission_id, rm.delivery, s.lead_id FROM request_messages rm JOIN form_submissions s ON s.id=rm.submission_id WHERE rm.provider_id=$1 AND rm.direction='out' FOR UPDATE OF rm`, [emailId])).rows[0] : null;
+    const m = emailId ? (await db.query(`SELECT rm.id, rm.submission_id, rm.delivery, s.lead_id, s.tenant_id FROM request_messages rm JOIN form_submissions s ON s.id=rm.submission_id WHERE rm.provider_id=$1 AND rm.direction='out' FOR UPDATE OF rm`, [emailId])).rows[0] : null;
     // emails from the email center (owner 6.55) are tracked the same way, in outbound_emails
-    const ob = !m && emailId ? (await db.query(`SELECT id, delivery, lead_id, subject FROM outbound_emails WHERE provider_id=$1 FOR UPDATE`, [emailId])).rows[0] : null;
-    const ins = await db.query(`INSERT INTO email_events(svix_id, type, email_id, recipient, subject, submission_id, message_id, outbound_id, lead_id, data, occurred_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-      ON CONFLICT (svix_id) DO NOTHING RETURNING id`, [svixId, type, emailId, clean(Array.isArray(d.to) ? d.to.join(', ') : d.to, 300), clean(d.subject, 300) || (ob && ob.subject) || null, m ? m.submission_id : null, m ? m.id : null, ob ? ob.id : null, (ob && ob.lead_id) || (m && m.lead_id) || null, keep, at]);
+    const ob = !m && emailId ? (await db.query(`SELECT id, delivery, lead_id, subject, tenant_id FROM outbound_emails WHERE provider_id=$1 FOR UPDATE`, [emailId])).rows[0] : null;
+    const ins = await db.query(`INSERT INTO email_events(svix_id, type, email_id, recipient, subject, submission_id, message_id, outbound_id, lead_id, tenant_id, data, occurred_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+      ON CONFLICT (svix_id) DO NOTHING RETURNING id`, [svixId, type, emailId, clean(Array.isArray(d.to) ? d.to.join(', ') : d.to, 300), clean(d.subject, 300) || (ob && ob.subject) || null, m ? m.submission_id : null, m ? m.id : null, ob ? ob.id : null, (ob && ob.lead_id) || (m && m.lead_id) || null, (ob && ob.tenant_id) || (m && m.tenant_id) || null, keep, at]);
     if (!ins.rows[0]) return { status: 200, outcome: 'duplicate' };
     if (!m && !ob) return { status: 200, outcome: 'logged' };
     const dl = { ...((m || ob).delivery || {}) }; const iso = at.toISOString(); let first = false;
@@ -679,12 +679,19 @@ async function trackEvent(ev, svixId) {
         failedNow ? [ob.id, dl, type, (keep.bounce && keep.bounce.message) || (keep.failed && keep.failed.reason) || EV_AR[type]] : [ob.id, dl, type]);
       // a complaint is an unsubscribe: no more team emails to that address
       if (type === 'email.complained') {
-        // Opt-out is per address (owner 6.126), not per lead.
+        // Opt-out is per address within one business (owner 6.126, tenant
+        // parity 077), not per lead and never across tenants. Platform
+        // mail keeps the platform list (tenant_id NULL).
         const addr = clean(Array.isArray(d.to) ? d.to[0] : d.to, 300);
-        if (addr) await db.query(`INSERT INTO email_optouts(email, source, lead_id) VALUES (lower($1),'complaint',$2)
-          ON CONFLICT (email) DO NOTHING`, [addr, ob.lead_id]);
+        const plat = (await db.query(`SELECT id FROM saas_tenants WHERE slug='orbit'`)).rows[0];
+        const optTenant = ob.tenant_id && plat && Number(ob.tenant_id) !== Number(plat.id)
+          ? ob.tenant_id : null;
+        if (addr) await db.query(`INSERT INTO email_optouts(email, source, lead_id, tenant_id) VALUES (lower($1),'complaint',$2,$3)
+          ON CONFLICT (COALESCE(tenant_id, 0), email) DO NOTHING`, [addr, ob.lead_id, optTenant]);
         await db.query(`UPDATE hub_leads SET email_opt_out_at=COALESCE(email_opt_out_at, now())
-          WHERE ($1::bigint IS NOT NULL AND id=$1) OR ($2::text IS NOT NULL AND lower(email)=lower($2))`, [ob.lead_id, addr]);
+          WHERE tenant_id = COALESCE($3::bigint, (SELECT id FROM saas_tenants WHERE slug='orbit'))
+            AND (($1::bigint IS NOT NULL AND id=$1) OR ($2::text IS NOT NULL AND lower(email)=lower($2)))`,
+          [ob.lead_id, addr, optTenant]);
       }
       if (first && PROBLEM.has(type) && ob.lead_id) {
         await db.query(`INSERT INTO lead_activities(lead_id, actor_label, kind, body) VALUES ($1,'Resend','note',$2)`, [ob.lead_id, EV_AR[type]]);
@@ -877,4 +884,4 @@ async function forLead(actor, leadRef) {
   return { requests, messages, visits };
 }
 
-module.exports = { reconcileEmailEvents, releaseSpam, forLead, STATUSES, OPEN, list, stats, get, update, bulkUpdate, deleteRequest, restoreRequest, purgeExpiredTrash, TRASH_RETENTION_DAYS, notifyStatus, addNote, markSeen, attention, remindStale, followUpDeadline, followUpDue, recentEmailEvents, EV_AR, sendEmail, inbound, verifySvix, present, answers };
+module.exports = { trackEvent, reconcileEmailEvents, releaseSpam, forLead, STATUSES, OPEN, list, stats, get, update, bulkUpdate, deleteRequest, restoreRequest, purgeExpiredTrash, TRASH_RETENTION_DAYS, notifyStatus, addNote, markSeen, attention, remindStale, followUpDeadline, followUpDue, recentEmailEvents, EV_AR, sendEmail, inbound, verifySvix, present, answers };

@@ -1,6 +1,6 @@
 # Panel parity — admin panel vs client (tenant) panel
 
-Updated 2026-12-29 (orders & leads pass; content pass before it). Owner
+Updated 2026-12-29 (emails/customers/forms pass; orders & leads and content passes before it). Owner
 standard is exact match — same design, mechanism, workflow, button
 places, tabs and order, page layout and element order; the only allowed
 differences are tenant data/plan and named super-admin-only surfaces.
@@ -57,9 +57,9 @@ platform-wide; **gap** = known remaining difference, named honestly.
 | Subscriptions (plans sold) | Plans | match | Same catalogue workflow. |
 | Bookings | Bookings | adapted | Booking services + bookings. Card hold/deposit/auto-refund/WhatsApp reminders/multi-branch remain deferred by owner decision. |
 | Leads CRM | Leads | match | Admin pipeline copied: drag board with the seven admin stages, funnel, list chips/search/filters, rich detail (follow-up/reminders, duplicate merge, convert to customer + opportunity, linked customer detail). Intake isolation: same email at two tenants = two leads; admin reads platform tenant only. Remaining named differences: WhatsApp reference lookup-only (no one-click generation); marketer column usually «بدون مسوق»; email/invoice buttons open their pages without a deep link. |
-| Emails | Emails | adapted | Compose to own contacts only, campaigns, honest skipped state when mailer unconfigured. Fixed `mailer.status().catch is not a function` 500. |
-| Customers | Customers | match | List + detail. |
-| Forms | Forms | match | Forms + submissions. |
+| Emails | Emails | match | Near-verbatim admin email center: 12-metric hero, ranges, chart, messages/campaigns tabs with counters, state chips, campaign/message detail with tracking + preview, compose single/segment/all with audience filters + draft review, send error beside the send button. Recipients only from tenant leads; sender identity from tenant settings; honest sent/failed/skipped. Named difference: From address is the platform verified address with tenant name/reply-to (tenant-domain From needs own verified domain). |
+| Customers | Customers | match | Admin list (status chips + counts, trash, search, same sortable columns) + named tenant-only manual-create button; admin-order detail, full edit, opportunities, linked records, delete/restore under admin rules. Invoice button opens invoices without prefill; marketer column usually «—». |
+| Forms | Forms | match | Admin list/create dialog/editor (all ten field types, options, ordering), expected_version + 409 dialog, archive/activate, preview, submissions. Named additions after the admin editor: activate, live preview + public link, submissions list. Excluded: landing lead_form standard and shared orbit-inquiry form. Public page `/{username}/forms/{key}` intakes into that tenant only. |
 | Tracking links | Links | adapted | Channel + 5 UTM fields + expiry in form/API/detail; name links to detail. Admin destination picker, preset channels, marketer binding, live URL preview, human/bot click split, 90-day stats, change log not mirrored (gap). |
 | Campaigns | Campaigns | adapted | Objective/channel/start/end in form/API/table/detail; slug fixed on edit. Admin landing/product pickers + ROI funnel not mirrored (gap). |
 | Analytics | Analytics | adapted | Admin tab names (overview/pages/sources/visits/audience/conversion), ranges, KPIs, charts, funnel, devices/sources/pages. Admin drill-down filters, CSV, visitor journey, heatmap not mirrored (gap). |
@@ -179,3 +179,22 @@ board, order/inquiry detail, lead detail, a main dialog from each page;
 admin vs tenant, 1440 + 390, identical labelled demo data, side-by-side
 sheets). Remaining named differences are listed in the inventory rows
 and Known remaining gaps above.
+
+## Emails, customers & forms pass (2026-12-29)
+
+Tenant emails/customers/forms are near-verbatim copies of the admin pages
+(same tabs, counters, button places, dialogs, element order), consuming
+admin-shaped tenant APIs (`emails-panel.js`, `customers-panel.js`,
+`forms-panel.js`; migrations `077_emails_tenant_parity`,
+`078_customers_tenant_parity`, `079_forms_tenant_parity`), tenant-scoped
+with foreign id 404 and locked module 403 `upgrade_required`. Email
+recipients come only from the tenant's own leads, sender identity from the
+tenant's settings, opt-out is per tenant, and every message state is honest
+(sent / failed with the real provider reason beside the send button /
+skipped when unconfigured); platform admin email/customers/forms read
+platform data only. Forms carry a clean per-tenant key, versioned saves,
+and a public tenant page whose submissions land only in that tenant's
+requests/leads with tenant-scoped notification. Screenshots:
+`screenshots/emails-customers-forms-parity-2026-12-29/` (admin vs tenant,
+1440 + 390, identical labelled demo data). Remaining named differences are
+in the inventory rows above.
