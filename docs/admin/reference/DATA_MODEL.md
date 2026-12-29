@@ -547,7 +547,7 @@
 | `restored_from` | integer | yes |  |  |
 | `created_by` | text | no |  |  |
 | `created_at` | timestamp with time zone | no | `now()` |  |
-| `tenant_id` | bigint | no | `1` | saas_tenants |
+| `tenant_id` | bigint | no | `1` | content_guides |
 
 ## content_guides
 
@@ -589,7 +589,7 @@
 | `created_by` | text | no |  |  |
 | `created_at` | timestamp with time zone | no | `now()` |  |
 | `updated_at` | timestamp with time zone | no | `now()` |  |
-| `tenant_id` | bigint | no | `1` | saas_tenants |
+| `tenant_id` | bigint | no | `1` | content_streams |
 
 ## content_runs
 
@@ -618,7 +618,7 @@
 | `request` | jsonb | yes |  |  |
 | `result` | jsonb | yes |  |  |
 | `assigned_token_id` | bigint | yes |  | api_tokens |
-| `tenant_id` | bigint | no | `1` | saas_tenants |
+| `tenant_id` | bigint | no | `1` | content_streams |
 | `assigned_tenant_token_id` | bigint | yes |  | saas_tenant_api_tokens |
 
 ## content_streams

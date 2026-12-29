@@ -1248,29 +1248,28 @@ async function tenantBlogArticle(tenant, slug, previewToken = null) {
   fail(404, 'article not found', 'not_found');
 }
 /** First-party storefront visit for tenant statistics. No fingerprinting:
- *  a random visitor id the browser keeps, path, referrer host and UTM. */
+ *  a random visitor id the browser keeps, path, referrer host and UTM.
+ *  Recorded through the shared tracking engine, so a session is one visit
+ *  row with a page_view event per page — the same model as the platform
+ *  site. (The old code inserted one visit per page view, which inflated
+ *  visit counts and made every duration zero.) */
 async function recordVisit(tenant, input = {}, meta = {}) {
   const tid = await tenantIdOf(tenant);
   const path = clean(input.path, 300) || '/';
   if (!path.startsWith('/')) return { ok: true, recorded: false };
   const visitorId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
     .test(String(input.visitor_id || '')) ? input.visitor_id : null;
-  let referrerHost = null;
-  try { if (meta.referrer) referrerHost = new URL(meta.referrer).hostname; } catch (_) { /* ignore */ }
-  const utm = (k) => clean(input[k], 120);
-  const ipHash = meta.ip ? crypto.createHash('sha256')
-    .update(`${process.env.IP_SALT || 'orbit'}|${meta.ip}`).digest('hex') : null;
-  if (visitorId) {
-    await query(`INSERT INTO visitors(id) VALUES ($1) ON CONFLICT (id) DO UPDATE SET last_seen_at=now()`,
-      [visitorId]).catch(() => {});
+  const query_ = {};
+  for (const k of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'utm_id',
+    'gclid', 'fbclid', 'ttclid', 'msclkid', 'twclid']) {
+    const v = clean(input[k], 120); if (v) query_[k] = v;
   }
-  await query(
-    `INSERT INTO visits(tenant_id, visitor_id, landing_path, referrer_host,
-       utm_source, utm_medium, utm_campaign, is_bot, ip_hash, ua)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,false,$8,$9)`,
-    [tid, visitorId, path, referrerHost, utm('utm_source'), utm('utm_medium'),
-     utm('utm_campaign'), ipHash, clean(meta.ua, 300)]);
-  return { ok: true, recorded: true };
+  const TR = require('../tracking/service');
+  const r = await TR.record({ visitorId, query: query_, path,
+    referrer: meta.referrer || null, ownHost: meta.ownHost || null,
+    eventType: 'page_view', eventData: { title: clean(input.title, 200) },
+    ip: meta.ip, ua: meta.ua, tenantId: tid, navigation: false });
+  return { ok: true, recorded: true, visit_id: r.visitId };
 }
 
 module.exports = { FULFILLMENT, FULFILLMENT_AR, FULFILLMENT_AR_PHYSICAL, THEMES, PRODUCT_KINDS,

@@ -1,5 +1,49 @@
 # Changelog
 
+## [Unreleased] — 2026-12-29 (visitor journey + analytics tabs audit)
+
+- Root cause of the duplicated journey rows: tenant storefront recording
+  inserted one `visits` row per page view with no `page_view` events.
+  `recordVisit` now goes through the shared tracking engine (one 30-minute
+  session + one `page_view` event per page, bot filter, geo, full UTM);
+  the storefront beacon also sends title/`utm_content`/`utm_term`.
+- New shared read model `backend/src/modules/analytics/journey.js` serves
+  both panels identically: legacy duplicate rows group into sessions
+  (30-minute window, new marketing source starts a new session), repeat
+  pages collapse with ×N, duration is `null` (shown «—») when unmeasured,
+  Riyadh-day counters (total / today / last 7 / 30 / 90 days, page views,
+  active days), summary (latest source/channel/campaign, device/browser/OS,
+  country/city only when recorded, language only from `/ar`/`/en` path,
+  lead/customer links), session pagination, strict tenant isolation
+  (foreign visitor = 404; platform admin reads platform visitors only).
+  Journey dialog rebuilt in both panels: summary card with total-visits
+  rectangle and small breakdown counters, info grid, grouped sessions.
+- Analytics tabs audited end to end (overview, pages, sources, visits,
+  audience, conversion) in both panels; fixes: unified page-view definition
+  (KPI = daily series = sources; entry view counted once per visit with no
+  `page_view` event), average duration over measured sessions only (`null`
+  when none, never «0 ث»), visitor→lead counts only leads with a visit,
+  channel/page/entry/source lead counts bounded to the period, engagement
+  total includes form submits, collected card gets previous-period trend,
+  share percentages use real totals with `<1%`/one-decimal display,
+  duplicate channel/device donuts removed from overview, empty-period
+  guidance card, page path not duplicated when it equals the label,
+  «أعلى 200/100/300» truncation flags instead of silent caps, UTM tree
+  collapses empty `(none)` levels and every level can filter, referrers no
+  longer drill into a source filter that excludes campaign visits, Arabic
+  CSV headers/values, panel-specific Arabic notes served by the API and
+  rendered (tenant no longer shows platform notes), tenant visits-feed
+  route registered (`/api/app/analytics/visits` was missing), tenant
+  language split ar/en/other like admin.
+- Tests: `visitor-journey` 5/5 on isolated PostgreSQL (sessionization,
+  legacy grouping + counter boundaries, isolation, KPI definition unity);
+  related suites 22/24 with 2 pre-existing failures (pixels consent,
+  NX Launch title). Screenshots: `screenshots/analytics-journey-2026-12-29/`
+  (28 files, every tab + journey, admin vs tenant, 1440 + 390, zero console
+  errors, zero horizontal overflow).
+- The same fixes were prepared locally in NX Admin Hub (`nx-website`,
+  admin only) pending owner approval before any push/deploy there.
+
 ## [Unreleased] — 2026-12-29 (final panel-parity sweep: every page)
 
 - Catalogue/bookings/overview/account/team/design/billing/health rebuilt

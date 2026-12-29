@@ -618,9 +618,9 @@ async function anKpis(req, fl, from, to) {
         FROM tracking_events e WHERE e.visit_id IN (SELECT id FROM sv) AND NOT e.is_bot GROUP BY 1)
       SELECT count(*)::int AS visits, count(DISTINCT sv.visitor_id)::int AS visitors,
         count(DISTINCT sv.visitor_id) FILTER (WHERE vi.first_seen_at >= ${D0})::int AS new_visitors,
-        COALESCE(sum(GREATEST(ev.pv, 1)), 0)::int AS page_views,
+        COALESCE(sum(CASE WHEN COALESCE(ev.pv,0) > 0 THEN ev.pv ELSE 1 END), 0)::int AS page_views,
         count(*) FILTER (WHERE COALESCE(ev.pv, 0) <= 1 AND COALESCE(ev.act, 0) = 0)::int AS bounces,
-        COALESCE(round(avg(EXTRACT(EPOCH FROM sv.last_activity_at - sv.started_at))), 0)::int AS avg_duration,
+        round(avg(EXTRACT(EPOCH FROM sv.last_activity_at - sv.started_at)) FILTER (WHERE sv.last_activity_at > sv.started_at))::int AS avg_duration,
         COALESCE(sum(ev.cta), 0)::int AS cta_clicks, COALESCE(sum(ev.wa), 0)::int AS whatsapp_clicks,
         COALESCE(sum(ev.fs), 0)::int AS form_starts, COALESCE(sum(ev.fsub), 0)::int AS form_submits
       FROM sv LEFT JOIN ev ON ev.visit_id = sv.id LEFT JOIN visitors vi ON vi.id = sv.visitor_id`, a),
@@ -629,7 +629,8 @@ async function anKpis(req, fl, from, to) {
         count(*) FILTER (WHERE l.status = 'converted')::int AS customers,
         count(*) FILTER (WHERE l.source = 'form')::int AS form_leads,
         count(*) FILTER (WHERE l.source = 'whatsapp')::int AS whatsapp_leads,
-        count(*) FILTER (WHERE l.affiliate_profile_id IS NOT NULL)::int AS affiliate_leads
+        count(*) FILTER (WHERE l.affiliate_profile_id IS NOT NULL)::int AS affiliate_leads,
+        count(*) FILTER (WHERE l.visit_id IS NOT NULL)::int AS leads_with_visit
       ${ALEADS(fl)}`, a),
     query(`SELECT count(*)::int AS payments, COALESCE(sum(o.total), 0) AS collected
       FROM orbit_orders o WHERE o.tenant_id=$1 AND o.paid_at IS NOT NULL
@@ -648,7 +649,7 @@ async function anKpis(req, fl, from, to) {
     avg_duration_seconds: x.avg_duration, cta_clicks: x.cta_clicks,
     whatsapp_clicks: x.whatsapp_clicks, form_starts: x.form_starts,
     form_submits: x.form_submits, ...l,
-    visitor_to_lead: pct(l.leads, x.visitors), lead_to_customer: pct(l.customers, l.leads),
+    visitor_to_lead: pct(l.leads_with_visit, x.visitors), lead_to_customer: pct(l.customers, l.leads),
     payments: pay.rows[0].payments, collected: String(pay.rows[0].collected), currency: 'SAR' };
 }
 async function anVisits(req, f = {}) {
@@ -720,10 +721,16 @@ function mountAnalytics(app, A) {
       query(`WITH d AS (SELECT generate_series($2::date, $3::date, interval '1 day')::date AS k),
         vv AS (SELECT ${DAY('v.started_at')} AS k, count(*)::int AS visits,
                  count(DISTINCT v.visitor_id)::int AS visitors ${V} GROUP BY 1),
-        pv AS (SELECT ${DAY('e.at')} AS k, count(*)::int AS n FROM tracking_events e
+        pv AS (SELECT k, sum(n)::int AS n FROM (
+                 SELECT ${DAY('e.at')} AS k, count(*)::int AS n FROM tracking_events e
                  JOIN visits v ON v.id = e.visit_id
                 WHERE e.type = 'page_view' AND NOT e.is_bot AND v.id IN (SELECT v.id ${V})
-                GROUP BY 1),
+                GROUP BY 1
+                 UNION ALL SELECT ${DAY('v.started_at')}, count(*)::int FROM visits v
+                WHERE v.id IN (SELECT v.id ${V})
+                  AND NOT EXISTS (SELECT 1 FROM tracking_events e2
+                                   WHERE e2.visit_id = v.id AND e2.type = 'page_view')
+                GROUP BY 1) u GROUP BY k),
         ll AS (SELECT ${DAY('l.created_at')} AS k, count(*)::int AS leads ${ALEADS(fl)} GROUP BY 1)
         SELECT d.k::text AS day, COALESCE(vv.visits,0) AS visits,
           COALESCE(vv.visitors,0) AS visitors, COALESCE(pv.n,0) AS page_views,
@@ -739,15 +746,16 @@ function mountAnalytics(app, A) {
           count(DISTINCT v.visitor_id)::int AS visitors, count(DISTINCT l.id)::int AS leads
         ${V.replace('FROM visits v', `FROM visits v LEFT JOIN hub_leads l
           ON l.visit_id = v.id AND l.tenant_id=$1 AND l.status <> 'spam'
-         AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL`)}
+         AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL AND l.created_at >= ${D0} AND l.created_at < ${D1}`)}
         GROUP BY 1 ORDER BY 2 DESC`, a),
-      query(`WITH sv AS (SELECT v.id, v.visitor_id, ${NORM('v.landing_path')} AS entry ${V}),
+      query(`WITH sv AS (SELECT v.id, v.visitor_id, v.started_at, ${NORM('v.landing_path')} AS entry ${V}),
         pv AS (SELECT ${NORM('e.path')} AS path, e.visit_id, e.at, e.data->>'title' AS title
                  FROM tracking_events e WHERE e.type = 'page_view' AND NOT e.is_bot
                   AND e.visit_id IN (SELECT id FROM sv)
-               UNION ALL SELECT sv.entry, sv.id, NULL, NULL FROM sv WHERE sv.entry IS NOT NULL
+               UNION ALL SELECT sv.entry, sv.id, sv.started_at, NULL FROM sv WHERE sv.entry IS NOT NULL
                   AND NOT EXISTS (SELECT 1 FROM tracking_events e
-                                   WHERE e.visit_id = sv.id AND e.type = 'page_view')),
+                                   WHERE e.visit_id = sv.id AND e.type = 'page_view'
+                                     AND ${NORM('e.path')} = sv.entry)),
         lv AS (SELECT DISTINCT l.visit_id, l.id FROM hub_leads l
                 WHERE l.tenant_id=$1 AND l.status <> 'spam' AND l.duplicate_of IS NULL
                   AND l.deleted_at IS NULL AND l.merged_into_id IS NULL
@@ -768,9 +776,10 @@ function mountAnalytics(app, A) {
                  FROM tracking_events e WHERE e.visit_id IN (SELECT id FROM sv) GROUP BY 1)
         SELECT sv.entry AS path, ${AKIND('sv.entry')} AS kind, count(*)::int AS visits,
           count(*) FILTER (WHERE COALESCE(ev.pv,0) <= 1 AND COALESCE(ev.act,0) = 0)::int AS bounces,
-          round(avg(sv.dur))::int AS avg_duration,
+          round(avg(sv.dur) FILTER (WHERE sv.dur > 0))::int AS avg_duration,
           (SELECT count(*)::int FROM hub_leads l WHERE l.tenant_id=$1 AND l.status <> 'spam'
              AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL
+             AND l.created_at >= ${D0} AND l.created_at < ${D1}
              AND l.visit_id = ANY(array_agg(sv.id))) AS leads
         FROM sv LEFT JOIN ev ON ev.visit_id = sv.id WHERE sv.entry IS NOT NULL
         GROUP BY sv.entry ORDER BY visits DESC LIMIT 100`, a),
@@ -782,9 +791,13 @@ function mountAnalytics(app, A) {
           count(*)::int AS visits, count(DISTINCT v.visitor_id)::int AS visitors,
           (SELECT count(*)::int FROM hub_leads l WHERE l.tenant_id=$1 AND l.status <> 'spam'
              AND l.duplicate_of IS NULL AND l.deleted_at IS NULL AND l.merged_into_id IS NULL
+             AND l.created_at >= ${D0} AND l.created_at < ${D1}
              AND l.visit_id = ANY(array_agg(v.id))) AS leads,
-          (SELECT count(*)::int FROM tracking_events e WHERE e.type = 'page_view'
-             AND e.visit_id = ANY(array_agg(v.id))) AS page_views,
+          ((SELECT count(*)::int FROM tracking_events e WHERE e.type = 'page_view'
+             AND e.visit_id = ANY(array_agg(v.id)))
+          + (SELECT count(*)::int FROM visits v2 WHERE v2.id = ANY(array_agg(v.id))
+              AND NOT EXISTS (SELECT 1 FROM tracking_events e2
+                               WHERE e2.visit_id = v2.id AND e2.type = 'page_view'))) AS page_views,
           mode() WITHIN GROUP (ORDER BY ${NORM('v.landing_path')}) AS top_entry,
           max(v.started_at) AS last_at
         ${V} GROUP BY 1,2,3,4,5 ORDER BY visits DESC LIMIT 300`, a),
@@ -798,7 +811,7 @@ function mountAnalytics(app, A) {
           count(DISTINCT v.visitor_id)::int AS visitors ${V} GROUP BY 1 ORDER BY 2 DESC LIMIT 50`, a),
       query(`SELECT v.country, v.city AS key, count(*)::int AS visits ${V}
           AND v.city IS NOT NULL GROUP BY 1,2 ORDER BY 3 DESC LIMIT 30`, a),
-      query(`SELECT CASE WHEN v.landing_path ~ '/en(/|$)' THEN 'en' ELSE 'ar' END AS key,
+      query(`SELECT CASE WHEN v.landing_path ~ '^/ar(/|$)' OR v.landing_path ~ '/ar(/|$)' THEN 'ar' WHEN v.landing_path ~ '/en(/|$)' THEN 'en' ELSE 'other' END AS key,
           count(*)::int AS visits ${V} GROUP BY 1 ORDER BY 2 DESC`, a),
       query(`SELECT EXTRACT(ISODOW FROM v.started_at AT TIME ZONE '${TZ}')::int AS dow,
           EXTRACT(HOUR FROM v.started_at AT TIME ZONE '${TZ}')::int AS hour,
@@ -818,63 +831,31 @@ function mountAnalytics(app, A) {
       sources: sources.rows, referrers: referrers.rows, devices: devices.rows,
       browsers: browsers.rows, os: os.rows, countries: countries.rows,
       cities: cities.rows, languages: langs.rows, heatmap: heat.rows,
+      truncated: { pages: pages.rows.length >= 200, entry_pages: entries.rows.length >= 100, sources: sources.rows.length >= 300, referrers: referrers.rows.length >= 50 },
       recent: (await anVisits(req, { ...f, limit: 12 })).items,
-      notes: ['Days are Riyadh days. Bots are excluded. A visit is a session.',
-        'Money is your collected store orders by payment date.',
-        'With a traffic filter, leads and money only count when the lead visit matches.'] };
+      notes: ['الأيام بتوقيت الرياض، والبوتات مستبعدة. الزيارة جلسة واحدة، والارتداد زيارة بصفحة واحدة وبلا نقرة أو بدء نموذج.',
+        'عند تفعيل فلتر زيارات، العملاء المحتملون والمبالغ يُحسبون فقط إذا طابقت زيارة العميل نفسه الفلتر.',
+        'متوسط مدة الجلسة يُحسب من الجلسات المقاسة فقط (أكثر من لحظة واحدة)؛ الجلسة بلحظة واحدة لا تدخل المتوسط.'] };
   }));
   app.get('/analytics/visits', A(async (req) => {
     gate(req, 'analytics');
     return { ok: true, ...(await anVisits(req, req.query || {})) };
   }));
-  app.get(['/analytics/visitors/:visitor', '/analytics/journey/:visitor'], A(async (req) => {
+  app.get('/analytics/visitors/:visitor', A(async (req) => {
     gate(req, 'analytics');
-    const visitorId = String(req.params.visitor || '');
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(visitorId)) {
-      S.fail(400, 'invalid visitor id');
-    }
-    const vs = (await query(
-      `SELECT v.id, v.started_at, v.last_activity_at,
-         EXTRACT(EPOCH FROM v.last_activity_at - v.started_at)::int AS duration,
-         ${NORM('v.landing_path')} AS entry, v.referrer_host, v.utm_source, v.utm_medium,
-         v.utm_campaign, v.utm_content, v.utm_term, ${ASOURCE} AS source,
-         ${ACHANNEL} AS channel, ${ADEVICE} AS device, ${ABROWSER} AS browser,
-         ${AOS} AS os, v.country, v.city, v.is_bot
-       FROM visits v WHERE v.tenant_id=$1 AND v.visitor_id=$2
-       ORDER BY v.started_at DESC LIMIT 100`, [tidOf(req), visitorId])).rows;
-    if (!vs.length) notFound('visitor');
-    const vi = (await query(
-      'SELECT id, first_seen_at, last_seen_at, first_source, last_source FROM visitors WHERE id=$1',
-      [visitorId])).rows[0] || { id: visitorId };
-    const ev = (await query(
-      `SELECT e.visit_id, e.at, e.type, ${NORM('e.path')} AS path, e.data
-         FROM tracking_events e WHERE e.visit_id = ANY($1::bigint[])
-        ORDER BY e.at LIMIT 2000`, [vs.map(v => v.id)])).rows;
-    const byVisit = new Map();
-    for (const e of ev) {
-      const k = Number(e.visit_id);
-      if (!byVisit.has(k)) byVisit.set(k, []);
-      byVisit.get(k).push({ at: e.at, type: e.type, path: e.path,
-        label: e.type === 'page_view' ? (e.data && e.data.title) || e.path : null,
-        detail: e.type === 'cta_click' ? (e.data.cta || e.data.goal || null)
-          : e.type === 'scroll_depth' ? `${e.data.depth}%`
-          : e.type === 'form_start' ? e.data.form || null : null });
-    }
-    const leads = (await query(
-      `SELECT id, status, source, created_at, visit_id FROM hub_leads
-        WHERE tenant_id=$1 AND visitor_id=$2 AND status <> 'spam' ORDER BY id`,
-      [tidOf(req), visitorId])).rows;
-    return { ok: true,
-      visitor: { id: vi.id, first_seen_at: vi.first_seen_at, last_seen_at: vi.last_seen_at,
-        first_source: vi.first_source, last_source: vi.last_source, visits: vs.length },
-      visits: vs.map(v => ({ id: Number(v.id), started_at: v.started_at,
-        duration_seconds: v.duration, entry: v.entry, entry_label: v.entry,
-        source: v.source, channel: v.channel, referrer_host: v.referrer_host,
-        utm: { source: v.utm_source, medium: v.utm_medium, campaign: v.utm_campaign,
-          content: v.utm_content, term: v.utm_term },
-        device: v.device, browser: v.browser, os: v.os, country: v.country,
-        city: v.city, bot: v.is_bot, events: byVisit.get(Number(v.id)) || [] })),
-      leads };
+    // Shared read model with the super-admin panel (analytics/journey.js):
+    // grouped sessions, summary card data, Riyadh-day counters, own tenant.
+    const { visitorJourney } = require('../analytics/journey');
+    return { ok: true, ...(await visitorJourney({ tenantId: tidOf(req),
+      visitorId: String(req.params.visitor || ''),
+      limit: req.query.limit, offset: req.query.offset })) };
+  }));
+  app.get('/analytics/journey/:visitor', A(async (req) => {
+    gate(req, 'analytics');
+    const { visitorJourney } = require('../analytics/journey');
+    return { ok: true, ...(await visitorJourney({ tenantId: tidOf(req),
+      visitorId: String(req.params.visitor || ''),
+      limit: req.query.limit, offset: req.query.offset })) };
   }));
   app.get('/analytics/funnel', A(async (req) => {
     gate(req, 'analytics');
@@ -981,9 +962,10 @@ function mountAnalytics(app, A) {
         revenue_per_lead: leads.leads ? String(S.money(collected / leads.leads)) : null,
         affiliate_acquisition_cost: null, currency: 'SAR' },
       roi,
-      notes: ['Bots, spam and duplicate leads are excluded. Each lead counts once.',
-        'Money is collected store orders by payment date; with a campaign or filter only orders proven to belong to it count (matching visit, campaign on the lead, or a campaign page).',
-        'Campaign visits match utm_campaign = campaign slug.'] };
+      note_codes: ['exclusions', 'collected_money', 'attribution_models'],
+      notes: ['البوتات والعملاء المكررون والمزعجون مستبعدون، وكل عميل محتمل يُحسب مرة واحدة.',
+        'المحصّل طلبات متجر مدفوعة بتاريخ الدفع؛ مع حملة أو فلتر تُحسب فقط الطلبات المثبت انتماؤها لها.',
+        'زيارات الحملة تطابق utm_campaign مع معرّف الحملة.'] };
   }));
   app.get('/analytics/breakdown', A(async (req) => {
     gate(req, 'analytics');

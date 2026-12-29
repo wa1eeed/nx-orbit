@@ -276,3 +276,19 @@ parity/saas/isolation suites on isolated PostgreSQL; static suites
 114/119 with the 5 pre-existing `admin-static` failures. Screenshots:
 `screenshots/final-sweep-2026-12-29/` — every page, admin vs client,
 1440 + 390.
+
+## Analytics journey + tabs (2026-12-29)
+
+Visitor journey is one shared read model (`modules/analytics/journey.js`)
+for admin and tenant: grouped sessions (legacy per-page-view rows merge),
+collapsed repeat pages, null duration when unmeasured, Riyadh-day
+counters (total/today/7/30/90), summary card, pagination, strict tenant
+isolation. Tenant storefront recording sessionizes through the shared
+tracking engine. All six analytics tabs were audited in both panels and
+the misleading-number fixes (unified page views, measured-only average
+duration, period-bounded lead attribution, real share denominators,
+truncation flags, panel-specific notes) applied identically to both.
+Known honest limits: language is only known from an `/ar` or `/en` path;
+country/city only when local geo recorded them; historical legacy rows are merged by migration 095 (rows referenced by
+append-only attribution touchpoints stay as their own session); sender address remains the platform
+verified address with the tenant name until the tenant domain is verified.

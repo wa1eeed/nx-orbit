@@ -3025,8 +3025,10 @@ function sendBeacon() {
     } catch (e) { /* private mode: visit still counts, visitor unknown */ }
     var q = new URLSearchParams(window.location.search);
     api('/api/orbit/visit', { method: 'POST', body: { path: path, visitor_id: visitorId,
+      title: document.title || undefined,
       utm_source: q.get('utm_source') || undefined, utm_medium: q.get('utm_medium') || undefined,
-      utm_campaign: q.get('utm_campaign') || undefined } }).catch(function () {});
+      utm_campaign: q.get('utm_campaign') || undefined, utm_content: q.get('utm_content') || undefined,
+      utm_term: q.get('utm_term') || undefined } }).catch(function () {});
   } catch (e) { /* tracking must never break the storefront */ }
 }
 
