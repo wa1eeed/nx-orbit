@@ -6,13 +6,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const D = require('../src/modules/saas/design');
 
-test('custom HTML strips scripts, handlers, iframes, forms and external URLs', () => {
+test('custom HTML strips scripts, handlers, iframes, forms and unsafe URLs', () => {
+  // v2: https images/links are allowed; http, javascript: and handlers are not.
   const out = D.sanitizeHtml(`<section class="x" onclick="evil()"><script>alert(1)</script>
     <iframe src="https://evil.example"></iframe><form action="/x"><input></form>
-    <a href="https://evil.example" onmouseover="x()">رابط</a>
-    <a href="#booking">احجز</a><img src="https://evil.example/a.png" onerror="x()">
+    <a href="javascript:evil()" onmouseover="x()">رابط</a>
+    <a href="#booking">احجز</a><img src="http://evil.example/a.png" onerror="x()">
     <img src="/media/tenant/a.png" alt="صورة"><p style="color:red">نص</p></section>`);
-  assert.doesNotMatch(out, /script|iframe|form|input|onclick|onerror|onmouseover|evil\.example|style=/);
+  assert.doesNotMatch(out, /script|iframe|form|input|onclick|onerror|onmouseover|evil\.example|javascript:|style=/);
   assert.match(out, /href="#booking"/);
   assert.match(out, /src="\/media\/tenant\/a\.png"/);
   assert.match(out, /نص/);
@@ -20,7 +21,7 @@ test('custom HTML strips scripts, handlers, iframes, forms and external URLs', (
 
 test('custom CSS is scoped, drops imports/external urls/fixed, keeps media', () => {
   const css = D.scopeCss(`@import url(https://evil.example/x.css);
-    .hero{color:red;background:url(https://evil.example/a.png);position:fixed}
+    .hero{color:red;background:url(http://evil.example/a.png);position:fixed}
     body{margin:0} *{box-sizing:border-box}
     @font-face{font-family:x;src:url(/x.woff2)}
     @media (max-width:700px){.hero{color:blue}}`, 'orbit-custom-x');
@@ -34,7 +35,7 @@ test('design spec clamps tokens and rejects unknown layout values', () => {
   const d = D.sanitizeDesign({ tokens: { bg: 'red', radius: 999, typeScale: 9,
       headingWeight: 100, motion: 'wild' },
     layout: { hero: 'nope', navbar: 'floating', footer: 'dark' },
-    hero: { title_ar: 'عنوان', cta_href: 'https://evil.example' },
+    hero: { title_ar: 'عنوان', cta_href: 'http://evil.example' }, // https CTA allowed in v2, http not
     sections: [{ type: 'features', items: [{ title_ar: 'ميزة' }] },
       { type: 'unknown' }, { type: 'custom', html: '<div>قسم</div>', css: '.a{color:#111}' }] });
   assert.strictEqual(d.tokens.bg, '#faf6ee');

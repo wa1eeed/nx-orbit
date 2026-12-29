@@ -5297,6 +5297,84 @@
           }
         }
       }
+    },
+    "/api/app/design/page": {
+      "post": {
+        "summary": "Set full-page radical design draft for one page",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/app/design/background": {
+      "post": {
+        "summary": "Set page background design",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/app/design/hero-media": {
+      "post": {
+        "summary": "Set hero media design",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/app/design/header": {
+      "post": {
+        "summary": "Set header design",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/app/design/motion": {
+      "post": {
+        "summary": "Set motion design",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/app/design/chat": {
+      "post": {
+        "summary": "Design chat on client AI key (applies draft)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/app/design/ai-key": {
+      "put": {
+        "summary": "Store client AI key (sealed)",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete client AI key",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {

@@ -568,6 +568,7 @@ function renderChrome(route) {
      guest -> login + new account. No login item inside the main menu. */
   var authBox = $('[data-auth-actions]');
   var dash = null, loginHref = '/app#/login', registerHref = '/app#/register';
+  var authBtns = '';
   if (authBox) {
     var ar = route.lang === 'ar';
     if (tenantPage()) {
@@ -579,10 +580,22 @@ function renderChrome(route) {
       else if (sessionState && sessionState.subscriber) dash = { href: '/app', label: ar ? 'الدخول للوحة' : 'Open dashboard' };
       loginHref = '/app#/login'; registerHref = '/app#/register';
     }
-    authBox.innerHTML = dash
+    var hd = tenantPage() ? (tdHeaderCfg || {}) : {};
+    authBtns = dash
       ? '<a class="btn btn--dashboard" href="' + dash.href + '">' + ico('spark') + esc(dash.label) + '</a>'
-      : '<a class="btn btn--login" href="' + loginHref + '">' + esc(tenantPage() ? (ar ? 'دخول العملاء' : 'Customer sign in') : t.navLogin) + '</a>' +
-        '<a class="btn btn--register" href="' + registerHref + '">' + esc(tenantPage() ? (ar ? 'حساب عميل جديد' : 'New customer account') : (ar ? 'حساب جديد' : 'Create account')) + '</a>';
+      : (hd.show_login === false ? '' :
+          '<a class="btn btn--login" href="' + loginHref + '">' + esc(tenantPage() ? (ar ? 'دخول العملاء' : 'Customer sign in') : t.navLogin) + '</a>') +
+        (hd.show_register === false ? '' :
+          '<a class="btn btn--register" href="' + registerHref + '">' + esc(tenantPage() ? (ar ? 'حساب عميل جديد' : 'New customer account') : (ar ? 'حساب جديد' : 'Create account')) + '</a>');
+    var ctaLabel = ar ? (hd.cta_label_ar || hd.cta_label_en) : (hd.cta_label_en || hd.cta_label_ar);
+    if (ctaLabel) {
+      var ctaHref = typeof hd.cta_href === 'string' && hd.cta_href.charAt(0) === '/'
+        ? hd.cta_href : safeUrl(hd.cta_href);
+      if (ctaHref) authBtns += '<a class="btn btn--gold td-header-cta" href="' + esc(ctaHref) + '"' +
+        (ctaHref.charAt(0) === '/' && ctaHref.indexOf('/app') !== 0 ? ' data-nav' : '') + '>' +
+        esc(ctaLabel) + '</a>';
+    }
+    authBox.innerHTML = authBtns;
   }
   var langSwitch = $('[data-lang-switch]');
   if (langSwitch) {
@@ -590,6 +603,8 @@ function renderChrome(route) {
     langSwitch.setAttribute('href', otherLangPath(route));
     langSwitch.setAttribute('hreflang', t.otherLang);
     langSwitch.setAttribute('lang', t.otherLang);
+    langSwitch.style.display = (tenantPage() && tdHeaderCfg &&
+      tdHeaderCfg.show_language === false) ? 'none' : '';
   }
   var nav = $('[data-primary-nav]');
   if (nav) {
@@ -626,11 +641,7 @@ function renderChrome(route) {
     /* Auth actions repeated inside the mobile menu panel only (modern.css
        hides .nav-auth on desktop; header keeps the single dashboard /
        login+register pattern). */
-    '<span class="nav-auth">' + (dash
-      ? '<a class="btn btn--dashboard" href="' + dash.href + '">' + esc(dash.label) + '</a>'
-      : '<a class="btn btn--login" href="' + loginHref + '">' + esc(tenantPage() ? (route.lang === 'ar' ? 'دخول العملاء' : 'Customer sign in') : t.navLogin) + '</a>' +
-        '<a class="btn btn--register" href="' + registerHref + '">' +
-        esc(tenantPage() ? (route.lang === 'ar' ? 'حساب عميل جديد' : 'New customer account') : (route.lang === 'ar' ? 'حساب جديد' : 'Create account')) + '</a>') + '</span>';
+    '<span class="nav-auth">' + authBtns + '</span>';
     nav.classList.remove('open');
     var toggle = $('[data-menu-toggle]');
     if (toggle) toggle.setAttribute('aria-expanded', 'false');
@@ -1342,32 +1353,206 @@ function viewSector(route,main,token){
 }
 
 
-/* ---- radical tenant AI design (data, rendered instantly) ---- */
+/* ---- radical tenant AI design v2 (data, rendered instantly) ----
+   Spec additions, all optional/defensive: tokens.font, background,
+   hero_media, header, motion, pages{key:{enabled,html,css,scope_class}}.
+   Platform pages never carry .tenant-designed, so none of this can
+   restyle the platform landing. */
+var tdHeaderCfg = null, tdMotionCfg = null, tdHeroMediaCfg = null;
+var TD_FONT_STACKS = {
+  tajawal: '"Tajawal","Segoe UI",Tahoma,"Noto Sans Arabic",Arial,sans-serif',
+  system: 'system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Arabic",Arial,sans-serif',
+  serif: '"Amiri","Noto Naskh Arabic",Georgia,"Times New Roman",serif',
+  rounded: '"Baloo Bhaijaan 2","Tajawal","Segoe UI",Tahoma,Arial,sans-serif'
+};
+function tdPick(v, allowed, def) { return allowed.indexOf(v) !== -1 ? v : def; }
+function tdNum(v, def, min, max) {
+  var n = Number(v); if (!isFinite(n)) n = def;
+  return Math.min(max, Math.max(min, n));
+}
+function tdOpacity(v, def) {
+  if (v == null || v === '') return def;
+  var n = Number(v); if (!isFinite(n)) return def;
+  if (n > 1) n = n / 100; /* accept 0..1 or 0..100 */
+  return Math.min(1, Math.max(0, n));
+}
+function tdColor(v, def) {
+  if (typeof v !== 'string') return def || null;
+  v = v.trim();
+  if (/^#[0-9a-f]{3,8}$/i.test(v)) return v;
+  if (/^(rgb|rgba|hsl|hsla)\([\d\s.,%\/]+\)$/i.test(v)) return v;
+  return def || null;
+}
+function tdReducedMotion() {
+  try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  catch (e) { return false; }
+}
 function tenantDesign() {
   var tn = tenantCfg();
-  return (tn && tn.design && tn.design.tokens) ? tn.design : null;
+  var d = tn && tn.design;
+  if (!d || typeof d !== 'object') return null;
+  return (d.tokens || d.pages || d.background || d.header || d.motion ||
+    d.hero_media || d.sections || d.layout || d.hero) ? d : null;
+}
+function tdBgLayers(body, bg, tk) {
+  var layer = $('[data-td-bg-layer]', body);
+  var overlay = $('[data-td-bg-overlay]', body);
+  var type = bg ? tdPick(bg.type, ['color', 'gradient', 'image'], 'color') : 'color';
+  var img = type === 'image' ? safeUrl(bg.image_url) : null;
+  if (type === 'image' && !img) type = 'color';
+  body.setAttribute('data-td-bg-type', type);
+  if (type === 'color') {
+    if (layer) layer.remove();
+    if (overlay) overlay.remove();
+    body.classList.remove('td-has-bg');
+    var c = bg && tdColor(bg.color);
+    if (c) body.style.setProperty('--td-bg', c);
+    return;
+  }
+  if (!layer) {
+    layer = document.createElement('div');
+    layer.className = 'td-bg-layer'; layer.setAttribute('data-td-bg-layer', '');
+    layer.setAttribute('aria-hidden', 'true');
+    body.insertBefore(layer, body.firstChild);
+  }
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.className = 'td-bg-overlay'; overlay.setAttribute('data-td-bg-overlay', '');
+    overlay.setAttribute('aria-hidden', 'true');
+    body.insertBefore(overlay, layer.nextSibling);
+  }
+  body.classList.add('td-has-bg');
+  var fixed = !!bg && bg.fixed === true;
+  layer.classList.toggle('td-bg-fixed', fixed);
+  overlay.classList.toggle('td-bg-fixed', fixed);
+  var pos = typeof bg.position === 'string' && /^[\w\s%\-]+$/.test(bg.position)
+    ? bg.position : 'center';
+  layer.style.backgroundPosition = pos;
+  if (type === 'gradient') {
+    var from = tdColor(bg.gradient_from, tk.accent || '#0e6b5c');
+    var to = tdColor(bg.gradient_to, tk.bg || '#faf6ee');
+    var angle = tdNum(bg.gradient_angle, 135, 0, 360);
+    layer.style.backgroundImage = 'linear-gradient(' + angle + 'deg,' + from + ',' + to + ')';
+  } else {
+    layer.style.backgroundImage = 'url("' + img.replace(/"/g, '%22') + '")';
+  }
+  var blur = tdNum(bg.blur, 0, 0, 40);
+  layer.style.filter = blur ? 'blur(' + blur + 'px)' : '';
+  layer.style.transform = blur ? 'scale(1.06)' : '';
+  overlay.style.background = tdColor(bg.overlay_color, tk.bg || '#faf6ee');
+  overlay.style.opacity = String(tdOpacity(bg.overlay_opacity, type === 'image' ? 0.55 : 0));
+}
+function tdMotionDefaults(preset) {
+  return {
+    none:     { entrance: 'none', reveal: 'none', marquee: false, counters: false, hover: 'none', parallax: false },
+    subtle:   { entrance: 'rise', reveal: 'rise', marquee: true,  counters: true,  hover: 'lift', parallax: false },
+    lively:   { entrance: 'rise', reveal: 'rise', marquee: true,  counters: true,  hover: 'lift', parallax: true },
+    cinematic:{ entrance: 'zoom', reveal: 'zoom', marquee: true,  counters: true,  hover: 'glow', parallax: true },
+    playful:  { entrance: 'pop',  reveal: 'pop',  marquee: true,  counters: true,  hover: 'zoom', parallax: false }
+  }[preset];
 }
 function applyTenantDesign() {
   var d = tenantDesign();
   var body = document.body;
-  if (!d) { body.classList.remove('tenant-designed'); return; }
+  if (!d) {
+    body.classList.remove('tenant-designed', 'td-has-bg');
+    tdHeaderCfg = tdMotionCfg = tdHeroMediaCfg = null;
+    var l = $('[data-td-bg-layer]', body); if (l) l.remove();
+    var o = $('[data-td-bg-overlay]', body); if (o) o.remove();
+    return;
+  }
   var tk = d.tokens || {}, lay = d.layout || {};
+  var hd = (d.header && typeof d.header === 'object') ? d.header : {};
+  var mo = (d.motion && typeof d.motion === 'object') ? d.motion : {};
+  tdHeaderCfg = hd;
+  tdHeroMediaCfg = (d.hero_media && typeof d.hero_media === 'object') ? d.hero_media : null;
   body.classList.add('tenant-designed');
   body.setAttribute('data-td-hero', lay.hero || 'split');
-  body.setAttribute('data-td-navbar', lay.navbar || 'classic');
+  var navbar = hd.variant || lay.navbar || 'classic';
+  body.setAttribute('data-td-navbar', navbar);
   body.setAttribute('data-td-footer', lay.footer || 'classic');
   body.setAttribute('data-td-density', tk.density || 'comfortable');
   body.setAttribute('data-td-shadow', tk.shadow || 'soft');
-  body.setAttribute('data-td-motion', tk.motion || 'subtle');
   body.setAttribute('data-td-mode', tk.mode || 'light');
-  var vars = { '--td-bg': tk.bg, '--td-surface': tk.surface, '--td-ink': tk.ink,
-    '--td-muted': tk.muted, '--td-accent': tk.accent, '--td-accent2': tk.accent2,
-    '--td-line': tk.line, '--td-on-accent': tk.onAccent || '#fff', '--td-radius': (Number(tk.radius) || 18) + 'px',
+  /* font stack */
+  var fontKey = tdPick(tk.font, Object.keys(TD_FONT_STACKS), 'tajawal');
+  body.setAttribute('data-td-font', fontKey);
+  var stack = TD_FONT_STACKS[fontKey];
+  document.documentElement.style.setProperty('--font', stack);
+  document.documentElement.style.setProperty('--font-display', stack);
+  /* header system: harmonised button defaults per navbar variant,
+     explicit header fields always win. */
+  var btnDefaults = { classic: 'solid', floating: 'pill', minimal: 'minimal',
+    centered: 'soft', 'dark-bar': 'solid', glass: 'soft', transparent: 'outline' };
+  var btnStyle = tdPick(hd.button_style,
+    ['solid', 'outline', 'soft', 'pill', 'minimal'], btnDefaults[navbar] || 'solid');
+  var btnSize = tdPick(hd.button_size, ['sm', 'md', 'lg'],
+    navbar === 'minimal' ? 'sm' : 'md');
+  var btnRadius = hd.button_radius != null
+    ? tdNum(hd.button_radius, 999, 0, 999)
+    : (btnStyle === 'pill' ? 999 : btnStyle === 'minimal' ? 6
+      : Math.round((Number(tk.radius) || 18) * 0.75));
+  var navAlign = { left: 'start', right: 'end' }[hd.nav_align] || hd.nav_align;
+  body.setAttribute('data-td-btn-style', btnStyle);
+  body.setAttribute('data-td-btn-size', btnSize);
+  body.setAttribute('data-td-nav-align', tdPick(navAlign, ['start', 'center', 'end'], 'start'));
+  body.setAttribute('data-td-mobile-menu',
+    tdPick(hd.mobile_menu, ['panel', 'fullscreen', 'dropdown'], 'panel'));
+  body.setAttribute('data-td-header-sticky', hd.sticky === false ? 'false' : 'true');
+  body.setAttribute('data-td-header-transparent', hd.transparent ? 'true' : 'false');
+  body.setAttribute('data-td-header-glass',
+    (hd.glass || navbar === 'glass') ? 'true' : 'false');
+  /* motion system */
+  var preset = tdPick(mo.preset || tk.motion,
+    ['none', 'subtle', 'lively', 'cinematic', 'playful'], 'subtle');
+  var md = tdMotionDefaults(preset);
+  var styleVal = function (v, def) {
+    if (v === false || v === 'none') return 'none';
+    if (v === true) return def === 'none' ? 'rise' : def;
+    return tdPick(v, ['none', 'fade', 'rise', 'zoom', 'slide', 'pop', 'stagger'], def);
+  };
+  var boolVal = function (v, def) { return v == null ? def : !!v; };
+  tdMotionCfg = {
+    preset: preset,
+    entrance: styleVal(mo.hero_entrance, md.entrance),
+    reveal: styleVal(mo.reveal, md.reveal),
+    marquee: boolVal(mo.marquee, md.marquee),
+    counters: boolVal(mo.counters, md.counters),
+    parallax: boolVal(mo.parallax, md.parallax),
+    hover: mo.hover === false ? 'none'
+      : tdPick(mo.hover, ['none', 'lift', 'glow', 'zoom', 'tilt'], md.hover),
+    speed: tdNum(mo.speed, preset === 'cinematic' ? 0.8 : 1, 0.25, 3)
+  };
+  if (preset === 'none') {
+    tdMotionCfg.entrance = tdMotionCfg.reveal = tdMotionCfg.hover = 'none';
+    tdMotionCfg.marquee = tdMotionCfg.counters = tdMotionCfg.parallax = false;
+  }
+  body.setAttribute('data-td-motion', preset);
+  body.setAttribute('data-td-entrance', tdMotionCfg.entrance);
+  body.setAttribute('data-td-reveal', tdMotionCfg.reveal);
+  body.setAttribute('data-td-hover', tdMotionCfg.hover);
+  body.setAttribute('data-td-marquee', tdMotionCfg.marquee ? 'on' : 'off');
+  body.setAttribute('data-td-reduced', tdReducedMotion() ? 'true' : 'false');
+  var sizes = { sm: ['8px', '14px', '14px', '40px'], md: ['10px', '20px', '16px', '44px'],
+    lg: ['14px', '28px', '18px', '52px'] }[btnSize];
+  var vars = { '--td-bg': tdColor(tk.bg), '--td-surface': tdColor(tk.surface),
+    '--td-ink': tdColor(tk.ink), '--td-muted': tdColor(tk.muted),
+    '--td-accent': tdColor(tk.accent), '--td-accent2': tdColor(tk.accent2),
+    '--td-line': tdColor(tk.line), '--td-on-accent': tdColor(tk.onAccent, '#fff'),
+    '--td-radius': (Number(tk.radius) || 18) + 'px',
     '--td-scale': tk.typeScale || 1, '--td-heading': tk.headingWeight || 900,
-    '--td-body': tk.bodyWeight || 400 };
+    '--td-body': tk.bodyWeight || 400, '--td-font': stack,
+    '--td-logo-size': tdNum(hd.logo_size, 40, 24, 96) + 'px',
+    '--td-btn-radius': btnRadius + 'px',
+    '--td-btn-pad-y': sizes[0], '--td-btn-pad-x': sizes[1],
+    '--td-btn-font': sizes[2], '--td-btn-min-h': sizes[3],
+    '--td-motion-speed': tdMotionCfg.speed,
+    '--td-dur': (0.7 / tdMotionCfg.speed).toFixed(3) + 's',
+    '--td-marquee-dur': (28 / tdMotionCfg.speed).toFixed(1) + 's' };
   Object.keys(vars).forEach(function (k) {
     if (vars[k] != null) body.style.setProperty(k, String(vars[k]));
   });
+  tdBgLayers(body, (d.background && typeof d.background === 'object') ? d.background : null, tk);
   var meta = document.querySelector('meta[name="theme-color"]');
   if (meta && tk.bg) meta.setAttribute('content', tk.bg);
   if (d.preview && !$('[data-design-preview]')) {
@@ -1418,6 +1603,260 @@ function designSectionHtml(sec, lang) {
       esc(ar ? 'ابدأ الآن' : 'Start now') + '</a></p>' : '') +
     '</section>';
 }
+
+/* ---- full custom pages + motion/hero enhancement (design v2) ---- */
+var TD_PAGE_KEYS = { home: 'home', service: 'services', checkout: 'services',
+  subscriptions: 'services', subscribe: 'services', products: 'products',
+  booking: 'bookings', 'booking-service': 'bookings', blog: 'blog',
+  'blog-article': 'blog', inquiry: 'inquiry', login: 'login',
+  register: 'login', account: 'login' };
+function customPageFor(route) {
+  if (!tenantPage()) return null;
+  var d = tenantDesign();
+  var key = TD_PAGE_KEYS[route.page];
+  if (!d || !key || !d.pages || typeof d.pages !== 'object') return null;
+  var pg = d.pages[key];
+  if (!pg || pg.enabled !== true || typeof pg.html !== 'string' || !pg.html.trim()) return null;
+  return { key: key, page: pg };
+}
+function tdNavHtml(route) {
+  var t = STR[route.lang], pfx = prefix(route.lang);
+  var links = [[homePath(route.lang), t.navHome]];
+  if (moduleOn('services')) links.push([homePath(route.lang) + '#services', t.navServices]);
+  if (moduleOn('products')) links.push([pfx + '/products', t.navProducts]);
+  if (moduleOn('subscriptions')) links.push([pfx + '/subscriptions', t.navSubscriptions]);
+  if (moduleOn('bookings')) links.push([pfx + '/booking', t.navBooking]);
+  if (moduleOn('blog')) links.push([pfx + '/blog', t.navBlog]);
+  links.push([pfx + '/inquiry', t.navInquiry]);
+  return '<nav class="td-ph-nav" aria-label="' + esc(t.navLabel) + '">' + links.map(function (l) {
+    return '<a href="' + esc(l[0]) + '" data-nav>' + esc(l[1]) + '</a>';
+  }).join('') + '</nav>';
+}
+function tdAccountButtonsHtml(route) {
+  var ar = route.lang === 'ar', pfx = prefix(route.lang), hd = tdHeaderCfg || {};
+  if (client || (sessionState && sessionState.client)) {
+    return '<span class="td-ph-account"><a class="btn btn--dashboard" href="' + pfx +
+      '/account" data-nav>' + esc(ar ? 'حسابي' : 'My account') + '</a></span>';
+  }
+  return '<span class="td-ph-account">' +
+    (hd.show_login === false ? '' : '<a class="btn btn--login" href="' + pfx + '/login" data-nav>' +
+      esc(ar ? 'دخول العملاء' : 'Customer sign in') + '</a>') +
+    (hd.show_register === false ? '' : '<a class="btn btn--register" href="' + pfx + '/register" data-nav>' +
+      esc(ar ? 'حساب عميل جديد' : 'New customer account') + '</a>') + '</span>';
+}
+function blogCard(a, route) {
+  var t = STR[route.lang], lang = route.lang;
+  var title = (lang === 'en' && a.title_en) || a.title;
+  var excerpt = (lang === 'en' && a.excerpt_en) || a.excerpt_ar || '';
+  return '<article class="card">' +
+    (a.cover_url ? '<img src="' + esc(a.cover_url) + '" alt="" loading="lazy" style="width:100%;border-radius:12px;margin-bottom:12px">' : '') +
+    '<h3><a href="' + prefix(lang) + '/blog/' + encodeURIComponent(a.slug) + '" data-nav>' +
+    esc(title) + '</a></h3>' +
+    (a.category ? '<p class="muted">' + esc(a.category) + '</p>' : '') +
+    '<p>' + esc(excerpt) + '</p>' +
+    '<a class="btn btn--ghost" href="' + prefix(lang) + '/blog/' +
+    encodeURIComponent(a.slug) + '" data-nav>' + esc(t.details) + '</a></article>';
+}
+function viewCustomPage(route, main, token, custom) {
+  var t = STR[route.lang], lang = route.lang, pg = custom.page;
+  var d = tenantDesign() || {};
+  var dHero = d.hero || {};
+  var st = tenantSettings();
+  document.title = config.site_name || t.titleHome;
+  var logoUrl = safeUrl((tenantCfg() && tenantCfg().branding && tenantCfg().branding.logo_url) || '');
+  var region = function (name) {
+    return '<div class="td-region" data-td-region="' + name + '">' +
+      '<div class="skeleton-grid"><div class="skeleton"></div><div class="skeleton"></div>' +
+      '<div class="skeleton"></div></div></div>';
+  };
+  var values = {
+    services: region('services'), products: region('products'), plans: region('plans'),
+    booking_form: region('booking'), blog_posts: region('blog'),
+    inquiry_form: '<div class="panel td-ph-inquiry">' + inquiryFormHtml(route, {}) + '</div>',
+    tenant_name: esc(config.site_name || ''), tagline: esc(tenantTagline(lang) || ''),
+    hero_title: esc(designField(dHero, 'title', lang) || config.site_name || ''),
+    contact_email: esc(st.contact_email || config.contact_email || ''),
+    contact_phone: esc(st.contact_phone || ''),
+    logo: logoUrl
+      ? '<img class="td-ph-logo" src="' + esc(logoUrl) + '" alt="' + esc(config.site_name || '') + '">'
+      : '<span class="td-ph-logo-text">' + esc(config.site_name || '') + '</span>',
+    nav: tdNavHtml(route), account_buttons: tdAccountButtonsHtml(route)
+  };
+  /* html/css were sanitized + CSS-scoped server-side before storage. */
+  var html = String(pg.html).replace(/\{\{\s*([a-z_]+)\s*\}\}/g, function (m, name) {
+    return values[name] != null ? values[name] : '';
+  });
+  var scope = String(pg.scope_class || '').split(/\s+/)
+    .filter(function (c) { return /^[a-zA-Z][\w-]*$/.test(c); }).join(' ');
+  main.innerHTML = '<div class="td-custom-page ' + esc(scope) + '" data-td-page="' +
+    esc(custom.key) + '">' + (pg.css ? '<style>' + pg.css + '</style>' : '') + html + '</div>';
+  /* Internal links in custom html navigate in-app like data-nav links. */
+  $all('a[href^="/"]', main).forEach(function (a) {
+    var href = a.getAttribute('href') || '';
+    if (!a.hasAttribute('data-nav') && href.indexOf('/app') !== 0 &&
+        href.indexOf('/admin') !== 0 && href.indexOf('/api') !== 0) {
+      a.setAttribute('data-nav', '');
+    }
+  });
+  $all('[data-inquiry-form]', main).forEach(function (form) { bindInquiryForm(form, route); });
+  var catalogPromise = null;
+  var catalog = function () {
+    if (!catalogPromise) catalogPromise = api('/api/orbit/catalog');
+    return catalogPromise;
+  };
+  var grid = function (items, card) {
+    return '<div class="cards-grid td-region-grid">' + items.map(card).join('') + '</div>';
+  };
+  $all('[data-td-region]', main).forEach(function (el) {
+    var kind = el.getAttribute('data-td-region');
+    if (kind === 'services') {
+      loadInto(el, token, catalog, function (items) {
+        var list = featuredFirst(items.filter(function (i) { return i.kind !== 'physical'; }));
+        return list.length ? grid(list, function (i) { return serviceCard(i, route); })
+          : emptyStateHtml(t, route, t.emptyBody);
+      }, t, route, t.emptyBody);
+    } else if (kind === 'products') {
+      loadInto(el, token, catalog, function (items) {
+        var list = featuredFirst(items.filter(function (i) { return i.kind === 'physical'; }));
+        return list.length ? grid(list, function (i) { return serviceCard(i, route); })
+          : emptyStateHtml(t, route, t.productsEmpty);
+      }, t, route, t.productsEmpty);
+    } else if (kind === 'plans') {
+      loadInto(el, token, function () { return api('/api/orbit/plans'); }, function (items) {
+        return grid(featuredFirst(items), function (pl) { return planCard(pl, route); });
+      }, t, route, t.subsEmpty);
+    } else if (kind === 'booking') {
+      loadInto(el, token, function () { return api('/api/orbit/booking-services'); },
+        function (items) {
+          return grid(items, function (b) { return bookingCard(b, route); });
+        }, t, route, t.bookingEmpty);
+    } else if (kind === 'blog') {
+      loadInto(el, token, function () { return api('/api/orbit/blog'); }, function (items) {
+        return grid(items, function (a) { return blogCard(a, route); });
+      }, t, route, lang === 'en' ? 'No articles published yet.' : 'لا مقالات منشورة بعد.');
+    }
+  });
+}
+/* Hero media + motion applied to whatever main currently holds (standard
+   or custom page, including async-loaded regions via MutationObserver). */
+var tdRevealIO = null, tdParallaxBound = false, tdEnhancing = false;
+function tdApplyHeroMedia(main) {
+  var hm = tdHeroMediaCfg;
+  var hero = $('.hero', main) || $('[data-td-hero]', main);
+  if (!hero || !hm || hm.show === false) return;
+  var img = safeUrl(hm.image_url) || safeUrl(hm.poster_url);
+  if (!img || hero.classList.contains('td-hero-media')) return;
+  var overlay = tdOpacity(hm.overlay_opacity, 0.45);
+  hero.classList.add('td-hero-media');
+  hero.setAttribute('data-td-hero-height',
+    tdPick(hm.height, ['compact', 'standard', 'tall', 'full'], 'standard'));
+  if (overlay >= 0.3) hero.classList.add('td-hero-dark');
+  var bg = document.createElement('div');
+  bg.className = 'td-hero-bg'; bg.setAttribute('aria-hidden', 'true');
+  bg.style.backgroundImage = 'url("' + img.replace(/"/g, '%22') + '")';
+  bg.style.backgroundSize = tdPick(hm.fit, ['cover', 'contain', 'fill'], 'cover') === 'fill'
+    ? '100% 100%' : tdPick(hm.fit, ['cover', 'contain'], 'cover');
+  bg.style.backgroundPosition = tdNum(hm.position_x, 50, 0, 100) + '% ' +
+    tdNum(hm.position_y, 50, 0, 100) + '%';
+  var shade = document.createElement('div');
+  shade.className = 'td-hero-shade'; shade.setAttribute('aria-hidden', 'true');
+  shade.style.opacity = String(overlay);
+  hero.insertBefore(shade, hero.firstChild);
+  hero.insertBefore(bg, hero.firstChild);
+}
+function tdAnimateCounter(el) {
+  if (el.getAttribute('data-td-counted')) return;
+  el.setAttribute('data-td-counted', '1');
+  var raw = el.getAttribute('data-count') || el.textContent || '';
+  var m = String(raw).replace(/,/g, '').match(/-?\d+(\.\d+)?/);
+  if (!m) return;
+  var target = parseFloat(m[0]);
+  var decimals = m[1] ? m[1].length - 1 : 0;
+  var prefix = String(raw).slice(0, m.index);
+  var suffix = String(raw).slice(m.index + m[0].length);
+  var speed = (tdMotionCfg && tdMotionCfg.speed) || 1;
+  var dur = 1300 / speed, start = null;
+  var fmt = function (v) {
+    return prefix + v.toLocaleString('en-US',
+      { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) + suffix;
+  };
+  var step = function (ts) {
+    if (!start) start = ts;
+    var p = Math.min(1, (ts - start) / dur);
+    el.textContent = fmt(target * (1 - Math.pow(1 - p, 3)));
+    if (p < 1) window.requestAnimationFrame(step); else el.textContent = fmt(target);
+  };
+  window.requestAnimationFrame(step);
+}
+function tdEnhance(main) {
+  if (!main || tdEnhancing || !tenantDesign()) return;
+  tdEnhancing = true;
+  try {
+    tdApplyHeroMedia(main);
+    var mo = tdMotionCfg;
+    if (!mo) return;
+    var reduced = tdReducedMotion();
+    var hero = $('.hero', main);
+    if (hero && mo.entrance !== 'none' && !reduced && !hero.classList.contains('td-enter')) {
+      hero.classList.add('td-enter');
+    }
+    var counters = $all('.td-stat, [data-count]', main)
+      .filter(function (el) { return !el.getAttribute('data-td-counted'); });
+    var revealEls = [];
+    if (mo.reveal !== 'none' && !reduced) {
+      revealEls = $all('.td-section, .section, .card, .service-card, .td-item, ' +
+        '.step-card, .faq-item, .td-custom-page > section', main)
+        .filter(function (el) {
+          return !el.classList.contains('td-reveal') && !el.classList.contains('hero') &&
+            !el.closest('.hero');
+        });
+      revealEls.forEach(function (el) { el.classList.add('td-reveal'); });
+    }
+    var watch = revealEls.concat(mo.counters && !reduced ? counters : []);
+    if (watch.length && 'IntersectionObserver' in window) {
+      if (!tdRevealIO) {
+        tdRevealIO = new IntersectionObserver(function (entries) {
+          entries.forEach(function (en) {
+            if (!en.isIntersecting) return;
+            en.target.classList.add('td-in');
+            if (en.target.matches('.td-stat, [data-count]')) tdAnimateCounter(en.target);
+            tdRevealIO.unobserve(en.target);
+          });
+        }, { threshold: 0.05, rootMargin: '0px 0px -6% 0px' });
+      }
+      watch.forEach(function (el) { tdRevealIO.observe(el); });
+    } else {
+      revealEls.forEach(function (el) { el.classList.add('td-in'); });
+      if (mo.counters && !reduced) counters.forEach(tdAnimateCounter);
+    }
+    if (mo.parallax && !reduced && !tdParallaxBound) {
+      tdParallaxBound = true;
+      var ticking = false;
+      window.addEventListener('scroll', function () {
+        if (ticking) return; ticking = true;
+        window.requestAnimationFrame(function () {
+          ticking = false;
+          if (!tdMotionCfg || !tdMotionCfg.parallax) return;
+          var bg = $('.td-hero-bg');
+          if (bg) bg.style.transform = 'translateY(' +
+            Math.min(120, window.scrollY * 0.18) + 'px) scale(1.08)';
+        });
+      }, { passive: true });
+    }
+  } finally { tdEnhancing = false; }
+}
+var tdMainObserver = null;
+function tdWatchMain(main) {
+  if (!main || tdMainObserver || !('MutationObserver' in window)) return;
+  var pending = false;
+  tdMainObserver = new MutationObserver(function () {
+    if (pending || tdEnhancing) return;
+    pending = true;
+    window.setTimeout(function () { pending = false; tdEnhance(main); }, 30);
+  });
+  tdMainObserver.observe(main, { childList: true, subtree: true });
+}
+
 
 function viewHome(route, main, token) {
   var t = STR[route.lang], lang = route.lang;
@@ -1490,7 +1929,9 @@ function viewHome(route, main, token) {
   }
   main.innerHTML = '<div class="container">' +
     '<section class="hero">' +
-    (dHero.image_url ? '<img class="hero-img" src="' + esc(dHero.image_url) + '" alt="" loading="lazy">' : '') +
+    (dHero.image_url && !(tdHeroMediaCfg && tdHeroMediaCfg.show !== false &&
+      (tdHeroMediaCfg.image_url || tdHeroMediaCfg.poster_url))
+      ? '<img class="hero-img" src="' + esc(dHero.image_url) + '" alt="" loading="lazy">' : '') +
     '<div>' +
        '<span class="eyebrow">' + esc(tenantPage() ? (dEyebrow || tenantTagline(lang) || config.site_name || '') : t.heroEyebrow) + '</span>' +
       (heroTitle && !tenantPage()
@@ -1517,7 +1958,7 @@ function viewHome(route, main, token) {
         '<li><span class="dot"></span>' + esc(t.heroPoint3) + '</li>' +
       '</ul>' +
     '</div>' + (tenantPage() ? tenantHeroVisual(route) : heroVisual(t,lang)) + '</section>' +
-    (design ? '' : (function () {
+    ((design && !(tdMotionCfg && tdMotionCfg.marquee)) ? '' : (function () {
       var words = tenantPage()
         ? [t.navServices, t.navProducts, t.navSubscriptions, t.navBooking, t.navBlog, t.heroPoint1, t.heroPoint3]
         : [t.navServices, t.navProducts, t.navSubscriptions, t.navBooking, t.navBlog, t.saasTitle, t.heroPoint1, t.heroPoint3];
@@ -2044,16 +2485,7 @@ function viewBlog(route, main, token) {
   loadInto($('[data-blog-region]', main), token, function () { return api('/api/orbit/blog'); },
     function (items) {
       return '<div class="cards-grid">' + items.map(function (a) {
-        var title = (lang === 'en' && a.title_en) || a.title;
-        var excerpt = (lang === 'en' && a.excerpt_en) || a.excerpt_ar || '';
-        return '<article class="card">' +
-          (a.cover_url ? '<img src="' + esc(a.cover_url) + '" alt="" loading="lazy" style="width:100%;border-radius:12px;margin-bottom:12px">' : '') +
-          '<h3><a href="' + prefix(lang) + '/blog/' + encodeURIComponent(a.slug) + '" data-nav>' +
-          esc(title) + '</a></h3>' +
-          (a.category ? '<p class="muted">' + esc(a.category) + '</p>' : '') +
-          '<p>' + esc(excerpt) + '</p>' +
-          '<a class="btn btn--ghost" href="' + prefix(lang) + '/blog/' +
-          encodeURIComponent(a.slug) + '" data-nav>' + esc(t.details) + '</a></article>';
+        return blogCard(a, route);
       }).join('') + '</div>';
     }, t, route, lang === 'en' ? 'No articles published yet.' : 'لا مقالات منشورة بعد.');
 }
@@ -2463,7 +2895,14 @@ function render() {
   renderChrome(route);
   var main = $('#main');
   if (!main) return;
-  if (route.page === 'home') viewHome(route, main, token);
+  var custom = null;
+  try { custom = customPageFor(route); } catch (e) { custom = null; }
+  if (custom) {
+    try { viewCustomPage(route, main, token, custom); }
+    catch (e) { custom = null; }
+  }
+  if (custom) { /* rendered above */ }
+  else if (route.page === 'home') viewHome(route, main, token);
   else if (route.page === 'sector') viewSector(route, main, token);
   else if (route.page === 'service') viewService(route, main, token);
   else if (route.page === 'checkout') viewCheckout(route, main, token);
@@ -2481,6 +2920,8 @@ function render() {
   else if (route.page === 'thanks') viewThanks(route, main, token);
   else if (route.page === 'pay') viewPay(route, main, token);
   else viewNotFound(route, main);
+  tdWatchMain(main);
+  tdEnhance(main);
 }
 document.addEventListener('click', function (e) {
   var link = e.target.closest ? e.target.closest('a[data-nav]') : null;
@@ -2575,7 +3016,8 @@ api('/api/orbit/config').then(function (data) {
   /* Re-render once with the real store settings (modules/sections/hero),
      unless the visitor is mid-form on a checkout-like page. */
   var page = parseRoute().page;
-  if (['home', 'products', 'subscriptions', 'booking'].indexOf(page) !== -1) render();
+  if (['home', 'products', 'subscriptions', 'booking'].indexOf(page) !== -1 ||
+      customPageFor(parseRoute())) render();
   else renderChrome(parseRoute());
   /* Insert the payment-disabled note into an already-rendered checkout
      without re-rendering (which would wipe anything the user typed). */

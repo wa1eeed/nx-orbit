@@ -1,5 +1,45 @@
 # Changelog
 
+## [Unreleased] — 2026-12-29 (AI design v2: full-page radical design + design chat, migration 072_tenant_design_v2)
+
+- Full-page radical design per tenant per page (home, services, products,
+  bookings, blog, inquiry, client login): custom HTML/CSS stored as data,
+  sanitized and CSS-scoped server-side (scripts/handlers/iframes/forms
+  stripped; @keyframes renamed scoped, @media/@supports, gradients,
+  transforms, transitions, background images and video posters from tenant
+  media or https allowed). Dynamic placeholders (`{{services}}`,
+  `{{products}}`, `{{plans}}`, `{{booking_form}}`, `{{inquiry_form}}`,
+  `{{blog_posts}}`, `{{tenant_name}}`, `{{logo}}`, `{{nav}}`,
+  `{{account_buttons}}`, contact fields) keep commerce/booking/inquiry
+  working inside any radical design; standard design is the fallback.
+  Draft/preview/publish/versions/rollback as before, now per page too.
+- Background control (color/gradient/image, overlay, blur, position,
+  fixed), hero media control (image/poster, fit, focal position, overlay,
+  height), header system (variants with harmonized button size/style/
+  radius derived automatically, logo size, nav alignment, sticky/
+  transparent/glass, mobile menu styles, login/register/language toggles,
+  custom CTA), motion system (presets, hero entrance, reveal, marquee,
+  counters, hover, parallax-lite, speed; reduced-motion respected), and
+  allowed font stacks (Tajawal/system/serif/rounded).
+- Smart design chat inside the editor: the client connects their own AI
+  key (OpenAI / Anthropic / OpenAI-compatible, sealed at rest, never
+  returned; SSRF-guarded base URL) and designs conversationally
+  («خلي الخلفية داكنة وحرك الهيرو»); replies apply as a draft with live
+  preview, publish stays the owner's click. Cost is on the client's key.
+  External assistants keep working over tenant MCP, expanded with
+  `get_page_design`, `set_page_design`, `set_background`,
+  `set_hero_media`, `set_header_design`, `set_motion`,
+  `list_placeholders`; the design guide now teaches full-page radical
+  design with mandatory commerce placeholders and inspiration-by-style.
+- Panel API: `POST /api/app/design/page|background|hero-media|header|motion`,
+  `PUT|DELETE /api/app/design/ai-key`, `POST /api/app/design/chat`
+  (rate-limited). Migration 072 adds sealed AI-key columns to
+  `tenant_designs`. Templates store/clinic/subscriptions now ship radically
+  different custom home pages with backgrounds and motion.
+- Screenshots: `screenshots/ai-design-v2-2026-12-29/` (dark cinematic
+  store, editorial clinic, playful subscriptions, editor + chat,
+  desktop + mobile, demo data).
+
 ## [Unreleased] — 2026-12-29 (radical per-tenant AI design, migration 071_tenant_ai_design)
 
 - Each business can now design its page radically with AI, as data —

@@ -111,13 +111,22 @@ Panel (manager role, `design` module): `GET /api/app/design` (draft +
 published + versions + options), `PUT /api/app/design {design}` saves a
 draft, `POST /api/app/design/publish`, `POST /api/app/design/rollback
 {version}`, `POST /api/app/design/preview` (private 2-hour preview URL),
-`POST /api/app/design/custom-section {id,title_ar,html,css,position,publish}`.
+`POST /api/app/design/custom-section {id,title_ar,html,css,position,publish}`,
+`POST /api/app/design/page {page,html,css,enabled,publish}` (full-page
+radical design for home/services/products/bookings/blog/inquiry/login),
+`POST /api/app/design/background|hero-media|header|motion`,
+`PUT|DELETE /api/app/design/ai-key` (client's own AI key, sealed, never
+returned), `POST /api/app/design/chat {message,page,history}` (design
+chat on the client's key; applies a draft, returns preview URL).
 
 Tenant MCP tools: `get_design_guide`, `get_design`,
 `list_design_options`, `apply_design {design|template,publish,note}`,
 `create_custom_section`, `preview_design`, `publish_design`,
-`rollback_design`. Writes require a `design.write` token scope
+`rollback_design`, `get_page_design`, `set_page_design`,
+`set_background`, `set_hero_media`, `set_header_design`, `set_motion`,
+`list_placeholders`. Writes require a `design.write` token scope
 (`content.write` also accepted). Inspiration-based design is supported:
 translate a reference screenshot/link/description into style only —
-never copy another site's text, images, logo or assets. Custom sections
-are sanitized and CSS-scoped server-side; see the guide tool for limits.
+never copy another site's text, images, logo or assets. Custom sections and full pages are sanitized and CSS-scoped server-side
+(@keyframes renamed scoped; placeholders like `{{services}}`/
+`{{booking_form}}` keep commerce working); see the guide tool for limits.

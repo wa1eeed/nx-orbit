@@ -550,6 +550,34 @@ app.post('/design/custom-section', A(async (req) => {
   S.assertModule(req.ent, 'design'); PANEL.requireManager(req);
   return DESIGN.createCustomSection(req.tenant, req.body || {}, designActor(req), 'panel');
 }));
+// Design v2: full custom pages, background/hero-media/header/motion blocks,
+// the tenant's own sealed AI key, and chat-design (draft-first, preview link).
+const designWrite = (fn) => A(async (req) => {
+  S.assertModule(req.ent, 'design'); PANEL.requireManager(req);
+  return fn(req);
+});
+app.post('/design/page', designWrite((req) =>
+  DESIGN.setPageDesign(req.tenant, (req.body || {}).page, req.body || {}, designActor(req), 'panel')));
+app.get('/design/page/:page', A(async (req) => {
+  S.assertModule(req.ent, 'design');
+  return DESIGN.getPageDesign(req.tenant, req.params.page);
+}));
+app.post('/design/background', designWrite((req) =>
+  DESIGN.setBackground(req.tenant, req.body || {}, designActor(req), 'panel')));
+app.post('/design/hero-media', designWrite((req) =>
+  DESIGN.setHeroMedia(req.tenant, req.body || {}, designActor(req), 'panel')));
+app.post('/design/header', designWrite((req) =>
+  DESIGN.setHeaderDesign(req.tenant, req.body || {}, designActor(req), 'panel')));
+app.post('/design/motion', designWrite((req) =>
+  DESIGN.setMotion(req.tenant, req.body || {}, designActor(req), 'panel')));
+app.put('/design/ai-key', designWrite((req) =>
+  DESIGN.setAiKey(req.tenant, req.body || {}, designActor(req))));
+app.delete('/design/ai-key', designWrite((req) =>
+  DESIGN.deleteAiKey(req.tenant, designActor(req))));
+const designChatLimit = rateLimit({ windowMs: 10 * 60e3, max: 30,
+  standardHeaders: true, legacyHeaders: false });
+app.post('/design/chat', designChatLimit, designWrite((req) =>
+  DESIGN.chatDesign(req.tenant, req.body || {}, designActor(req))));
 
 // Wider panel parity surfaces (blog, social, media, customers, finance,
 // affiliates, analytics, verification, MCP, billing, team, domain, audit).
@@ -756,6 +784,13 @@ const TENANT_MCP_TOOLS = [
   { name: 'preview_design', description: 'Create a private 2-hour preview link showing the current draft design on the real page.', inputSchema: { type: 'object', properties: {} } },
   { name: 'publish_design', description: 'Publish the current draft design live immediately (no deploy). Requires design.write scope.', inputSchema: { type: 'object', properties: { note: { type: 'string' } } } },
   { name: 'rollback_design', description: 'Roll the live design back to an earlier published version (omit version for the previous one). Requires design.write scope.', inputSchema: { type: 'object', properties: { version: { type: 'integer' } } } },
+  { name: 'get_page_design', description: 'One full custom page from the draft (home/services/products/bookings/blog/inquiry/login): enabled, html, css, scope_class, placeholders. Requires the design module.', inputSchema: { type: 'object', required: ['page'], properties: { page: { type: 'string', enum: DESIGN.PAGE_KEYS } } } },
+  { name: 'set_page_design', description: 'Replace a FULL page with custom HTML/CSS as a DRAFT (radical redesign). CSS auto-scoped, @keyframes allowed; commerce MUST use placeholders ({{products}}, {{booking_form}}, ...). publish:true only when the owner asked to go live. Requires design.write scope.', inputSchema: { type: 'object', required: ['page'], properties: { page: { type: 'string', enum: DESIGN.PAGE_KEYS }, html: { type: 'string' }, css: { type: 'string' }, enabled: { type: 'boolean' }, publish: { type: 'boolean' } } } },
+  { name: 'set_background', description: 'Set the page background block (color/gradient/image + overlay/blur/position/fixed) on the draft. Requires design.write scope.', inputSchema: { type: 'object', properties: { background: { type: 'object' }, publish: { type: 'boolean' } } } },
+  { name: 'set_hero_media', description: 'Set the hero media block (image/poster, fit, focal position, overlay, height, show) on the draft. Requires design.write scope.', inputSchema: { type: 'object', properties: { hero_media: { type: 'object' }, publish: { type: 'boolean' } } } },
+  { name: 'set_header_design', description: 'Set the header block (variant synced with layout.navbar, logo size, nav align, button style/size/radius harmonized per variant, sticky/transparent/glass, mobile menu, login/register/language, CTA) on the draft. Requires design.write scope.', inputSchema: { type: 'object', properties: { header: { type: 'object' }, publish: { type: 'boolean' } } } },
+  { name: 'set_motion', description: 'Set the motion block (preset none/subtle/lively/cinematic/playful, hero entrance, reveal, marquee, counters, hover, parallax, speed 0.5-2) on the draft. Requires design.write scope.', inputSchema: { type: 'object', properties: { motion: { type: 'object' }, publish: { type: 'boolean' } } } },
+  { name: 'list_placeholders', description: 'Placeholder tokens for custom pages/sections ({{products}}, {{booking_form}}, ...) with what each renders. Call before writing a custom page.', inputSchema: { type: 'object', properties: {} } },
 ];
 async function tenantMcpCall(tenant, token, ent, name, args = {}) {
   const tid = tenant.id;
@@ -844,8 +879,19 @@ async function tenantMcpCall(tenant, token, ent, name, args = {}) {
       S.assertModule(ent, 'design');
       return { ok: true, options: DESIGN.designOptions() };
     }
+    case 'get_page_design': {
+      S.assertModule(ent, 'design');
+      return DESIGN.getPageDesign(tenant, args.page);
+    }
+    case 'list_placeholders': {
+      S.assertModule(ent, 'design');
+      return { ok: true, placeholders: DESIGN.PLACEHOLDERS,
+        placeholder_info: DESIGN.PLACEHOLDER_INFO, page_keys: DESIGN.PAGE_KEYS };
+    }
     case 'apply_design': case 'create_custom_section':
-    case 'publish_design': case 'rollback_design': {
+    case 'publish_design': case 'rollback_design':
+    case 'set_page_design': case 'set_background': case 'set_hero_media':
+    case 'set_header_design': case 'set_motion': {
       S.assertModule(ent, 'design');
       const scopes = token.scopes || [];
       if (!scopes.includes('design.write') && !scopes.includes('content.write')) {
@@ -855,6 +901,11 @@ async function tenantMcpCall(tenant, token, ent, name, args = {}) {
       if (name === 'apply_design') return DESIGN.applyDesign(tenant, args, actor, 'mcp');
       if (name === 'create_custom_section') return DESIGN.createCustomSection(tenant, args, actor, 'mcp');
       if (name === 'publish_design') return DESIGN.publishDesign(tenant, actor, 'mcp', args.note);
+      if (name === 'set_page_design') return DESIGN.setPageDesign(tenant, args.page, args, actor, 'mcp');
+      if (name === 'set_background') return DESIGN.setBackground(tenant, args, actor, 'mcp');
+      if (name === 'set_hero_media') return DESIGN.setHeroMedia(tenant, args, actor, 'mcp');
+      if (name === 'set_header_design') return DESIGN.setHeaderDesign(tenant, args, actor, 'mcp');
+      if (name === 'set_motion') return DESIGN.setMotion(tenant, args, actor, 'mcp');
       return DESIGN.rollbackDesign(tenant, args.version, actor, 'mcp');
     }
     case 'preview_design': {

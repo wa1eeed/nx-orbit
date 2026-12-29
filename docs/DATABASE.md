@@ -19,7 +19,7 @@ per tenant (the same email may hold accounts at several stores). Public
 codes that appear in URLs platform-wide stay globally unique (affiliate
 codes, tracking-link codes, order/invoice references).
 
-## SaaS tables (migrations 069–071)
+## SaaS tables (migrations 069–072)
 
 | Table | Purpose |
 |---|---|
@@ -35,7 +35,7 @@ codes, tracking-link codes, order/invoice references).
 | `saas_tenant_social_accounts` | Tenant social accounts (platform, handle, URL, status). |
 | `saas_tenant_referrals` | Affiliate referrals: partner, code, order link, totals, commission snapshot, status (`pending`/`approved`/`paid`/`rejected`). |
 | `saas_audit` | Tenant-scoped audit log (actor, action, detail, at). |
-| `tenant_designs` | Radical AI design per tenant: draft + published JSON spec, draft/published versions, hashed preview token + expiry (071). |
+| `tenant_designs` | Radical AI design per tenant: draft + published JSON spec, draft/published versions, hashed preview token + expiry (071); sealed client AI-key columns for the design chat (072). |
 | `tenant_design_versions` | Immutable published design versions for rollback: version, spec JSON, source (`panel`/`mcp`), actor, note (071). |
 
 ## Business tables carrying `tenant_id`
@@ -52,7 +52,7 @@ and social posts), `media_assets`, `customers` (manual), `hub_leads`,
 
 ## Migrations
 
-Numbered SQL files `001_…` to `071_tenant_ai_design.sql`. The hub-era
+Numbered SQL files `001_…` to `072_tenant_design_v2.sql`. The hub-era
 migrations (001–065) build the copied admin platform; Orbit-specific ones:
 
 - `066_orbit` — Orbit separation: fresh empty database, admin seed,
@@ -71,3 +71,4 @@ migrations (001–065) build the copied admin platform; Orbit-specific ones:
 The full migration list is indexed in `CHANGELOG.md`; the docs-sync test
 fails if a migration or the package version is missing there.
 - `071_tenant_ai_design` — tenant design draft/published + versions, `design` module on plans.
+- `072_tenant_design_v2` — sealed client AI-key columns on `tenant_designs` for the in-editor design chat.

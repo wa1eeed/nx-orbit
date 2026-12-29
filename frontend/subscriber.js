@@ -130,6 +130,8 @@
     reset_invalid: 'رابط إعادة التعيين غير صالح أو استُخدم من قبل.',
     domain_taken: 'هذا الدومين مربوط بمنشأة أخرى بالفعل.',
     invalid_domain: 'أدخل دومينًا صحيحًا مثل shop.example.sa',
+    ai_key_missing: 'اربط مفتاح الذكاء حقك أولًا عشان تشتغل محادثة التصميم.',
+    ai_key_invalid: 'المفتاح مرفوض من المزود. تأكد منه ومن اسم النموذج ثم حاول مرة أخرى.',
   };
   const errText = (e) => (e && ERR_AR[e.code]) || (e && e.message) || 'حدث خطأ غير متوقع. حاول مرة أخرى.';
   const errBox = (e) => h('div', { class: 'alert err', role: 'alert' }, errText(e));
@@ -1553,7 +1555,381 @@
           catch (err) { toast(errText(err), true); } } }, 'فتح المعاينة في نافذة'),
         d.has_unpublished ? h('span', { class: 'badge warn' }, 'عندك مسودة غير منشورة') : null,
         h('span', { class: 'badge' }, `المنشور: نسخة ${d.published_version || 1}`));
-      main.appendChild(out); main.appendChild(actionRow);
+      main.appendChild(out);
+      /* ---- design v2: chat, AI key, background/hero/header/motion/pages ---- */
+      const ensureObj = (k) => (draft[k] && typeof draft[k] === 'object' && !Array.isArray(draft[k]))
+        ? draft[k] : (draft[k] = {});
+      const bg = ensureObj('background'), hm = ensureObj('hero_media'),
+        hd = ensureObj('header'), mo = ensureObj('motion'), pages = ensureObj('pages');
+      const PAGE_DEFS = [['home', 'الرئيسية'], ['services', 'الخدمات والاشتراكات'],
+        ['products', 'المنتجات'], ['bookings', 'الحجوزات'], ['blog', 'المدونة'],
+        ['inquiry', 'الاستفسار'], ['login', 'الدخول والحساب']];
+      for (const [k] of PAGE_DEFS) {
+        if (!pages[k] || typeof pages[k] !== 'object') pages[k] = {};
+        pages[k].enabled = pages[k].enabled === true;
+        pages[k].html = pages[k].html || ''; pages[k].css = pages[k].css || '';
+        pages[k].scope_class = pages[k].scope_class || '';
+      }
+      const sel2 = (label, obj, key, options, def) => {
+        if (obj[key] == null) obj[key] = def;
+        const s = selIn(options, obj[key]);
+        s.addEventListener('change', () => { obj[key] = s.value; });
+        return fld(label, s);
+      };
+      const color2 = (label, obj, key, def) => {
+        const v = /^#[0-9a-f]{6}$/i.test(obj[key] || '') ? obj[key] : def;
+        if (!obj[key]) obj[key] = v;
+        const input = h('input', { type: 'color', value: v });
+        input.addEventListener('input', () => { obj[key] = input.value; });
+        return fld(label, input);
+      };
+      const text2 = (label, obj, key, ph, ltr) => {
+        const input = textIn(obj[key], ph, ltr);
+        input.addEventListener('input', () => { obj[key] = input.value.trim(); });
+        return fld(label, input);
+      };
+      const num2 = (label, obj, key, min, max, step, def) => {
+        if (obj[key] == null) obj[key] = def;
+        const input = h('input', { type: 'number', min, max, step, value: obj[key], class: 'ltr' });
+        input.addEventListener('change', () => { obj[key] = Number(input.value); });
+        return fld(label, input);
+      };
+      const range2 = (label, obj, key, min, max, step, def, fmt) => {
+        if (obj[key] == null) obj[key] = def;
+        const out2 = h('output', { class: 'range-val' }, fmt ? fmt(obj[key]) : String(obj[key]));
+        const input = h('input', { type: 'range', min, max, step, value: obj[key],
+          'aria-label': label });
+        input.addEventListener('input', () => {
+          obj[key] = Number(input.value);
+          out2.textContent = fmt ? fmt(obj[key]) : String(obj[key]);
+        });
+        return fld(label, h('span', { class: 'range-row' }, input, out2));
+      };
+      const pctRange = (label, obj, key, def) => {
+        /* stored 0..1, shown 0..100% */
+        const wrap = { get v() { return Math.round((obj[key] == null ? def : obj[key]) * 100); },
+          set v(x) { obj[key] = x / 100; } };
+        if (obj[key] == null) obj[key] = def;
+        const out2 = h('output', { class: 'range-val' }, `${wrap.v}%`);
+        const input = h('input', { type: 'range', min: 0, max: 100, step: 5, value: wrap.v,
+          'aria-label': label });
+        input.addEventListener('input', () => { wrap.v = Number(input.value); out2.textContent = `${input.value}%`; });
+        return fld(label, h('span', { class: 'range-row' }, input, out2));
+      };
+      const check2 = (label, obj, key, def) => {
+        if (obj[key] == null) obj[key] = def;
+        return h('label', { class: 'check' },
+          h('input', { type: 'checkbox', checked: !!obj[key],
+            onchange: (e) => { obj[key] = e.target.checked; } }), label);
+      };
+      /* media picker: images from the subscriber library */
+      const mediaPickers = [];
+      const mediaFld = (label, obj, key, ph) => {
+        const input = textIn(obj[key], ph || 'https://…', true);
+        input.addEventListener('input', () => { obj[key] = input.value.trim(); });
+        const sel = selIn([['', 'اختر من مكتبة الصور…']], '');
+        sel.addEventListener('change', () => {
+          if (sel.value) { input.value = sel.value; obj[key] = sel.value; }
+        });
+        mediaPickers.push(sel);
+        return h('div', { class: 'media-fld' }, fld(label, input), fld('من مكتبتي', sel));
+      };
+      api('GET', '/api/app/media').then((md) => {
+        const imgs = itemsOf(md).filter((m) => m && m.url &&
+          (m.kind === 'image' || /\.(png|jpe?g|webp|gif|svg)(\?|$)/i.test(m.url)));
+        for (const sel of mediaPickers) {
+          for (const m of imgs) {
+            sel.appendChild(h('option', { value: m.url },
+              m.alt_ar || String(m.url).split('/').pop().slice(0, 48)));
+          }
+          if (!imgs.length) sel.appendChild(h('option', { value: '', disabled: true },
+            'مكتبتك فاضية — أضف صورًا من قسم الصور والمقاطع'));
+        }
+      }).catch(() => {});
+      const savePart = async (endpoint, payload, msg, btn) => {
+        clear(out); if (btn) btn.disabled = true;
+        try {
+          await api('PUT', '/api/app/design', { design: draft });
+          await api('POST', endpoint, payload);
+          toast(msg); await refreshPreview();
+        } catch (err) { out.appendChild(errBox(err)); out.scrollIntoView({ behavior: 'smooth' }); }
+        if (btn) btn.disabled = false;
+      };
+      const partCard = (title, desc, body, endpoint, payloadFn, msg) =>
+        h('div', { class: 'card design-part' }, h('h3', null, title),
+          desc ? h('p', { class: 'small muted' }, desc) : null, body,
+          h('div', { class: 'row', style: 'margin-top:8px' },
+            h('button', { class: 'btn', type: 'button',
+              onclick: (e) => savePart(endpoint, payloadFn(), msg, e.currentTarget) },
+              'حفظ هذا الجزء ومعاينة')));
+
+      /* chat with the design assistant (client's own AI key) */
+      const aiKey = d.ai_key || {};
+      let chatHistory = [];
+      try { chatHistory = JSON.parse(sessionStorage.getItem('orbit-design-chat') || '[]'); }
+      catch (_) { chatHistory = []; }
+      if (!Array.isArray(chatHistory)) chatHistory = [];
+      const chatBox = h('div', { class: 'design-chat-msgs', 'aria-live': 'polite' });
+      const drawChat = () => {
+        clear(chatBox);
+        if (!chatHistory.length) {
+          chatBox.appendChild(h('p', { class: 'small muted' },
+            'اكتب وش تبي يتغير في صفحتك، مثل: «خلّ الخلفية صورة من مكتبتي وغمّقها شوي، وكبّر الشعار، وخلّ الحركة سينمائية». بيعدّل المسودة وتشوف المعاينة، والنشر ما يصير إلا بضغطتك.'));
+        }
+        for (const m of chatHistory) {
+          chatBox.appendChild(h('div', { class: `chat-msg ${m.role === 'user' ? 'me' : 'ai'}` },
+            h('b', null, m.role === 'user' ? 'أنت' : 'مساعد التصميم'),
+            h('p', null, m.content)));
+        }
+        chatBox.scrollTop = chatBox.scrollHeight;
+      };
+      drawChat();
+      const chatPage = selIn([['', 'التصميم العام (كل الصفحات)'],
+        ...PAGE_DEFS.map(([k, l]) => [k, `صفحة ${l}`])], '');
+      const chatInput = areaIn('', 'صف التصميم اللي تبيه…');
+      chatInput.rows = 3;
+      const chatSend = h('button', { class: 'btn primary', type: 'button' }, icon('sparkles'), 'أرسل للمساعد');
+      const aiCardRef = { el: null };
+      const sendChat = async () => {
+        const message = chatInput.value.trim();
+        if (!message) { toast('اكتب طلبك أولًا.', true); return; }
+        chatHistory.push({ role: 'user', content: message });
+        chatInput.value = ''; drawChat();
+        chatSend.disabled = true; chatSend.textContent = 'يشتغل على تصميمك…';
+        try {
+          await api('PUT', '/api/app/design', { design: draft });
+          const r = await api('POST', '/api/app/design/chat', {
+            message, page: chatPage.value || undefined,
+            history: chatHistory.slice(0, -1).slice(-20) });
+          chatHistory.push({ role: 'assistant',
+            content: r.reply || r.message || 'عدّلت المسودة. شوف المعاينة تحت، وإذا عجبك انشر.' });
+          try { sessionStorage.setItem('orbit-design-chat',
+            JSON.stringify(chatHistory.slice(-30))); } catch (_) {}
+          toast('خلص المساعد. حدّثنا الصفحة بالمسودة الجديدة والمعاينة.');
+          route();
+        } catch (err) {
+          chatHistory.pop(); drawChat();
+          if (err.code === 'ai_key_missing') {
+            toast('اربط مفتاح الذكاء حقك أولًا من البطاقة اللي تحت.', true);
+            if (aiCardRef.el) aiCardRef.el.scrollIntoView({ behavior: 'smooth' });
+          } else toast(errText(err), true);
+          chatSend.disabled = false;
+          clear(chatSend).append(icon('sparkles'), 'أرسل للمساعد');
+        }
+      };
+      chatSend.addEventListener('click', sendChat);
+      chatInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+      });
+      const chatIdeas = ['خلّ الخلفية متدرجة بألوان هويتي وخلّ الحركة حيوية',
+        'صمم صفحة الرئيسية كاملة بأسلوب فاخر هادئ وحط خدماتي فيها',
+        'كبّر الشعار وخلّ القائمة عائمة زجاجية وأزرارها دائرية',
+        'حط صورة كبيرة في أول الصفحة وغمّقها عشان العنوان يوضح'];
+      const chatCard = h('div', { class: 'card design-chat' },
+        h('h3', null, 'صمم بالكلام هنا'),
+        h('p', { class: 'small muted' },
+          'المساعد يعدّل مسودة تصميمك بمفتاح الذكاء حقك (التكلفة على حسابك عند المزود، غالبًا هللات لكل طلب). قبل الإرسال نحفظ تعديلاتك اليدوية في المسودة، والنشر يبقى بيدك.'),
+        chatBox,
+        h('div', { class: 'chat-ideas' }, chatIdeas.map((idea) =>
+          h('button', { class: 'btn sm', type: 'button',
+            onclick: () => { chatInput.value = idea; chatInput.focus(); } }, idea))),
+        h('div', { class: 'grid2' }, fld('وش يعدّل؟', chatPage), fld('طلبك', chatInput)),
+        h('div', { class: 'row' }, chatSend,
+          chatHistory.length ? h('button', { class: 'btn sm', type: 'button', onclick: () => {
+            chatHistory = [];
+            try { sessionStorage.removeItem('orbit-design-chat'); } catch (_) {}
+            drawChat();
+          } }, 'مسح المحادثة') : null));
+
+      /* AI key connect card (+ MCP alternative) */
+      const providerOpts = (Array.isArray(opts.ai_providers) && opts.ai_providers.length
+        ? opts.ai_providers.map((x) => Array.isArray(x) ? x : [x.value || x, x.label_ar || x.label || x.value || x])
+        : [['openai', 'OpenAI'], ['anthropic', 'Anthropic (Claude)'],
+           ['openai-compatible', 'مزود آخر متوافق مع OpenAI (مثل OpenRouter)']]);
+      const keyProvider = selIn(providerOpts, aiKey.provider || providerOpts[0][0]);
+      const keyModel = textIn(aiKey.model, 'فارغ = النموذج الافتراضي عند المزود', true);
+      const keyBase = textIn(aiKey.base_url, 'اختياري — لمزود مخصص فقط', true);
+      const keyInput = h('input', { type: 'password', class: 'ltr', autocomplete: 'off',
+        placeholder: aiKey.configured ? 'الصق مفتاحًا جديدًا للاستبدال' : 'الصق مفتاحك هنا' });
+      const mcpPrompt = 'أنت متصل بلوحة منشأتي في NX Orbit عبر MCP. صمم صفحة منشأتي: اقرأ التصميم الحالي أولًا، ثم عدّل المسودة (الألوان والخلفية وصورة أول الصفحة والقائمة والحركة، أو صفحة كاملة مخصصة لأي صفحة باستخدام العناصر الجاهزة مثل {{services}} و{{products}} و{{booking_form}}). ورّني رابط المعاينة ولا تنشر إلا بعد ما أقول لك انشر.';
+      const aiCard = h('div', { class: 'card design-ai-key' },
+        h('h3', null, aiKey.configured ? 'مفتاح الذكاء مربوط' : 'اربط مفتاح الذكاء حقك عشان تصمم بالكلام'),
+        h('p', { class: 'small muted' }, aiKey.configured
+          ? `مربوط الآن: ${aiKey.provider || ''}${aiKey.model ? ` · ${aiKey.model}` : ''}. تكلفة كل طلب تصميم تُحسب على حسابك عند المزود، والمفتاح محفوظ عندنا بشكل آمن ولا يظهر مرة ثانية.`
+          : 'المحادثة اللي فوق تشتغل بمفتاحك أنت، فالتكلفة على حسابك عند المزود (غالبًا هللات لكل طلب) وبدون أي رسوم إضافية منا. المفتاح يُحفظ بشكل آمن ولا يظهر بعد حفظه.'),
+        h('div', { class: 'grid2' },
+          fld('المزود', keyProvider), fld('النموذج', keyModel),
+          fld('رابط المزود الأساسي (اختياري)', keyBase), fld('المفتاح', keyInput)),
+        h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap' },
+          h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
+            if (!keyInput.value.trim()) { toast('الصق المفتاح أولًا.', true); return; }
+            e.currentTarget.disabled = true;
+            try {
+              await api('PUT', '/api/app/design/ai-key', {
+                provider: keyProvider.value, model: keyModel.value.trim() || undefined,
+                base_url: keyBase.value.trim() || undefined, api_key: keyInput.value.trim() });
+              keyInput.value = '';
+              toast('رُبط مفتاحك. جرّب المحادثة فوق الحين.'); route();
+            } catch (err) { toast(errText(err), true); e.currentTarget.disabled = false; }
+          } }, aiKey.configured ? 'استبدال المفتاح' : 'ربط المفتاح'),
+          aiKey.configured ? h('button', { class: 'btn danger', type: 'button', onclick: async () => {
+            if (!confirm('حذف مفتاح الذكاء؟ بتوقف محادثة التصميم لين تربط مفتاح جديد.')) return;
+            try { await api('DELETE', '/api/app/design/ai-key'); toast('حُذف المفتاح.'); route(); }
+            catch (err) { toast(errText(err), true); }
+          } }, 'حذف المفتاح') : null),
+        h('p', { class: 'small muted', style: 'margin-top:16px' },
+          'أو صمم بمساعدك الخارجي عبر MCP بدون مفتاح هنا: اربطه من قسم «الذكاء الاصطناعي والربط» بصلاحية التصميم، والصق له هذا الطلب:'),
+        h('div', { class: 'card mcp-prompt' }, h('p', null, mcpPrompt), copyBtn(mcpPrompt, 'نسخ الطلب')));
+      aiCardRef.el = aiCard;
+      main.appendChild(chatCard);
+      main.appendChild(aiCard);
+      main.appendChild(actionRow);
+
+      /* background / hero media / header / motion controls */
+      main.appendChild(partCard('خلفية الصفحة',
+        'لون ثابت أو تدرج أو صورة من مكتبتك، مع طبقة تفتيح أو تغميق فوقها عشان النص يبقى واضح.',
+        h('div', { class: 'grid3' },
+          sel2('النوع', bg, 'type', [['color', 'لون ثابت'], ['gradient', 'تدرج لوني'], ['image', 'صورة']], 'color'),
+          color2('لون الخلفية', bg, 'color', '#faf6ee'),
+          color2('التدرج: من', bg, 'gradient_from', '#0e6b5c'),
+          color2('التدرج: إلى', bg, 'gradient_to', '#faf6ee'),
+          range2('زاوية التدرج', bg, 'gradient_angle', 0, 360, 5, 135, (v) => `${v}°`),
+          mediaFld('صورة الخلفية', bg, 'image_url'),
+          color2('لون الطبقة فوقها', bg, 'overlay_color', '#0b1220'),
+          pctRange('قوة الطبقة فوقها', bg, 'overlay_opacity', 0.55),
+          range2('تمويه الصورة', bg, 'blur', 0, 24, 1, 0, (v) => `${v}px`),
+          sel2('مكان الصورة', bg, 'position', [['center', 'في المنتصف'], ['top', 'من فوق'],
+            ['bottom', 'من تحت']], 'center'),
+          check2('الخلفية ثابتة أثناء التمرير', bg, 'fixed', false)),
+        '/api/app/design/background', () => ({ ...bg, background: { ...bg } }),
+        'حُفظت الخلفية في المسودة. شوف المعاينة.'));
+      main.appendChild(partCard('صورة أول الصفحة (الهيرو)',
+        'صورة كبيرة ورا عنوانك الرئيسي. غمّقها بما يكفي عشان العنوان الأبيض يوضح عليها.',
+        h('div', { class: 'grid3' },
+          check2('إظهار الصورة', hm, 'show', false),
+          mediaFld('الصورة', hm, 'image_url'),
+          mediaFld('صورة بديلة (بوستر)', hm, 'poster_url'),
+          sel2('ملء المساحة', hm, 'fit', [['cover', 'تغطي المساحة'], ['contain', 'تظهر كاملة']], 'cover'),
+          range2('مكانها أفقيًا', hm, 'position_x', 0, 100, 1, 50, (v) => `${v}%`),
+          range2('مكانها عموديًا', hm, 'position_y', 0, 100, 1, 50, (v) => `${v}%`),
+          pctRange('تغميق فوق الصورة', hm, 'overlay_opacity', 0.25),
+          sel2('ارتفاع أول الصفحة', hm, 'height', [['compact', 'قصير'], ['standard', 'متوسط'],
+            ['tall', 'طويل'], ['full', 'بكامل الشاشة']], 'standard')),
+        '/api/app/design/hero-media', () => ({ ...hm, hero_media: { ...hm } }),
+        'حُفظت صورة أول الصفحة في المسودة. شوف المعاينة.'));
+      main.appendChild(partCard('القائمة العلوية وأزرارها',
+        'شكل القائمة وحجم الشعار والأزرار متناسقة مع بعضها. تقدر تخفي أزرار الدخول أو اللغة، وتضيف زر خاص فيك.',
+        h('div', { class: 'grid3' },
+          sel2('شكل القائمة', hd, 'variant', [['classic', 'كلاسيكية'], ['floating', 'عائمة'],
+            ['minimal', 'بسيطة'], ['centered', 'في المنتصف'], ['dark-bar', 'شريط داكن']], 'classic'),
+          range2('حجم الشعار', hd, 'logo_size', 24, 72, 2, 40, (v) => `${v}px`),
+          sel2('مكان روابط القائمة', hd, 'nav_align', [['start', 'في البداية'], ['center', 'في المنتصف'],
+            ['end', 'في الطرف']], 'start'),
+          sel2('شكل الأزرار', hd, 'button_style', [['solid', 'ممتلئة'], ['outline', 'بإطار'],
+            ['soft', 'خفيفة'], ['pill', 'دائرية'], ['minimal', 'نص فقط']], 'solid'),
+          sel2('حجم الأزرار', hd, 'button_size', [['sm', 'صغيرة'], ['md', 'متوسطة'], ['lg', 'كبيرة']], 'md'),
+          range2('انحناء زوايا الأزرار', hd, 'button_radius', 0, 99, 1, 12, (v) => `${v}px`),
+          sel2('قائمة الجوال', hd, 'mobile_menu', [['panel', 'لوحة تحت القائمة'],
+            ['fullscreen', 'بكامل الشاشة'], ['dropdown', 'قائمة منسدلة صغيرة']], 'panel'),
+          check2('القائمة ثابتة فوق أثناء التمرير', hd, 'sticky', true),
+          check2('خلفية القائمة شفافة', hd, 'transparent', false),
+          check2('خلفية القائمة زجاجية', hd, 'glass', false),
+          check2('إظهار زر دخول العملاء', hd, 'show_login', true),
+          check2('إظهار زر حساب جديد', hd, 'show_register', true),
+          check2('إظهار زر اللغة', hd, 'show_language', true),
+          text2('نص زر خاص فيك (عربي)', hd, 'cta_label_ar', 'مثال: احجز الآن'),
+          text2('نص الزر الخاص (إنجليزي)', hd, 'cta_label_en', 'Book now'),
+          text2('رابط الزر الخاص', hd, 'cta_href', '/booking', true)),
+        '/api/app/design/header', () => ({ ...hd, header: { ...hd } }),
+        'حُفظت القائمة في المسودة. شوف المعاينة.'));
+      main.appendChild(partCard('الحركة',
+        'حركة دخول العنوان وظهور الأقسام والأرقام المعدودة. نحترم إعداد تقليل الحركة في جهاز الزائر دائمًا.',
+        h('div', { class: 'grid3' },
+          sel2('أسلوب الحركة العام', mo, 'preset', [['none', 'بدون حركة'], ['subtle', 'هادئة'],
+            ['lively', 'حيوية'], ['cinematic', 'سينمائية'], ['playful', 'مرحة']], 'subtle'),
+          sel2('دخول أول الصفحة', mo, 'hero_entrance', [['rise', 'يطلع من تحت'], ['fade', 'يظهر بهدوء'],
+            ['zoom', 'يكبر شوي'], ['slide', 'يدخل من الطرف'], ['none', 'بدون']], 'rise'),
+          sel2('ظهور الأقسام أثناء التمرير', mo, 'reveal', [['rise', 'تطلع من تحت'], ['fade', 'تظهر بهدوء'],
+            ['stagger', 'تظهر واحد ورا الثاني'], ['none', 'بدون']], 'rise'),
+          sel2('حركة البطاقات عند المرور عليها', mo, 'hover', [['lift', 'ترتفع'], ['glow', 'تتوهج بلونك'],
+            ['tilt', 'تميل'], ['none', 'بدون']], 'lift'),
+          range2('سرعة الحركة', mo, 'speed', 0.5, 2, 0.25, 1, (v) => `${v}×`),
+          check2('شريط الكلمات المتحرك', mo, 'marquee', false),
+          check2('الأرقام تُعدّ تصاعديًا', mo, 'counters', false),
+          check2('صورة أول الصفحة تتحرك مع التمرير', mo, 'parallax', false)),
+        '/api/app/design/motion', () => ({ ...mo, motion: { ...mo } }),
+        'حُفظت الحركة في المسودة. شوف المعاينة.'));
+
+      /* full custom page editor */
+      const PLACEHOLDERS = [['{{services}}', 'خدماتك الحقيقية'], ['{{products}}', 'منتجاتك'],
+        ['{{plans}}', 'باقات الاشتراك'], ['{{booking_form}}', 'خدمات الحجز'],
+        ['{{inquiry_form}}', 'نموذج الاستفسار'], ['{{blog_posts}}', 'مقالات المدونة'],
+        ['{{tenant_name}}', 'اسم منشأتك'], ['{{tagline}}', 'شعارك القصير'],
+        ['{{logo}}', 'شعارك'], ['{{nav}}', 'روابط القائمة'],
+        ['{{account_buttons}}', 'أزرار حساب العميل'], ['{{hero_title}}', 'عنوانك الرئيسي'],
+        ['{{contact_email}}', 'بريدك'], ['{{contact_phone}}', 'جوالك']];
+      let pageKey = 'home';
+      const pageEditorBox = h('div');
+      const drawPageEditor = () => {
+        clear(pageEditorBox);
+        const pg = pages[pageKey];
+        const tabs = h('div', { class: 'page-tabs', role: 'tablist' },
+          PAGE_DEFS.map(([k, l]) => h('button', { type: 'button', role: 'tab',
+            class: `btn sm${k === pageKey ? ' primary' : ''}`,
+            'aria-selected': k === pageKey ? 'true' : 'false',
+            onclick: () => { pageKey = k; drawPageEditor(); } },
+            l, pages[k].enabled ? ' ●' : '')));
+        const htmlIn = areaIn(pg.html, '<section>… {{services}} …</section>', true);
+        htmlIn.rows = 14; htmlIn.classList.add('code-in');
+        htmlIn.addEventListener('input', () => { pg.html = htmlIn.value; });
+        const cssIn = areaIn(pg.css, '.hero { … }', true);
+        cssIn.rows = 8; cssIn.classList.add('code-in');
+        cssIn.addEventListener('input', () => { pg.css = cssIn.value; });
+        const chips = h('div', { class: 'ph-chips' }, PLACEHOLDERS.map(([ph, l]) =>
+          h('button', { class: 'btn sm ph-chip', type: 'button', title: `إدراج: ${l}`,
+            onclick: () => {
+              const at = htmlIn.selectionStart == null ? htmlIn.value.length : htmlIn.selectionStart;
+              htmlIn.value = htmlIn.value.slice(0, at) + ph + htmlIn.value.slice(htmlIn.selectionEnd || at);
+              pg.html = htmlIn.value; htmlIn.focus();
+              htmlIn.selectionStart = htmlIn.selectionEnd = at + ph.length;
+            } }, h('span', { class: 'mono' }, ph), ` ${l}`)));
+        pageEditorBox.append(tabs,
+          h('label', { class: 'check' },
+            h('input', { type: 'checkbox', checked: pg.enabled,
+              onchange: (e) => { pg.enabled = e.target.checked; drawPageEditor(); } }),
+            'استخدم هذا التصميم المخصص لهذه الصفحة بدل الشكل العادي'),
+          h('p', { class: 'small muted' },
+            'اضغط أي عنصر جاهز عشان يندرج في مكانه داخل الصفحة، وبيتعوض ببياناتك الحقيقية عند العرض. القائمة العلوية والفوتر يبقون بشكلهم العادي.'),
+          chips,
+          fld('محتوى الصفحة (HTML)', htmlIn),
+          fld('تنسيق الصفحة (CSS)', cssIn),
+          h('p', { class: 'small muted' }, 'تنسيقك محصور تلقائيًا داخل هذه الصفحة بصنف ',
+            h('span', { class: 'mono' }, `.orbit-page-${pageKey}`), ' فما يأثر على باقي الصفحات.'),
+          h('div', { class: 'row', style: 'gap:10px;flex-wrap:wrap' },
+            h('button', { class: 'btn', type: 'button', onclick: (e) =>
+              savePart('/api/app/design/page',
+                { page: pageKey, ...pg, pages: { [pageKey]: { ...pg } } },
+                'حُفظ تصميم الصفحة في المسودة. شوف المعاينة.', e.currentTarget) },
+              'حفظ الصفحة في المسودة ومعاينة'),
+            h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
+              if (!confirm('نشر التصميم كله (بما فيه هذه الصفحة) على صفحتك الآن؟')) return;
+              e.currentTarget.disabled = true;
+              try {
+                await api('PUT', '/api/app/design', { design: draft });
+                await api('POST', '/api/app/design/page',
+                  { page: pageKey, ...pg, pages: { [pageKey]: { ...pg } } });
+                await api('POST', '/api/app/design/publish', {});
+                toast('نُشر تصميمك على صفحتك فورًا.'); route();
+              } catch (err) { toast(errText(err), true); e.currentTarget.disabled = false; }
+            } }, 'حفظ ونشر الآن')));
+      };
+      drawPageEditor();
+      main.appendChild(h('div', { class: 'card design-pages' },
+        h('h3', null, 'تصميم صفحة كاملة بنفسك أو بالذكاء'),
+        h('p', { class: 'small muted' },
+          'لكل صفحة تصميمها الخاص إذا فعّلته. النقطة جنب اسم الصفحة تعني إن تصميمها المخصص مفعّل.'),
+        pageEditorBox));
+
 
       // Templates: demonstrably different starting points.
       const tplGrid = h('div', { class: 'grid3' });
@@ -1588,7 +1964,8 @@
         classic:'كلاسيكية', floating:'عائمة', minimal:'بسيطة', 'dark-bar':'شريط داكن',
         dark:'داكن', cta:'دعوة ختامية', light:'فاتح', compact:'مضغوطة',
         comfortable:'مريحة', spacious:'واسعة', none:'بدون', soft:'ناعم', strong:'قوي',
-        subtle:'هادئة', lively:'حيوية' };
+        subtle:'هادئة', lively:'حيوية', tajawal:'تجوال', system:'خط الجهاز',
+        serif:'خط كلاسيكي (نسخ)', rounded:'خط مستدير' };
       const selFld = (label, obj, key, options) => fld(label,
         selIn(options.map(o => [o, AR_OPT[o] || o]), obj[key] || options[0]));
       const bindSel = (node, obj, key) => {
@@ -1615,6 +1992,7 @@
           bindSel(selFld('كثافة المساحات', tk, 'density', opts.density || []), tk, 'density'),
           bindSel(selFld('الظل', tk, 'shadow', opts.shadows || []), tk, 'shadow'),
           bindSel(selFld('الحركة', tk, 'motion', opts.motion || []), tk, 'motion'),
+          bindSel(selFld('الخط', tk, 'font', opts.fonts || ['tajawal', 'system', 'serif', 'rounded']), tk, 'font'),
           numFld('انحناء الزوايا', 'radius', 0, 40, 1),
           numFld('حجم الخطوط', 'typeScale', 0.85, 1.35, 0.05))));
       main.appendChild(h('div', { class: 'card' }, h('h3', null, 'شكل الهيرو والقائمة والفوتر'),
