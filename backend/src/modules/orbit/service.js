@@ -697,7 +697,7 @@ async function tenantRowById(id) {
   if (!id) return null;
   return (await query('SELECT * FROM saas_tenants WHERE id=$1', [id])).rows[0] || null;
 }
-async function publicConfig(tenant) {
+async function publicConfig(tenant, previewToken) {
   const tn = tenant && tenant.slug ? tenant : null;
   const t = await tapState(tn).catch(() => ({ enabled: false, mode: 'test', secret: null }));
   const store = await storeSettings().catch(() => storeDefaults());
@@ -719,7 +719,10 @@ async function publicConfig(tenant) {
     tenant: tn ? { slug: tn.slug, username: tn.slug, name: tn.name, status: tn.status,
       activity: tn.activity || null, branding: tn.branding || {},
       settings: tn.settings || {}, is_platform: tn.slug === 'orbit',
-      page_url: SAAS.storefrontUrl(tn), modules_enabled: modulesEnabled } : null,
+      page_url: SAAS.storefrontUrl(tn), modules_enabled: modulesEnabled,
+      design: tn.slug !== 'orbit'
+        ? await require('../saas/design').publicDesign(tn, previewToken).catch(() => null)
+        : null } : null,
     payment_enabled: !!(t.enabled && t.secret), payment_mode: t.mode,
     theme: store.theme, shipping_flat: store.shipping_flat, store,
     contact_email: contact && contact.email ? contact.email : null,

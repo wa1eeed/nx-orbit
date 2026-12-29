@@ -5239,6 +5239,64 @@
           }
         }
       }
+    },
+    "/api/app/design": {
+      "get": {
+        "summary": "Get draft/published design, versions and options",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "summary": "Save design draft",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/app/design/publish": {
+      "post": {
+        "summary": "Publish design draft",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/app/design/rollback": {
+      "post": {
+        "summary": "Roll back design",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/app/design/preview": {
+      "post": {
+        "summary": "Create private design preview link",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/app/design/custom-section": {
+      "post": {
+        "summary": "Add sanitized custom section",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
     }
   },
   "components": {

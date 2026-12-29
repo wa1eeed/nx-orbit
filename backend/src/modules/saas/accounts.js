@@ -324,7 +324,7 @@ async function removeDomain(tenant, actor) {
 }
 
 // ---------- assistant (MCP/API) tokens ----------
-const TOKEN_SCOPES = ['read', 'content.write'];
+const TOKEN_SCOPES = ['read', 'content.write', 'design.write'];
 async function listApiTokens(tenant) {
   const rows = (await query(
     `SELECT id, name, scopes, last_used_at, expires_at, revoked_at, created_by, created_at

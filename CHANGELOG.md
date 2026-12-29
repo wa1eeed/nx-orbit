@@ -1,5 +1,40 @@
 # Changelog
 
+## [Unreleased] — 2026-12-29 (radical per-tenant AI design, migration 071_tenant_ai_design)
+
+- Each business can now design its page radically with AI, as data —
+  no deploy per client. Design spec = tokens (palette, type scale and
+  weights, radius, density, shadow, motion, light/dark), layout variants
+  (6 heroes, 5 navbars, 5 footers), hero copy, and an ordered section
+  library (features, gallery, testimonials, pricing, FAQ, stats, CTA,
+  plus the live commerce sections) with variants and visibility.
+- Radical escape hatch: custom HTML/CSS sections stored in the spec,
+  sanitized server-side (scripts, iframes, forms, event handlers, inline
+  styles and external URLs stripped; images same-origin tenant media
+  only) and CSS auto-scoped to the section wrapper (@media allowed,
+  other at-rules dropped, fixed positioning neutralized). Size limits:
+  30 sections, 60KB HTML + 60KB CSS per custom section, 180KB per spec.
+- Draft vs published with immutable version history, private 2-hour
+  preview links, publish and one-click rollback from /app#/design;
+  every mutation audit-logged. New `design` entitlement module (enabled
+  on demo plans by migration 071); writes need manager role in the panel
+  or a `design.write` assistant token over MCP.
+- Tenant MCP gains `get_design_guide`, `get_design`,
+  `list_design_options`, `apply_design`, `create_custom_section`,
+  `preview_design`, `publish_design`, `rollback_design`. The guide
+  teaches inspiration-based design: the owner gives their assistant a
+  screenshot, link or description of a site they like and the assistant
+  translates its style (layout, palette, typography, hero composition,
+  section rhythm) into an original spec — never copying another site's
+  text, images, logo or assets. Arabic example prompts live in the
+  editor («صمم صفحتي بروح هذا الموقع...»).
+- Four starter templates that are demonstrably unlike each other
+  (calm clinic, bold dark store, editorial services, modern
+  subscriptions). Public config serves the published design (draft only
+  behind a preview token); platform landing is never restyled.
+- Screenshots: `screenshots/ai-design-2026-12-29/` (editor + clinic /
+  store / services designs, desktop + mobile, demo data).
+
 ## [Unreleased] — 2026-12-29 (tenant/platform separation)
 
 - Tenant storefronts (username path, tenant subdomain, custom domain)

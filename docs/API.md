@@ -104,3 +104,20 @@ Full list with summaries in [openapi.json](openapi.json):
 - **Super admin** `/api/hub/saas/*` — tenants, suspend/activate, plan,
   overrides, plans, billing (+ run-cycle, mark-paid, void), audit. The
   wider hub API is generated in `docs/admin/reference/HTTP_ROUTES.md`.
+
+## Radical AI design
+
+Panel (manager role, `design` module): `GET /api/app/design` (draft +
+published + versions + options), `PUT /api/app/design {design}` saves a
+draft, `POST /api/app/design/publish`, `POST /api/app/design/rollback
+{version}`, `POST /api/app/design/preview` (private 2-hour preview URL),
+`POST /api/app/design/custom-section {id,title_ar,html,css,position,publish}`.
+
+Tenant MCP tools: `get_design_guide`, `get_design`,
+`list_design_options`, `apply_design {design|template,publish,note}`,
+`create_custom_section`, `preview_design`, `publish_design`,
+`rollback_design`. Writes require a `design.write` token scope
+(`content.write` also accepted). Inspiration-based design is supported:
+translate a reference screenshot/link/description into style only —
+never copy another site's text, images, logo or assets. Custom sections
+are sanitized and CSS-scoped server-side; see the guide tool for limits.

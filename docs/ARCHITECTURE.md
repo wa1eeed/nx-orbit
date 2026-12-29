@@ -159,3 +159,20 @@ catalogue, bookings, subscriptions it sells, blog, inquiry, footer
 identity/contact from tenant settings, and tenant-scoped customer
 account access. Module visibility on tenant pages follows the tenant's
 entitlements (`config.tenant.modules_enabled`).
+
+## Radical per-tenant AI design
+
+Tenant design is data, not code: `modules/saas/design.js` validates and
+sanitizes a spec (tokens, layout variants, hero, ordered sections,
+custom HTML/CSS sections) stored in `tenant_designs` (draft + published)
+with immutable `tenant_design_versions` for rollback. The storefront
+renders the published spec from the public config instantly — no deploy
+per client; a hashed, expiring preview token swaps in the draft. Custom
+sections are sanitized (no scripts/iframes/forms/handlers/external
+URLs; same-origin tenant media only) and their CSS is auto-scoped to the
+section wrapper. Panel editor at `/app#/design`; tenant MCP tools
+(`get_design_guide` … `rollback_design`) let the owner's own assistant
+design by conversation, including inspiration from a reference
+screenshot/link translated into original style only. Gated by the
+`design` entitlement module; writes are manager-only in the panel and
+`design.write`-scoped over MCP; every mutation is audit-logged.

@@ -26,6 +26,7 @@ const S = require('./service');
 const B = require('./billing');
 const ACC = require('./accounts');
 const PANEL = require('./panel');
+const DESIGN = require('./design');
 
 const COOKIE = 'orbit_tenant';
 const router = express.Router();
@@ -521,6 +522,35 @@ app.put('/settings', A(async (req) => {
       WHERE id=$1 RETURNING *`, [req.tenant.id, name, branding, settings, activity])).rows[0];
   return { ok: true, tenant: S.presentTenant(row) };
 }));
+
+// Radical AI design: draft/publish/rollback + custom sections. Manager
+// role for writes; the design module gates the whole surface.
+const designActor = (req) => `tenant:${req.tenantUser.email}`;
+app.get('/design', A(async (req) => {
+  S.assertModule(req.ent, 'design');
+  return { ...(await DESIGN.getDesign(req.tenant)), options: DESIGN.designOptions() };
+}));
+app.put('/design', A(async (req) => {
+  S.assertModule(req.ent, 'design'); PANEL.requireManager(req);
+  return DESIGN.saveDraft(req.tenant, req.body || {}, designActor(req), 'panel');
+}));
+app.post('/design/publish', A(async (req) => {
+  S.assertModule(req.ent, 'design'); PANEL.requireManager(req);
+  return DESIGN.publishDesign(req.tenant, designActor(req), 'panel', (req.body || {}).note);
+}));
+app.post('/design/rollback', A(async (req) => {
+  S.assertModule(req.ent, 'design'); PANEL.requireManager(req);
+  return DESIGN.rollbackDesign(req.tenant, (req.body || {}).version, designActor(req), 'panel');
+}));
+app.post('/design/preview', A(async (req) => {
+  S.assertModule(req.ent, 'design'); PANEL.requireManager(req);
+  return DESIGN.previewDesign(req.tenant, designActor(req));
+}));
+app.post('/design/custom-section', A(async (req) => {
+  S.assertModule(req.ent, 'design'); PANEL.requireManager(req);
+  return DESIGN.createCustomSection(req.tenant, req.body || {}, designActor(req), 'panel');
+}));
+
 // Wider panel parity surfaces (blog, social, media, customers, finance,
 // affiliates, analytics, verification, MCP, billing, team, domain, audit).
 PANEL.mount(app, A);
@@ -718,6 +748,14 @@ const TENANT_MCP_TOOLS = [
   { name: 'list_leads', description: 'List leads/customers who contacted the business. Requires the customers module.', inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
   { name: 'get_billing', description: 'Subscription plan, period, grace and billing invoices for this business.', inputSchema: { type: 'object', properties: {} } },
   { name: 'create_blog_draft', description: 'Create a blog article draft (never published automatically). Requires the blog module and a content.write token.', inputSchema: { type: 'object', required: ['title'], properties: { title: { type: 'string' }, slug: { type: 'string' }, body_ar: { type: 'string' }, excerpt_ar: { type: 'string' } } } },
+  { name: 'get_design_guide', description: 'How to design this page radically with AI, including inspiration-based design: translate a screenshot/link/description of a liked site into an original design spec (style only, never copy text/images/logo/assets). Call first.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'get_design', description: 'Current page design: draft + published spec (tokens, layout, hero, ordered sections), versions. Requires the design module.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'list_design_options', description: 'Everything designable: starter templates per activity, hero/navbar/footer variants, section types/variants, token schema, limits and custom-section safety rules. Call this before designing.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'apply_design', description: 'Apply a full or partial design spec as a DRAFT (tokens/layout/hero/sections; template key optional). Set publish:true only when the owner asked to go live. Requires design.write scope.', inputSchema: { type: 'object', properties: { design: { type: 'object' }, template: { type: 'string' }, publish: { type: 'boolean' }, note: { type: 'string' } } } },
+  { name: 'create_custom_section', description: 'Add a radical custom HTML/CSS section to the draft. Sanitized: no scripts/iframes/forms/handlers/external URLs; CSS auto-scoped. Requires design.write scope.', inputSchema: { type: 'object', required: ['html'], properties: { id: { type: 'string' }, title_ar: { type: 'string' }, html: { type: 'string' }, css: { type: 'string' }, position: { type: 'integer' }, publish: { type: 'boolean' } } } },
+  { name: 'preview_design', description: 'Create a private 2-hour preview link showing the current draft design on the real page.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'publish_design', description: 'Publish the current draft design live immediately (no deploy). Requires design.write scope.', inputSchema: { type: 'object', properties: { note: { type: 'string' } } } },
+  { name: 'rollback_design', description: 'Roll the live design back to an earlier published version (omit version for the previous one). Requires design.write scope.', inputSchema: { type: 'object', properties: { version: { type: 'integer' } } } },
 ];
 async function tenantMcpCall(tenant, token, ent, name, args = {}) {
   const tid = tenant.id;
@@ -793,6 +831,35 @@ async function tenantMcpCall(tenant, token, ent, name, args = {}) {
          { body_ar: S.clean(args.body_ar, 60000) || '', excerpt_ar: S.clean(args.excerpt_ar, 600) || '' },
          `mcp:${token.name}`])).rows[0];
       return { ok: true, item: { id: Number(row.id), title: row.title, slug: row.slug, status: 'draft' } };
+    }
+    case 'get_design_guide': {
+      S.assertModule(ent, 'design');
+      return DESIGN.designGuide();
+    }
+    case 'get_design': {
+      S.assertModule(ent, 'design');
+      return DESIGN.getDesign(tenant);
+    }
+    case 'list_design_options': {
+      S.assertModule(ent, 'design');
+      return { ok: true, options: DESIGN.designOptions() };
+    }
+    case 'apply_design': case 'create_custom_section':
+    case 'publish_design': case 'rollback_design': {
+      S.assertModule(ent, 'design');
+      const scopes = token.scopes || [];
+      if (!scopes.includes('design.write') && !scopes.includes('content.write')) {
+        S.fail(403, 'this token cannot design; create a token with design.write scope', 'forbidden_scope');
+      }
+      const actor = `mcp:${token.name}`;
+      if (name === 'apply_design') return DESIGN.applyDesign(tenant, args, actor, 'mcp');
+      if (name === 'create_custom_section') return DESIGN.createCustomSection(tenant, args, actor, 'mcp');
+      if (name === 'publish_design') return DESIGN.publishDesign(tenant, actor, 'mcp', args.note);
+      return DESIGN.rollbackDesign(tenant, args.version, actor, 'mcp');
+    }
+    case 'preview_design': {
+      S.assertModule(ent, 'design');
+      return DESIGN.previewDesign(tenant, `mcp:${token.name}`);
     }
     default:
       S.fail(404, `unknown tool: ${name}`, 'unknown_tool');

@@ -458,6 +458,10 @@ function api(path, options) {
   if (TENANT_SLUG && path.indexOf('/api/orbit/') === 0) {
     path += (path.indexOf('?') === -1 ? '?' : '&') + 'tenant=' + encodeURIComponent(TENANT_SLUG);
   }
+  var previewToken = new URLSearchParams(window.location.search).get('design_preview');
+  if (previewToken && path.indexOf('/api/orbit/config') === 0) {
+    path += (path.indexOf('?') === -1 ? '?' : '&') + 'design_preview=' + encodeURIComponent(previewToken);
+  }
   var init = { method: options.method || 'GET', headers: { 'Accept': 'application/json' } };
   if (options.body !== undefined) {
     init.headers['Content-Type'] = 'application/json';
@@ -556,6 +560,7 @@ function renderChrome(route) {
   document.documentElement.dir = t.dir;
   var skip = $('[data-i18n-skip]'); if (skip) skip.textContent = t.skip;
   var menuLabel = $('[data-menu-label]'); if (menuLabel) menuLabel.textContent = t.menu;
+  applyTenantDesign();
   var tagline = $('[data-brand-tagline]'); if (tagline) tagline.textContent = tenantPage() ? tenantTagline(route.lang) : t.tagline;
   var siteName = $('[data-site-name]'); if (siteName) siteName.textContent = config.site_name || 'NX Orbit';
   var brand = $('[data-brand-link]'); if (brand) brand.setAttribute('href', homePath(route.lang));
@@ -1336,6 +1341,84 @@ function viewSector(route,main,token){
   '</div>';
 }
 
+
+/* ---- radical tenant AI design (data, rendered instantly) ---- */
+function tenantDesign() {
+  var tn = tenantCfg();
+  return (tn && tn.design && tn.design.tokens) ? tn.design : null;
+}
+function applyTenantDesign() {
+  var d = tenantDesign();
+  var body = document.body;
+  if (!d) { body.classList.remove('tenant-designed'); return; }
+  var tk = d.tokens || {}, lay = d.layout || {};
+  body.classList.add('tenant-designed');
+  body.setAttribute('data-td-hero', lay.hero || 'split');
+  body.setAttribute('data-td-navbar', lay.navbar || 'classic');
+  body.setAttribute('data-td-footer', lay.footer || 'classic');
+  body.setAttribute('data-td-density', tk.density || 'comfortable');
+  body.setAttribute('data-td-shadow', tk.shadow || 'soft');
+  body.setAttribute('data-td-motion', tk.motion || 'subtle');
+  body.setAttribute('data-td-mode', tk.mode || 'light');
+  var vars = { '--td-bg': tk.bg, '--td-surface': tk.surface, '--td-ink': tk.ink,
+    '--td-muted': tk.muted, '--td-accent': tk.accent, '--td-accent2': tk.accent2,
+    '--td-line': tk.line, '--td-on-accent': tk.onAccent || '#fff', '--td-radius': (Number(tk.radius) || 18) + 'px',
+    '--td-scale': tk.typeScale || 1, '--td-heading': tk.headingWeight || 900,
+    '--td-body': tk.bodyWeight || 400 };
+  Object.keys(vars).forEach(function (k) {
+    if (vars[k] != null) body.style.setProperty(k, String(vars[k]));
+  });
+  var meta = document.querySelector('meta[name="theme-color"]');
+  if (meta && tk.bg) meta.setAttribute('content', tk.bg);
+  if (d.preview && !$('[data-design-preview]')) {
+    var banner = document.createElement('div');
+    banner.className = 'td-preview-banner';
+    banner.setAttribute('data-design-preview', '');
+    banner.textContent = 'معاينة تصميم غير منشور — هذا الشكل يظهر لك فقط حتى تنشره من لوحتك';
+    document.body.insertBefore(banner, document.body.firstChild);
+  }
+}
+function designField(obj, base, lang) {
+  return (lang === 'en' ? (obj[base + '_en'] || obj[base + '_ar']) : obj[base + '_ar']) || '';
+}
+function designSectionHtml(sec, lang) {
+  if (!sec || sec.visible === false) return '';
+  var ar = lang === 'ar';
+  if (sec.type === 'custom') {
+    /* html/css were sanitized + CSS-scoped server-side before storage. */
+    return '<section class="td-section td-custom ' + esc(sec.scope_class || '') + '" id="' + esc(sec.id) + '">' +
+      (sec.css ? '<style>' + sec.css + '</style>' : '') + (sec.html || '') + '</section>';
+  }
+  var title = designField(sec, 'title', lang);
+  var body = designField(sec, 'body', lang);
+  var eyebrow = designField(sec, 'eyebrow', lang);
+  var items = (sec.items || []).map(function (it) {
+    var itTitle = designField(it, 'title', lang);
+    var itBody = designField(it, 'body', lang);
+    var label = designField(it, 'label', lang);
+    return '<article class="td-item">' +
+      (it.image_url ? '<img src="' + esc(it.image_url) + '" alt="' + esc(itTitle) + '" loading="lazy">' : '') +
+      (it.value ? '<div class="td-stat">' + esc(it.value) + '</div>' : '') +
+      (itTitle ? '<h3>' + esc(itTitle) + '</h3>' : '') +
+      (label ? '<p>' + esc(label) + '</p>' : '') +
+      (itBody ? '<p>' + esc(itBody) + '</p>' : '') +
+      (it.href ? '<p><a href="' + esc(it.href) + '">' + esc(ar ? 'المزيد' : 'More') + '</a></p>' : '') +
+      '</article>';
+  }).join('');
+  var cls = 'td-section td-section--' + esc(sec.variant || 'cards') +
+    (sec.type === 'cta' ? ' td-cta' : '') + (sec.type === 'gallery' ? ' td-gallery' : '');
+  return '<section class="' + cls + '" id="' + esc(sec.id) + '">' +
+    '<div class="section-head">' +
+    (eyebrow ? '<span class="eyebrow">' + esc(eyebrow) + '</span>' : '') +
+    (title ? '<h2>' + esc(title) + '</h2>' : '') +
+    (body ? '<p class="lead">' + esc(body) + '</p>' : '') + '</div>' +
+    (sec.image_url ? '<img class="hero-img" src="' + esc(sec.image_url) + '" alt="' + esc(title) + '" loading="lazy">' : '') +
+    (items ? '<div class="td-grid">' + items + '</div>' : '') +
+    (sec.type === 'cta' ? '<p><a class="btn btn--gold" href="' + prefix(lang) + '/inquiry" data-nav>' +
+      esc(ar ? 'ابدأ الآن' : 'Start now') + '</a></p>' : '') +
+    '</section>';
+}
+
 function viewHome(route, main, token) {
   var t = STR[route.lang], lang = route.lang;
   var store = storeCfg();
@@ -1388,23 +1471,42 @@ function viewHome(route, main, token) {
         '<div class="panel panel--flat">' + inquiryFormHtml(route, { compact: true }) + '</div>' +
         '</div></section>' : ''
   };
+  var design = tenantPage() ? tenantDesign() : null;
+  var dHero = (design && design.hero) || {};
+  var dTitle = design ? designField(dHero, 'title', lang) : '';
+  var dSub = design ? designField(dHero, 'subtitle', lang) : '';
+  var dEyebrow = design ? designField(dHero, 'eyebrow', lang) : '';
+  var dCta = design ? designField(dHero, 'cta', lang) : '';
+  if (design && Array.isArray(design.sections) && design.sections.length) {
+    order = design.sections.map(function (sec) {
+      if (sec.visible === false) return null;
+      if (sections[sec.type] !== undefined && ['services','products','subscriptions','booking','inquiry'].indexOf(sec.type) !== -1 || ((sec.type==='how'||sec.type==='faq') && !(sec.items||[]).length)) {
+        sections[sec.id] = sections[sec.type];
+      } else {
+        sections[sec.id] = designSectionHtml(sec, lang);
+      }
+      return sec.id;
+    }).filter(Boolean);
+  }
   main.innerHTML = '<div class="container">' +
-    '<section class="hero"><div>' +
-      '<span class="eyebrow">' + esc(tenantPage() ? (tenantTagline(lang) || config.site_name || '') : t.heroEyebrow) + '</span>' +
+    '<section class="hero">' +
+    (dHero.image_url ? '<img class="hero-img" src="' + esc(dHero.image_url) + '" alt="" loading="lazy">' : '') +
+    '<div>' +
+       '<span class="eyebrow">' + esc(tenantPage() ? (dEyebrow || tenantTagline(lang) || config.site_name || '') : t.heroEyebrow) + '</span>' +
       (heroTitle && !tenantPage()
         ? '<h1>' + esc(heroTitle) + '</h1>'
         : tenantPage()
-          ? '<h1>' + esc(config.site_name || '') + '</h1>'
+          ? '<h1>' + esc(dTitle || config.site_name || '') + '</h1>'
           : '<h1>' + esc(t.heroTitleA) + '<br><span class="accent">' + esc(t.heroTitleB) + '</span> ' +
             '<span class="accent-teal">' + esc(t.heroTitleC) + '</span></h1>') +
       '<p class="lead">' + esc(tenantPage()
-        ? (tenantTagline(lang) || (lang === 'ar'
+        ? (dSub || tenantTagline(lang) || (lang === 'ar'
             ? 'تصفح خدماتنا ومنتجاتنا وحجوزاتنا، واطلب أو استفسر مباشرة — كل شيء بسعر معلن ومتابعة برقم مرجعي.'
             : 'Browse our services, products and bookings, then order or ask us directly — published prices and a reference number for every order.'))
         : (heroSub || t.heroLead)) + '</p>' +
       '<div class="hero-actions">' +
         (tenantPage()
-          ? '<a class="btn btn--gold" href="#services" data-scroll-services>' + esc(t.heroCtaServices) + '</a>' +
+          ? '<a class="btn btn--gold" href="' + esc(dHero.cta_href || '#services') + '" data-scroll-services>' + esc(dCta || t.heroCtaServices) + '</a>' +
             '<a class="btn btn--ghost" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.heroCtaInquiry) + '</a>'
           : '<a class="btn btn--gold" href="/app#/register">' + (lang==='ar'?'ابدأ مجانًا':'Start free') + '</a>' +
             '<a class="btn btn--ghost" href="#saas-plans">' + (lang==='ar'?'شوف الباقات':'See plans') + '</a>') +
@@ -1415,7 +1517,7 @@ function viewHome(route, main, token) {
         '<li><span class="dot"></span>' + esc(t.heroPoint3) + '</li>' +
       '</ul>' +
     '</div>' + (tenantPage() ? tenantHeroVisual(route) : heroVisual(t,lang)) + '</section>' +
-    (function () {
+    (design ? '' : (function () {
       var words = tenantPage()
         ? [t.navServices, t.navProducts, t.navSubscriptions, t.navBooking, t.navBlog, t.heroPoint1, t.heroPoint3]
         : [t.navServices, t.navProducts, t.navSubscriptions, t.navBooking, t.navBlog, t.saasTitle, t.heroPoint1, t.heroPoint3];
@@ -1423,7 +1525,7 @@ function viewHome(route, main, token) {
         return '<span class="marquee-item"><span class="dot"></span>' + esc(w) + '</span>';
       }).join('');
       return '<div class="m-marquee hero-marquee" aria-hidden="true"><div class="m-marquee-track">' + track + '</div><div class="m-marquee-track">' + track + '</div></div>';
-    })() +
+    })()) +
     (tenantPage() ? '' : zidSections(lang)) +
     (function () {
       var keys = order.slice();

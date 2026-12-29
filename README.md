@@ -219,3 +219,11 @@ design in Orbit and are reported, not hidden.
 - **Wildcard subdomains** (`{username}.orbit.nx.sa`) are code-ready and
   need one-time owner DNS/Coolify/TLS steps — exact records in
   [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Username pages need none.
+
+## Radical AI design per business
+
+Every subscriber can design their page radically with AI — by hand in
+`/app#/design` or by talking to their own assistant over MCP, including
+inspiration from a screenshot or link of a site they like (style only,
+never copied content). Design is stored as data and publishes instantly
+with preview and rollback; no deploy per client. See `docs/API.md`.

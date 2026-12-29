@@ -41,7 +41,7 @@ const setClientCookie = (res, token) => res.cookie(CLIENT_COOKIE, token,
   { httpOnly: true, sameSite: 'lax', secure: config.secureCookies, path: '/', maxAge: 30 * 24 * 3600e3 });
 
 router.get('/api/orbit/config', wrap(async (req, res) =>
-  res.json(await O.publicConfig(await tenantOf(req)))));
+  res.json(await O.publicConfig(await tenantOf(req), req.query.design_preview))));
 router.get('/api/orbit/catalog', wrap(async (req, res) =>
   res.json(await O.catalog(await tenantOf(req)))));
 router.get('/api/orbit/products/:slug', wrap(async (req, res) =>
