@@ -40,6 +40,11 @@ function requireManager(req) {
     S.fail(403, 'this section is for the business owner and admins', 'forbidden_role');
   }
 }
+// Audit coverage for panel mutations (migration 091 shape): every basic
+// tenant operation in this file lands in saas_audit with entity + channel.
+const auditTenant = (req, action, entityType, entityId, detail = {}) =>
+  S.auditSaas({ query }, `tenant:${req.tenantUser.email}`, req.tenant.id, action,
+    { ...detail, entity_type: entityType, entity_id: entityId });
 function requireOwner(req) {
   if (req.tenantUser.role !== 'owner') {
     S.fail(403, 'only the business owner can do this', 'forbidden_role');
@@ -117,6 +122,10 @@ function mount(app, A) {
            /^\d{4}-\d{2}-\d{2}$/.test(String(b.planned_for || '')) ? b.planned_for : null,
            data.excerpt_ar || null, data, `tenant:${req.tenantUser.email}`])).rows[0];
       }
+      await S.auditSaas(db, `tenant:${req.tenantUser.email}`, req.tenant.id,
+        wantedId ? 'blog.update' : 'blog.create',
+        { entity_type: 'content_item', entity_id: row.id,
+          after: { title: row.title, slug: row.slug, status: row.status } });
       return { ok: true, item: presentArticle(row) };
     });
   }));
@@ -128,6 +137,7 @@ function mount(app, A) {
           AND status <> 'cancelled' RETURNING id`,
       [req.tenant.id, idOf(req.params.id) || 0])).rows[0];
     if (!row) notFound('article');
+    await auditTenant(req, 'blog.delete', 'content_item', row.id);
     return { ok: true };
   }));
 
@@ -179,6 +189,8 @@ function mount(app, A) {
        RETURNING *`,
       [req.tenant.id, platform, handle, httpsUrl(b.url),
        b.status === 'paused' ? 'paused' : 'active'])).rows[0];
+    await auditTenant(req, 'social.account_save', 'social_account', row.id,
+      { after: { platform: row.platform, handle: row.handle, status: row.status } });
     return { ok: true, item: { id: Number(row.id), platform: row.platform,
       handle: row.handle, url: row.url, status: row.status } };
   }));
@@ -188,6 +200,7 @@ function mount(app, A) {
       'DELETE FROM saas_tenant_social_accounts WHERE tenant_id=$1 AND id=$2 RETURNING id',
       [req.tenant.id, idOf(req.params.id) || 0])).rows[0];
     if (!row) notFound('social account');
+    await auditTenant(req, 'social.account_delete', 'social_account', row.id);
     return { ok: true };
   }));
   app.put('/social/posts', A(async (req) => {
@@ -224,6 +237,10 @@ function mount(app, A) {
            S.sanitizeJsonObject(b.data || {}, { name: 'data' }),
            `tenant:${req.tenantUser.email}`])).rows[0];
       }
+      await S.auditSaas(db, `tenant:${req.tenantUser.email}`, req.tenant.id,
+        wantedId ? 'social.post_update' : 'social.post_create',
+        { entity_type: 'content_item', entity_id: row.id,
+          after: { channel: row.channel, status: row.status } });
       return { ok: true, item: presentContent(row) };
     });
   }));
@@ -235,6 +252,7 @@ function mount(app, A) {
           AND status <> 'cancelled' RETURNING id`,
       [req.tenant.id, idOf(req.params.id) || 0])).rows[0];
     if (!row) notFound('post');
+    await auditTenant(req, 'social.post_delete', 'content_item', row.id);
     return { ok: true };
   }));
 
@@ -269,6 +287,7 @@ function mount(app, A) {
       const scoped = (await query(
         'UPDATE media_assets SET tenant_id=$2 WHERE id=$1 RETURNING *',
         [row.id, req.tenant.id])).rows[0];
+      await auditTenant(req, 'media.upload', 'media_asset', row.id);
       return { ok: true, item: presentMedia(scoped || row) };
     }
     const url = httpsUrl(b.url, 800);
@@ -284,6 +303,8 @@ function mount(app, A) {
          alt_en=COALESCE($5, media_assets.alt_en), deleted_at=NULL RETURNING *`,
       [req.tenant.id, url, kind, S.clean(b.alt_ar, 300), S.clean(b.alt_en, 300),
        `tenant:${req.tenantUser.email}`])).rows[0];
+    await auditTenant(req, 'media.save', 'media_asset', row.id,
+      { after: { kind: row.kind, url: row.url } });
     return { ok: true, item: presentMedia(row) };
   }));
   app.delete('/media/:id', A(async (req) => {
@@ -293,6 +314,7 @@ function mount(app, A) {
         WHERE tenant_id=$1 AND id=$2 AND deleted_at IS NULL RETURNING id`,
       [req.tenant.id, idOf(req.params.id) || 0, `tenant:${req.tenantUser.email}`])).rows[0];
     if (!row) notFound('media item');
+    await auditTenant(req, 'media.delete', 'media_asset', row.id);
     return { ok: true };
   }));
 
@@ -332,6 +354,8 @@ function mount(app, A) {
          S.clean(b.phone, 40), S.clean(b.company, 160), S.clean(b.interest, 200),
          S.clean(b.message, 4000)])).rows[0];
       if (!row) notFound('lead');
+      await auditTenant(req, 'lead.update', 'lead', row.id,
+        { after: { status: row.status } });
       return { ok: true, item: presentLead(row) };
     }
     const name = S.clean(b.name, 160);
@@ -344,6 +368,8 @@ function mount(app, A) {
       [req.tenant.id, ref, status || 'new', name, S.clean(b.email, 200),
        S.clean(b.phone, 40), S.clean(b.company, 160), S.clean(b.interest, 200),
        S.clean(b.message, 4000), `tenant:${req.tenantUser.email}`])).rows[0];
+    await auditTenant(req, 'lead.create', 'lead', row.id,
+      { after: { ref_code: row.ref_code, status: row.status } });
     return { ok: true, item: presentLead(row) };
   }));
   // Request status + order fulfilment live in ./requests-panel (admin inbox parity).
@@ -357,6 +383,8 @@ function mount(app, A) {
         WHERE tenant_id=$1 AND id=$2 RETURNING id, status`,
       [req.tenant.id, idOf(req.params.id) || 0, status])).rows[0];
     if (!row) notFound('booking');
+    await auditTenant(req, 'booking.status', 'booking', row.id,
+      { after: { status: row.status } });
     return { ok: true, id: Number(row.id), status: row.status };
   }));
 
@@ -405,6 +433,8 @@ function mount(app, A) {
         affiliate: { ...((req.tenant.settings || {}).affiliate || {}), commission_rate: rate } };
       await query('UPDATE saas_tenants SET settings=$2, updated_at=now() WHERE id=$1',
         [req.tenant.id, settings]);
+      await auditTenant(req, 'affiliate.commission_rate', 'settings', 'affiliate',
+        { after: { commission_rate: rate } });
       return { ok: true, commission_rate: rate };
     }
     const name = S.clean(b.display_name, 160);
@@ -438,6 +468,10 @@ function mount(app, A) {
       const code = partner.code || ((await db.query(
         `SELECT code FROM affiliate_codes WHERE profile_id=$1 AND status='active'`,
         [partner.id])).rows[0] || {}).code;
+      await S.auditSaas(db, `tenant:${req.tenantUser.email}`, req.tenant.id,
+        wantedId ? 'affiliate.update' : 'affiliate.create',
+        { entity_type: 'affiliate', entity_id: partner.id,
+          after: { display_name: partner.display_name, status: partner.status } });
       return { ok: true, item: { id: Number(partner.id), display_name: partner.display_name,
         status: partner.status, code,
         link: code ? `${S.storefrontUrl(req.tenant)}/?ref=${code}` : null } };
@@ -453,6 +487,8 @@ function mount(app, A) {
         WHERE tenant_id=$1 AND id=$2 RETURNING id, status`,
       [req.tenant.id, idOf(req.params.id) || 0, status])).rows[0];
     if (!row) notFound('referral');
+    await auditTenant(req, 'affiliate.referral_status', 'referral', row.id,
+      { after: { status: row.status } });
     return { ok: true, id: Number(row.id), status: row.status };
   }));
 
@@ -508,6 +544,10 @@ function mount(app, A) {
         }
         if (!row) S.fail(500, 'could not allocate a link code', 'internal');
       }
+      await S.auditSaas(db, `tenant:${req.tenantUser.email}`, req.tenant.id,
+        wantedId ? 'tracking_link.update' : 'tracking_link.create',
+        { entity_type: 'tracking_link', entity_id: row.id,
+          after: { code: row.code, status: row.status } });
       return { ok: true, item: { id: Number(row.id), code: row.code, name: row.name,
         destination: row.destination, channel: row.channel, status: row.status,
         params: row.params || {}, expires_at: row.expires_at } };
@@ -553,6 +593,10 @@ function mount(app, A) {
            b.cost_amount === undefined ? null : Math.max(0, S.money(b.cost_amount)),
            startsAt, endsAt, strategy])).rows[0];
       }
+      await S.auditSaas(db, `tenant:${req.tenantUser.email}`, req.tenant.id,
+        wantedId ? 'campaign.update' : 'campaign.create',
+        { entity_type: 'campaign', entity_id: row.id,
+          after: { slug: row.slug, status: row.status } });
       return { ok: true, item: presentCampaign(row) };
     });
   }));
@@ -580,9 +624,12 @@ function mount(app, A) {
     S.assertLimit(req.ent, usage, 'verify_runs_month');
     const V = require('../verify/service');
     const b = req.body || {};
-    return V.runTool(tenantVerifyActor(req), { provider: b.provider, endpoint: b.endpoint,
+    const out = await V.runTool(tenantVerifyActor(req), { provider: b.provider, endpoint: b.endpoint,
       input: S.sanitizeJsonObject(b.input || {}, { name: 'input', maxBytes: 8000 }),
       operation: 'tenant_panel' });
+    await auditTenant(req, 'verification.run', 'verify_run',
+      out && (out.run_id || out.id), { provider: b.provider, endpoint: b.endpoint });
+    return out;
   }));
   app.get('/verification/results/:id', A(async (req) => {
     gate(req, 'verification');
@@ -598,9 +645,29 @@ function mount(app, A) {
     gate(req, 'mcp');
     return ACC.listApiTokens(req.tenant);
   }));
+  app.get('/mcp/catalog', A(async (req) => {
+    gate(req, 'mcp');
+    return require('./mcp-tools').catalog(req.ent);
+  }));
+  app.get('/mcp/actions', A(async (req) => {
+    gate(req, 'mcp'); requireManager(req);
+    const rows = (await query(
+      `SELECT * FROM saas_audit WHERE tenant_id=$1
+         AND (channel='tenant-mcp' OR actor LIKE 'mcp:%')
+        ORDER BY at DESC, id DESC LIMIT 8`, [req.tenant.id])).rows;
+    return { ok: true, items: rows.map(presentAudit) };
+  }));
   app.post('/mcp/tokens', A(async (req) => {
     gate(req, 'mcp'); requireManager(req);
     return ACC.createApiToken(req.tenant, req.tenantUser, req.ent, req.body || {});
+  }));
+  app.post('/mcp/tokens/:id/test', A(async (req) => {
+    gate(req, 'mcp'); requireManager(req);
+    return ACC.testApiToken(req.tenant, req.params.id);
+  }));
+  app.post('/mcp/tokens/:id', A(async (req) => {
+    gate(req, 'mcp'); requireManager(req);
+    return ACC.updateApiToken(req.tenant, req.tenantUser, req.params.id, req.body || {});
   }));
   app.delete('/mcp/tokens/:id', A(async (req) => {
     gate(req, 'mcp'); requireManager(req);
@@ -622,6 +689,8 @@ function mount(app, A) {
     const on = (req.body || {}).auto_renew !== false;
     await query('UPDATE saas_tenants SET auto_renew=$2, updated_at=now() WHERE id=$1',
       [req.tenant.id, on]);
+    await auditTenant(req, 'billing.auto_renew', 'tenant', req.tenant.id,
+      { after: { auto_renew: on } });
     return { ok: true, auto_renew: on };
   }));
 
@@ -663,19 +732,124 @@ function mount(app, A) {
   }));
   app.put('/settings/payments', A(async (req) => {
     requireManager(req);
-    return { ok: true, tap: await B.saveTenantTap(req.tenant, req.body || {}) };
+    const tap = await B.saveTenantTap(req.tenant, req.body || {});
+    await auditTenant(req, 'settings.payments_save', 'settings', 'tap');
+    return { ok: true, tap };
   }));
   app.post('/settings/password', A(async (req) =>
     ACC.changePassword(req.tenant, req.tenantUser, req.body || {})));
 
-  // ---------- tenant audit log ----------
+  // ---------- notifications (admin bell + rules, tenant-scoped) ----------
+  // Registered before panel-parity mounts, so these admin-shape handlers
+  // shadow its older thin /notifications copy (left in place: that file
+  // belongs to another workstream).
+  app.get('/notifications', A(async (req) => {
+    const rows = (await query(
+      `SELECT id, type, title, body, link, read_at, created_at FROM notifications
+        WHERE tenant_id=$1 AND tenant_user_id=$2
+        ORDER BY created_at DESC, id DESC LIMIT 50`,
+      [req.tenant.id, req.tenantUser.id])).rows;
+    const unread = (await query(
+      `SELECT count(*)::int AS n FROM notifications
+        WHERE tenant_id=$1 AND tenant_user_id=$2 AND read_at IS NULL`,
+      [req.tenant.id, req.tenantUser.id])).rows[0].n;
+    const attention = (await query(`SELECT
+      (SELECT count(*)::int FROM form_submissions s JOIN forms f ON f.id=s.form_id
+        WHERE s.tenant_id=$1 AND (f.tenant_id=$1 OR f.key='orbit-inquiry') AND s.status='new'
+          AND s.deleted_at IS NULL) AS new_inquiries,
+      (SELECT count(*)::int FROM orbit_orders WHERE tenant_id=$1
+        AND fulfillment_status='awaiting_payment') AS awaiting_payment,
+      (SELECT count(*)::int FROM orbit_bookings WHERE tenant_id=$1
+        AND status='confirmed' AND starts_at >= now()
+        AND starts_at < now() + interval '48 hours') AS bookings_soon,
+      (SELECT count(*)::int FROM hub_leads WHERE tenant_id=$1 AND status='new') AS new_leads,
+      (SELECT count(*)::int FROM saas_tenant_referrals WHERE tenant_id=$1
+        AND status='pending') AS pending_referrals`, [req.tenant.id])).rows[0];
+    return { ok: true,
+      items: rows.map(r => ({ id: Number(r.id), type: r.type, title: r.title,
+        body: r.body, link: r.link, read: !!r.read_at, read_at: r.read_at,
+        created_at: r.created_at })),
+      unread, attention };
+  }));
+  const markNotificationsRead = async (req, ids, all) => {
+    if (all) {
+      await query(`UPDATE notifications SET read_at=now()
+        WHERE tenant_id=$1 AND tenant_user_id=$2 AND read_at IS NULL`,
+      [req.tenant.id, req.tenantUser.id]);
+    } else if (ids.length) {
+      await query(`UPDATE notifications SET read_at=now()
+        WHERE tenant_id=$1 AND tenant_user_id=$2 AND id = ANY($3::bigint[])
+          AND read_at IS NULL`,
+      [req.tenant.id, req.tenantUser.id, ids]);
+    }
+    const unread = (await query(
+      `SELECT count(*)::int AS n FROM notifications
+        WHERE tenant_id=$1 AND tenant_user_id=$2 AND read_at IS NULL`,
+      [req.tenant.id, req.tenantUser.id])).rows[0].n;
+    return { ok: true, unread };
+  };
+  app.post('/notifications/read', A(async (req) => {
+    const b = req.body || {};
+    const ids = (Array.isArray(b.ids) ? b.ids : []).map(idOf).filter(Boolean);
+    return markNotificationsRead(req, ids, !!b.all);
+  }));
+  app.post('/notifications/read-all', A(async (req) =>
+    markNotificationsRead(req, [], true)));
+  app.post('/notifications/:id/read', A(async (req) => {
+    const row = (await query(
+      `UPDATE notifications SET read_at=now()
+        WHERE tenant_id=$1 AND tenant_user_id=$2 AND id=$3 RETURNING id`,
+      [req.tenant.id, req.tenantUser.id, idOf(req.params.id) || 0])).rows[0];
+    if (!row) notFound('notification');
+    return markNotificationsRead(req, [], false);
+  }));
+  app.get('/notification-rules', A(async (req) => {
+    requireManager(req);
+    return require('../notifications/service').listTenantRules(req.tenant.id);
+  }));
+  app.put('/notification-rules', A(async (req) => {
+    requireManager(req);
+    return require('../notifications/service').saveTenantRules(
+      req.tenant.id, `tenant:${req.tenantUser.email}`, req.body || {});
+  }));
+  app.get('/notification-reminder-settings', A(async (req) => {
+    requireManager(req);
+    const RS = require('../notifications/reminder-settings');
+    return { ok: true,
+      reminder_settings: await RS.getTenantReminderSettings(req.tenant.id) };
+  }));
+  app.put('/notification-reminder-settings', A(async (req) => {
+    requireManager(req);
+    const RS = require('../notifications/reminder-settings');
+    const reminderSettings = await RS.saveTenantReminderSettings(
+      req.tenant.id, `tenant:${req.tenantUser.email}`, req.body || {});
+    return { ok: true, reminder_settings: reminderSettings };
+  }));
+  app.get('/notification-deliveries', A(async (req) => {
+    requireManager(req);
+    return require('../notifications/service').listTenantDeliveries(req.tenant.id);
+  }));
+
+  // ---------- tenant audit log (admin shape, tenant-scoped) ----------
   app.get('/audit', A(async (req) => {
     requireManager(req);
+    const args = [req.tenant.id];
+    let where = 'tenant_id=$1';
+    const add = (sql, value) => { args.push(value); where += ` AND ${sql}$${args.length}`; };
+    if (S.clean(req.query.entity_type, 80)) add('entity_type=', S.clean(req.query.entity_type, 80));
+    if (S.clean(req.query.entity_id, 80)) add('entity_id=', S.clean(req.query.entity_id, 80));
+    if (S.clean(req.query.channel, 80)) add('channel=', S.clean(req.query.channel, 80));
+    const q = S.clean(req.query.q, 80);
+    if (q) {
+      args.push(`%${q}%`);
+      where += ` AND (action ILIKE $${args.length} OR actor ILIKE $${args.length}
+        OR entity_type ILIKE $${args.length} OR entity_id ILIKE $${args.length})`;
+    }
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 200));
     const rows = (await query(
-      `SELECT id, actor, action, detail, at FROM saas_audit
-        WHERE tenant_id=$1 ORDER BY at DESC, id DESC LIMIT 100`, [req.tenant.id])).rows;
-    return { ok: true, items: rows.map(r => ({ id: Number(r.id), actor: r.actor,
-      action: r.action, detail: r.detail, at: r.at })) };
+      `SELECT * FROM saas_audit WHERE ${where}
+        ORDER BY at DESC, id DESC LIMIT ${limit}`, args)).rows;
+    return { ok: true, items: rows.map(presentAudit) };
   }));
 
   // Parity surfaces: commands, emails, forms, referrals/program, split
@@ -683,6 +857,19 @@ function mount(app, A) {
   require('./panel-parity').mount(app, A);
 }
 
+const presentAudit = (r) => {
+  const detail = r.detail || {};
+  return { id: Number(r.id), at: r.at, actor: r.actor, actor_label: r.actor,
+    channel: r.channel || detail.channel
+      || (String(r.actor).startsWith('mcp:') ? 'tenant-mcp' : 'tenant-panel'),
+    action: r.action,
+    entity_type: r.entity_type || detail.entity_type || null,
+    entity_id: r.entity_id || detail.entity_id || null,
+    before: r.before !== undefined && r.before !== null ? r.before : (detail.before ?? null),
+    after: r.after !== undefined && r.after !== null ? r.after : (detail.after ?? null),
+    meta: r.meta && Object.keys(r.meta).length ? r.meta : detail,
+    detail };
+};
 function tenantVerifyActor(req) {
   return { type: 'tenant', id: req.tenant.id, tenant_id: req.tenant.id,
     label: `tenant:${req.tenantUser.email}`, roles: [],

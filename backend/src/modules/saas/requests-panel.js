@@ -721,12 +721,15 @@ async function sendEmail(req, ref, x = {}) {
   let subject = S.clean(x.subject, 180)
     || (lang === 'en' ? `Your request to ${req.tenant.name}` : `طلبك لدى ${req.tenant.name}`);
   if (r.ref_code && !subject.includes(r.ref_code)) subject = `${subject} [${r.ref_code}]`;
-  const replyTo = (req.tenant.settings || {}).contact_email || req.tenantUser.email;
+  const em = (req.tenant.settings || {}).email || {};
+  const replyTo = em.reply_to || (req.tenant.settings || {}).contact_email
+    || req.tenant.owner_email || req.tenantUser.email;
+  const customerFrom = em.customer_from || em.from || undefined;
   const tpl = await require('../email/service').render({
     lang, subject: subject.replace(` [${r.ref_code}]`, ''), body, ref: r.ref_code,
   }).catch(() => ({ html: null }));
   const res = await mailer.send({ to, subject, text: body, html: tpl.html,
-    replyTo, headers: { 'X-NX-Request': r.ref_code || '' } })
+    from: customerFrom, replyTo, headers: { 'X-NX-Request': r.ref_code || '' } })
     .catch((e) => ({ ok: false, error: e.message }));
   const status = res.ok ? 'sent' : (res.skipped ? 'skipped' : 'failed');
   await tx(async (db) => {

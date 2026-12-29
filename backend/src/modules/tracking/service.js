@@ -34,7 +34,27 @@ const ipHash = (ip) => (ip ? crypto.createHash('sha256').update(config.ipSalt + 
 const isBot = (ua) => !ua || BOT_UA.test(ua);
 const isUuid = (v) => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(v);
 const normCode = (v) => { const c = clean(v, 40); return c ? c.toUpperCase() : null; };
-async function trackingSettings(db = { query }) { return { ...DEFAULT_TRACKING, ...(await getSetting(db, 'hub_tracking')) }; }
+async function trackingSettings(db = { query }, tenantId = null) {
+  const base = { ...DEFAULT_TRACKING, ...(await getSetting(db, 'hub_tracking')) };
+  if (!tenantId) return base;
+  // Tenant consumption (settings parity): the tenant's own tracking
+  // settings (settings.tracking, written by PUT /api/app/tracking/settings)
+  // override the platform ones for that business's visits/touches only.
+  const t = (await db.query('SELECT slug, settings FROM saas_tenants WHERE id=$1', [tenantId])
+    .catch(() => ({ rows: [] }))).rows[0];
+  if (!t || t.slug === 'orbit') return base;
+  const ts = (t.settings && t.settings.tracking) || {};
+  const legacy = (t.settings && t.settings.tracking_policy) || {};
+  const pick = (v, lo, hi, dflt) => { const n = parseInt(v, 10);
+    return Number.isInteger(n) && n >= lo && n <= hi ? n : dflt; };
+  return { ...base,
+    session_minutes: pick(ts.session_minutes ?? legacy.session_minutes, 5, 240, base.session_minutes),
+    suspicious_clicks_per_hour: pick(ts.suspicious_clicks_per_hour ?? legacy.suspicious_per_hour, 3, 1000, base.suspicious_clicks_per_hour),
+    visitor_cookie_days: pick(ts.visitor_cookie_days ?? legacy.cookie_days, 30, 395, base.visitor_cookie_days),
+    attribution_days: pick(ts.attribution_days ?? (t.settings.affiliate || {}).cookie_days, 1, 365, 90),
+    parameters: Array.isArray(ts.parameters) ? ts.parameters : [],
+    policies: Array.isArray(ts.policies) ? ts.policies : [] };
+}
 
 let allowCache = { at: 0, keys: new Set() };
 async function customAllowlist() {
@@ -45,12 +65,19 @@ async function customAllowlist() {
 }
 
 /** Split a query object into utm / click ids / allowlisted custom params / ref. Unknown keys are dropped. */
-async function parseParams(q = {}) {
+async function parseParams(q = {}, tenantId = null) {
   const pick = (k) => clean(Array.isArray(q[k]) ? q[k][0] : q[k]);
   const utm = {}; const clickIds = {}; const custom = {};
   for (const k of UTM) { const v = pick(k); if (v) utm[k] = v; }
   for (const k of CLICK_IDS) { const v = pick(k); if (v) clickIds[k] = v; }
-  const allow = await customAllowlist();
+  // Custom parameters are per business: a tenant's allowlist is its own
+  // (settings.tracking.parameters); the platform table serves platform pages.
+  let allow;
+  if (tenantId) {
+    const st = await trackingSettings({ query }, tenantId).catch(() => ({}));
+    allow = new Set((st.parameters || []).filter(x => x && x.active).map(x => x.key));
+    if (!st.parameters) allow = await customAllowlist();
+  } else allow = await customAllowlist();
   for (const k of Object.keys(q)) if (allow.has(k) && !RESERVED.has(k)) { const v = pick(k); if (v) custom[k] = v; }
   return { utm, clickIds, custom, ref: normCode(pick('ref')) };
 }
@@ -124,7 +151,7 @@ async function pageEligible(db, pageId, profileId = null) {
  * Apply one affiliate touch. Returns { outcome, attribution_id?, reason? }.
  * Outcomes: attributed | repeat | kept_existing | invalid | bot | suspicious | opted_out.
  */
-async function affiliateTouch(db, { visitorId, visitId, code, linkId, pageId, path, bot, suspicious, optedOut, sessionUserId, ipH }) {
+async function affiliateTouch(db, { visitorId, visitId, code, linkId, pageId, path, bot, suspicious, optedOut, sessionUserId, ipH, tenantId }) {
   // Site offer (owner 6.152): the tracked link's offer, else the offer whose
   // site page this touch landed on (only while it is open to marketers).
   let siteOfferId = null;
@@ -137,8 +164,13 @@ async function affiliateTouch(db, { visitorId, visitId, code, linkId, pageId, pa
   };
   if (bot) return log('bot', { reason: 'automated traffic' });
   if (optedOut || !visitorId) return log('opted_out', { reason: 'visitor declined tracking' });
-  const c = (await db.query(`SELECT c.id, c.code, c.status AS code_status, p.id AS profile_id, p.status, p.user_id
+  const c = (await db.query(`SELECT c.id, c.code, c.status AS code_status, p.id AS profile_id, p.status, p.user_id, p.tenant_id AS profile_tenant_id
     FROM affiliate_codes c JOIN affiliate_profiles p ON p.id=c.profile_id WHERE upper(c.code)=$1`, [code])).rows[0];
+  // A partner code only attributes inside its own business.
+  if (c && tenantId && c.profile_tenant_id != null
+      && Number(c.profile_tenant_id) !== Number(tenantId)) {
+    return log('invalid', { profile_id: c.profile_id, reason: 'code belongs to another business' });
+  }
   if (!c || c.code_status === 'retired') return log('invalid', { reason: 'unknown or retired code' });
   if (c.status !== 'active') return log('invalid', { profile_id: c.profile_id, reason: `affiliate is ${c.status}` });
   if (sessionUserId && c.user_id && String(sessionUserId) === String(c.user_id)) return log('invalid', { profile_id: c.profile_id, reason: 'self-referral' });
@@ -169,9 +201,19 @@ async function affiliateTouch(db, { visitorId, visitId, code, linkId, pageId, pa
     return log('kept_existing', { profile_id: c.profile_id, attribution_id: active.id, reason: 'first valid touch already active for another affiliate' });
   }
   const pol = await currentPolicy(db);
+  // Tenant policy versions (settings.tracking.policies) set the window for
+  // that business's touches; the platform policy row remains the FK anchor
+  // and existing attributions keep the window they were created with.
+  let windowDays = pol.window_days; let policyVersion = pol.version;
+  if (tenantId) {
+    const st = await trackingSettings(db, tenantId).catch(() => ({}));
+    const cur = (st.policies || []).find(x => x && x.is_current);
+    if (cur && Number(cur.window_days) >= 1) { windowDays = Number(cur.window_days); policyVersion = Number(cur.version) || policyVersion; }
+    else if (st.attribution_days) windowDays = st.attribution_days;
+  }
   const { rows } = await db.query(`INSERT INTO affiliate_attributions(visitor_id, profile_id, code_id, code_used, policy_id, policy_version, window_days, expires_at, visit_id, link_id, page_id, site_offer_id)
     VALUES ($1,$2,$3,$4,$5,$6,$7, now() + make_interval(days => $7), $8,$9,$10,$11) RETURNING id, expires_at`,
-  [visitorId, c.profile_id, c.id, c.code, pol.id, pol.version, pol.window_days, visitId || null, linkId || null, pageId || null, siteOfferId]);
+  [visitorId, c.profile_id, c.id, c.code, pol.id, policyVersion, windowDays, visitId || null, linkId || null, pageId || null, siteOfferId]);
   return log('attributed', { profile_id: c.profile_id, attribution_id: rows[0].id, expires_at: rows[0].expires_at });
 }
 
@@ -188,8 +230,8 @@ async function suspiciousBurst(db, ipH, code, limit) {
  * Returns { visitorId, visitId, affiliate }.
  */
 async function record(input) {
-  const st = await trackingSettings();
-  const params = await parseParams(input.query || {});
+  const st = await trackingSettings({ query }, input.tenantId || null);
+  const params = await parseParams(input.query || {}, input.tenantId || null);
   if (input.linkParams) { // link params are authoritative; incoming utm fills gaps only
     for (const [k, v] of Object.entries(input.linkParams)) {
       if (UTM.includes(k)) params.utm[k] = v; else if (CLICK_IDS.includes(k)) params.clickIds[k] = v; else params.custom[k] = v;
@@ -206,14 +248,14 @@ async function record(input) {
     let affiliate = null;
     if (code && input.navigation !== false) {
       const suspicious = await suspiciousBurst(db, ipH, code, st.suspicious_clicks_per_hour);
-      affiliate = await affiliateTouch(db, { visitorId, visitId: visit.id, code, linkId: input.linkId, pageId: input.pageId, path: input.path, bot, suspicious, optedOut: input.optedOut, sessionUserId: input.sessionUserId, ipH });
+      affiliate = await affiliateTouch(db, { visitorId, visitId: visit.id, code, linkId: input.linkId, pageId: input.pageId, path: input.path, bot, suspicious, optedOut: input.optedOut, sessionUserId: input.sessionUserId, ipH, tenantId: input.tenantId || null });
     } else if (input.typedCode) {
       // A code the customer typed on a site form (owner 6.34). Same checks and first-valid-touch rule as a
       // link; the caller opens the resulting referral UNDER REVIEW, never as an automatic one.
       const typed = normCode(input.typedCode);
       if (typed) {
         const suspicious = await suspiciousBurst(db, ipH, typed, st.suspicious_clicks_per_hour);
-        affiliate = { ...(await affiliateTouch(db, { visitorId, visitId: visit.id, code: typed, pageId: input.pageId, path: input.path, bot, suspicious, optedOut: input.optedOut, sessionUserId: input.sessionUserId, ipH })), typed: true, code: typed };
+        affiliate = { ...(await affiliateTouch(db, { visitorId, visitId: visit.id, code: typed, pageId: input.pageId, path: input.path, bot, suspicious, optedOut: input.optedOut, sessionUserId: input.sessionUserId, ipH, tenantId: input.tenantId || null })), typed: true, code: typed };
       }
     }
     if (input.eventType) {
@@ -266,9 +308,16 @@ function checkDestination(d) {
   if (!/^\/(?![\/\\])[^\s\\<>"'`]*$/.test(v) || v.length > 500) fail(400, 'الوجهة يجب أن تكون مسارًا داخل orbit.nx.sa يبدأ بـ / مثل /ar/contact/ أو / للصفحة الرئيسية، دون روابط خارجية', 'bad_request');
   return v;
 }
-async function checkLinkParams(p = {}) {
+async function checkLinkParams(p = {}, tenantId = null) {
   if (typeof p !== 'object' || Array.isArray(p)) fail(400, 'params must be an object', 'bad_request');
-  const allow = await customAllowlist();
+  // Custom parameters are per business: a tenant's allowlist is its own
+  // (settings.tracking.parameters); the platform table serves platform pages.
+  let allow;
+  if (tenantId) {
+    const st = await trackingSettings({ query }, tenantId).catch(() => ({}));
+    allow = new Set((st.parameters || []).filter(x => x && x.active).map(x => x.key));
+    if (!st.parameters) allow = await customAllowlist();
+  } else allow = await customAllowlist();
   const out = {};
   for (const [k, v] of Object.entries(p)) {
     if (k === 'ref' || k === 'affiliate_id') fail(400, 'set the affiliate with affiliate_code, not a URL parameter', 'bad_request');

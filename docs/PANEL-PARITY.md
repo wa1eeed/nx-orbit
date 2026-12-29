@@ -1,6 +1,6 @@
 # Panel parity — admin panel vs client (tenant) panel
 
-Updated 2026-12-29 (marketing & finance pass; emails/customers/forms, orders & leads and content passes before it). Owner
+Updated 2026-12-29 (settings/integrations/AI-linking pass; marketing & finance, emails/customers/forms, orders & leads and content passes before it). Owner
 standard is exact match — same design, mechanism, workflow, button
 places, tabs and order, page layout and element order; the only allowed
 differences are tenant data/plan and named super-admin-only surfaces.
@@ -74,12 +74,12 @@ platform-wide; **gap** = known remaining difference, named honestly.
 | Finance summary | Finance | adapted | Tenant-only page (admin has no summary page): admin hero/KPI components over the same finance overview, recent invoices/payments/commissions tables in admin shape, honest Tap state. Not a sidebar item. |
 | Commission rules (settings) | Settings | match | Admin multiple scoped rules copied into the settings pane: marketer/group/catalogue-item/campaign scopes, specificity, active-rule immutability. Named differences: campaign select replaces admin's landing-page/site-offer scopes (platform-only); product scope is the tenant catalogue. Campaign scope has no page context on manual payments. |
 | SaaS tenants & plans | Billing + Plan | excluded (super-admin) | Managing other tenants/plans is platform-only. Client equivalent: own subscription, invoices, upgrade/downgrade, locked modules visible with upgrade, usage vs limits. |
-| AI & linking (MCP) | MCP | match (content tabs) | Tabs in admin order: status, MCP connections, blog & social (executor/pass card, Buffer, blog keys). Super-admin tabs (public tech assistant, Claude API) excluded and named; blog-keys platform-only, empty/refused for tenants. |
-| Platform health | My page health | adapted | Tenant page status instead of infrastructure health (excluded). |
-| Settings | Settings | match | Same frame/groups/keys/titles/icons/descriptions as admin, each pane a real form or honest link card. Grouped settings API extended (SEO, activity, security policy, knowledge, commission rules, finance rules, tracking policy). Admin storefront template/colour form is richer than client link cards (gap). |
-| Audit log | Audit | match | Filtered tenant audit. |
+| AI & linking (MCP) | MCP | match | Status from tenant content status; connections with client types, permission presets, edit/test/rotate, connector URL, executor/pass registry, catalog, last assistant actions; blog & social with honest local-blog card. Super-admin tabs (public tech assistant, Claude API) excluded and named. |
+| Platform health | My page health | adapted | Admin health frame (refresh, summary, four-state checks, last runs, recent errors) over tenant page/domain/Tap/Buffer/content checks. Infrastructure health excluded. |
+| Settings | Settings | match | All 17 sections near-verbatim admin copies with live tenant contracts (storefront, general, storage adapted, activity, SEO, payments, commission rules, email, notifications matrix, leads intake, MCP, tokens, knowledge approval/versions, tracking, integrations, users, security). Tenant 2FA unavailable and named; R2 keys and platform Resend key super-admin. |
+| Audit log | Audit | match | Admin audit copy: channel chips with counts, entity filter, Arabic labels, expandable before/after/meta, append-only tenant audit (migration 091). |
 | Account | Account | match | Profile/security/sessions via user menu. |
-| Notifications | Notifications | match | Bell + list; badge counts unread only, like admin. |
+| Notifications | Notifications | match | Admin timeline list; per-tenant rules matrix + reminders govern delivery (migration 091). |
 
 ## Isolation and entitlements
 
@@ -116,7 +116,7 @@ No daily reminder engine for tenant requests; tenant
 orders CSV exports the filtered set; visit-journey totals cover tenant
 orders only; lead WhatsApp reference is lookup-only (no one-click
 generation); lead marketer column usually reads «بدون مسوق»; email/
-invoice buttons open their pages without a deep link; settings storefront template form; marketing/finance named differences in the inventory rows above (tenant storefront destinations, no platform /affiliate page copy, group commission rate saved but not yet in commission math, order commission basis differs with/without an active rule, legacy paid commissions have no payout reference).
+invoice buttons open their pages without a deep link; marketing/finance named differences in the inventory rows above (tenant storefront destinations, no platform /affiliate page copy, group commission rate saved but not yet in commission math, order commission basis differs with/without an active rule, legacy paid commissions have no payout reference).
 
 
 ## Content pass (2026-12-29)
@@ -217,3 +217,26 @@ Zero horizontal overflow and zero app console errors on tenant pages
 missing admin `labelTables()` (mobile tables overflowed 390px by up to
 554px), admin tracking destinations returned 500 (missing `WHERE`), and
 admin CSP blocked the inline bar/gradient styles its own views set.
+
+## Settings, integrations & AI-linking pass (2026-12-29)
+
+All 17 settings sections, integrations/pixels, AI & linking, audit,
+notifications and page health are near-verbatim admin copies on tenant
+data (`settings-panel.js`, `integrations-panel.js`, migrations 091/092).
+Fixed cross-tenant webhook delivery/admin visibility and sealed webhook
+secrets; pixels/verification codes inject into the tenant public page
+behind consent; MCP gains types/presets/edit/test/rotate/connector URL/
+catalog/filtered tools/executor registry/last actions; audit gains
+channel/entity/before-after + append-only; notification rules/reminders
+are per tenant and govern delivery; dead settings (activity, SEO,
+leads intake, tracking, security, notifications) are consumed for real.
+Named remaining differences: tenant 2FA unavailable; storage adapted
+(no R2 keys); platform Resend key and Claude API/public-assistant tabs
+super-admin; blog keys platform-only with honest local-blog card;
+`last_touch` attribution model not implemented (refused honestly);
+campaign webhook events not in the tenant event list yet.
+Tests: settings-integrations 14/14, mcp-audit-notifications 7/7,
+structural 12/12, related suites 195 pass on isolated PostgreSQL.
+Screenshots: `screenshots/settings-integrations-parity-2026-12-29/`
+(132 screenshots + 66 side-by-side, admin vs tenant, 1440 + 390,
+zero console errors and zero horizontal overflow on tenant pages).

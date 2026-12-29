@@ -925,28 +925,50 @@ async function test(actor, what) {
 }
 
 /* Reveal one stored secret after password re-entry (frontend contract:
- * POST /api/app/content/connections/secrets/reveal {id, password}).
- * Tenant ids: 'buffer' (own Buffer key), 'instant:<token_id>' (own instant
- * secret). Anything else is 404 for a tenant. The route verifies the
- * tenant user's password before calling this. */
+ * POST /api/app/content/connections/secrets/reveal {id, password}, also
+ * POST /api/app/settings/secrets/reveal). Tenant ids: 'buffer' /
+ * 'content.buffer.api_key' (own Buffer key), 'content.blog.token'
+ * (platform scope only; tenant blog is local, honestly not configured),
+ * 'tap.test.secret_key' / 'tap.live.secret_key' (own Tap keys),
+ * 'instant:<token_id>' (own instant secret). Anything else is 404.
+ * Unconfigured ids answer 404 not_configured, never a fabricated value.
+ * The route verifies the tenant user's password before calling this. */
 async function revealTenantSecret(actor, id) {
   requirePerm(actor, 'content.manage');
   if (!actor.tenant_id) throw new HttpError(404, 'secret not found', 'not_found');
   const tid = Number(actor.tenant_id);
-  if (id === 'buffer') {
+  const done = async (value, entityType, entityId) => {
+    if (!value) throw new HttpError(404, 'this secret is not configured yet', 'not_configured');
+    await audit({ query }, actor, 'secret.reveal', { entityType, entityId });
+    return { id, value, secret: value };
+  };
+  if (id === 'buffer' || id === 'content.buffer.api_key') {
     const c = await raw({ query }, tid);
-    const v = open(c.buffer.api_key);
-    if (!v) throw new HttpError(404, 'secret not found', 'not_found');
-    await audit({ query }, actor, 'secret.reveal', { entityType: 'settings', entityId: 'buffer' });
-    return { id, value: v, secret: v };
+    return done(open(c.buffer.api_key), 'settings', 'content.buffer.api_key');
+  }
+  if (id === 'content.blog.token') {
+    // The tenant blog is local (no external blog token); only the
+    // platform scope has one. Honest not-configured for tenants.
+    const c = await raw({ query }, tid);
+    return done(open(c.blog && c.blog.token), 'settings', 'content.blog.token');
+  }
+  const tapM = /^tap\.(test|live)\.secret_key$/.exec(String(id || ''));
+  if (tapM) {
+    const mode = tapM[1];
+    if (await SC.isPlatformScope(tid)) {
+      const { getSetting } = require('../../core/settings');
+      const tap = (await getSetting({ query }, 'tap')) || {};
+      return done(open(tap[mode] && tap[mode].secret_key), 'settings', id);
+    }
+    const row = (await query(
+      `SELECT tap_${mode}_secret_sealed AS sealed FROM saas_tenants WHERE id=$1`,
+      [tid])).rows[0];
+    return done(row && open(row.sealed), 'settings', id);
   }
   const m = /^instant:(\d+)$/.exec(String(id || ''));
   if (m) {
     const t = await instantRow(Number(m[1]), tid);
-    const v = open(t.instant_secret);
-    if (!v) throw new HttpError(404, 'secret not found', 'not_found');
-    await audit({ query }, actor, 'secret.reveal', { entityType: 'api_token', entityId: t.id });
-    return { id, value: v, secret: v };
+    return done(open(t.instant_secret), 'api_token', t.id);
   }
   throw new HttpError(404, 'secret not found', 'not_found');
 }

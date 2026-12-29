@@ -274,14 +274,17 @@ function mountTracking(app, A) {
     gate(req, 'tracking');
     const prog = settingsOf(req).affiliate || {};
     const t = settingsOf(req).tracking || {};
+    const savedPolicies = Array.isArray(t.policies) && t.policies.length
+      ? [...t.policies].sort((a, b) => (b.version || 0) - (a.version || 0)) : null;
     return { ok: true,
-      policies: [{ version: 1, model: 'first_valid_touch',
-        window_days: Math.min(365, Math.max(1, parseInt(prog.cookie_days, 10) || 90)),
+      policies: savedPolicies || [{ version: 1, model: 'first_valid_touch',
+        window_days: Math.min(365, Math.max(1, parseInt(t.attribution_days || prog.cookie_days, 10) || 90)),
         is_current: true, note: 'مدة إسناد برنامجك', created_by: null, created_at: null }],
       parameters: tenantParams(req),
       settings: { session_minutes: t.session_minutes || 30,
         suspicious_clicks_per_hour: t.suspicious_clicks_per_hour || 20,
-        visitor_cookie_days: t.visitor_cookie_days || 180 },
+        visitor_cookie_days: t.visitor_cookie_days || 180,
+        attribution_days: t.attribution_days || prog.cookie_days || 90 },
       standard_parameters: { utm: UTM, click_ids: CLICK_IDS, affiliate: ['ref'] } };
   }));
   app.post('/tracking/parameters', A(async (req) => {

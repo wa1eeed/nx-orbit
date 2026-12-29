@@ -58,7 +58,25 @@ async function resolveTenantId(db, tenantId) {
   return r ? Number(r.id) : null;
 }
 const siteUrl = () => (process.env.SITE_URL || 'https://orbit.nx.sa').replace(/\/$/, '');
-const leadsSettings = async (db = { query }) => ({ ...DEFAULT_LEADS, ...(await getSetting(db, 'hub_leads')) });
+/* Intake limits: platform defaults from hub_leads; a tenant's own
+ * settings.leads_intake (PUT /api/app/settings/leads-intake) overrides
+ * them for that business's intake only. */
+const leadsSettings = async (db = { query }, tenantId = null) => {
+  const base = { ...DEFAULT_LEADS, ...(await getSetting(db, 'hub_leads')) };
+  if (!tenantId) return base;
+  const t = (await db.query('SELECT slug, settings FROM saas_tenants WHERE id=$1', [tenantId])
+    .catch(() => ({ rows: [] }))).rows[0];
+  if (!t || t.slug === 'orbit') return base;
+  const own = (t.settings && t.settings.leads_intake) || {};
+  const out = { ...base };
+  const lim = { max_submissions_per_10min: [1, 100], min_fill_ms: [0, 30000],
+    duplicate_window_days: [1, 365], whatsapp_ref_days: [1, 365] };
+  for (const [k, [lo, hi]] of Object.entries(lim)) {
+    const n = Number(own[k]);
+    if (Number.isInteger(n) && n >= lo && n <= hi) out[k] = n;
+  }
+  return out;
+};
 const cleanText = (v, max) => { if (v == null) return null; const s = String(v).replace(/[\u0000-\u0008\u000b-\u001f<>]/g, '').trim(); return s ? s.slice(0, max) : null; };
 function normPhone(v) {
   if (!v) return null;
@@ -187,8 +205,8 @@ async function lockReferral(db, lead, attribution, { contactAt = new Date(), act
 
 /** Insert a lead (or attach to a recent duplicate) and run the lock. Inside a transaction. */
 async function intake(db, input, actorLabel) {
-  const st = await leadsSettings(db);
   const tenantId = await resolveTenantId(db, input.tenantId);
+  const st = await leadsSettings(db, tenantId);
   const platformId = await resolveTenantId(db, null);
   const isPlatform = tenantId === platformId;
   // Platform affiliate attribution / typed referral codes never attach to
@@ -323,10 +341,11 @@ async function submitForm(input) {
     fail(404, 'form not found', 'not_found');
   }
   const body = input.body || {};
-  const st = await leadsSettings();
+  const st = await leadsSettings({ query }, tenantId);
   const ipH = T.ipHash(input.ip);
   if (ipH) {
-    const n = Number((await query(`SELECT count(*) FROM form_submissions WHERE ip_hash=$1 AND created_at > now() - interval '10 minutes'`, [ipH])).rows[0].count);
+    // Per-business network limit: one tenant's burst never blocks another's.
+    const n = Number((await query(`SELECT count(*) FROM form_submissions WHERE ip_hash=$1 AND tenant_id=$2 AND created_at > now() - interval '10 minutes'`, [ipH, tenantId])).rows[0].count);
     if (n >= st.max_submissions_per_10min) fail(429, form.lang === 'en' ? 'Too many submissions. Please try again later.' : 'عدد كبير من المحاولات، حاول بعد قليل.', 'rate_limited');
   }
   const { data, consent, errors } = F.validateSubmission(form, body);
@@ -374,7 +393,7 @@ async function submitForm(input) {
     ? input.query.ref.trim().toUpperCase().slice(0, 40) : null;
   const typedCode = fieldCode || urlRef;
   const tr = await T.record({ visitorId: input.visitorId, optedOut: input.optedOut, query: input.query || {}, path: input.path, referrer: input.referrer, ownHost: input.ownHost,
-    pageId, eventType: 'form_submit', eventData: { form: form.key }, ip: input.ip, ua: input.ua, navigation: false, typedCode });
+    pageId, tenantId, eventType: 'form_submit', eventData: { form: form.key }, ip: input.ip, ua: input.ua, navigation: false, typedCode });
   const typedResult = typedCode ? codeResult(tr.affiliate) : null;
   const extra = {}; for (const [k, v] of Object.entries(data)) if (!F.LEAD_KEYS.includes(k)) extra[k] = v;
   const src = await submissionSource(input, tr.visitId);   // owner 6.83, before the transaction so it can never abort it
@@ -893,15 +912,27 @@ const RIYADH_OFFSET_MS = 3 * 3600e3;
 async function remindStaleLeads(now = new Date()) {
   const wall = new Date(now.getTime() + RIYADH_OFFSET_MS);
   if (wall.getUTCDay() > 4) return 0;
-  const st = await RS.getReminderSettings();
-  if (!st.enabled) return 0;
+  // Per-tenant reminder settings (migration 091): each business's own
+  // thresholds govern its leads; a tenant without saved settings follows
+  // the platform ones. Candidates use the loosest idle bound (1 day) and
+  // the exact per-tenant check happens per record below.
+  const settingsCache = new Map();
+  const settingsFor = async (tenantId) => {
+    const key = Number(tenantId) || 0;
+    if (!settingsCache.has(key)) {
+      settingsCache.set(key, await RS.getTenantReminderSettings(key));
+    }
+    return settingsCache.get(key);
+  };
   const day = wall.toISOString().slice(0, 10);
   const candidates = (await query(`SELECT id, tenant_id FROM hub_leads
     WHERE deleted_at IS NULL AND merged_into_id IS NULL AND archived_at IS NULL AND status IN ('new','contacted','qualified','proposal','negotiation')
-      AND ((next_follow_up_at IS NOT NULL AND next_follow_up_at <= $1) OR updated_at < $1::timestamptz - make_interval(days => $2))
-    ORDER BY updated_at LIMIT 200`, [now, st.lead_idle_days])).rows;
+      AND ((next_follow_up_at IS NOT NULL AND next_follow_up_at <= $1) OR updated_at < $1::timestamptz - interval '1 day')
+    ORDER BY updated_at LIMIT 200`, [now])).rows;
   let sent = 0;
   for (const c of candidates) {
+    const st = await settingsFor(c.tenant_id);
+    if (!st.enabled) continue;
     const raised = await tx(async (db) => {
       const l = (await db.query('SELECT id, tenant_id, status, next_follow_up_at, updated_at, deleted_at, merged_into_id, archived_at FROM hub_leads WHERE id=$1 FOR UPDATE', [c.id])).rows[0];
       const byDate = l && l.next_follow_up_at && new Date(l.next_follow_up_at) <= now;

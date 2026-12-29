@@ -1,5 +1,35 @@
 # Changelog
 
+## [Unreleased] — 2026-12-29 (settings, integrations & AI-linking parity)
+
+- Settings (all 17 sections), integrations/pixels, AI & linking (MCP),
+  commands, audit, notifications and page health are near-verbatim admin
+  copies on tenant data. Dead settings are live: storefront template/
+  colours/shipping, general contact/WhatsApp, activity/sections/hero,
+  SEO injection + per-tenant sitemap/robots/llms, email status/events/
+  inbound replies, leads intake, tracking policy versions, security
+  policy (idle session + login lockout; tenant 2FA still unavailable and
+  named). Knowledge base gets admin approval/versions UI on the existing
+  tenant API. Migrations 091 (audit channel/entity/before-after +
+  append-only, per-tenant notification rules/reminders) and 092 (sealed
+  webhook secrets, login lockout, session device).
+- Integrations: webhook tenant isolation in delivery and admin lists
+  (was cross-tenant), real tenant events with validation, SSRF URL
+  checks, sent/failed counters, test + delivery log + secret rotation,
+  sealed secrets shown once. Nine pixel/verification fields with format
+  validation, injected into the tenant's own public page behind visitor
+  consent with a matching CSP.
+- MCP: client types, permission presets, edit/test/rotate, connector
+  URL path (`/mcp/tenant/<token>`), tool catalog, scope+module filtered
+  `tools/list`, executor/pass registry, last assistant actions. Audit
+  mirrors admin (channel chips, entity filter, before/after). Notification
+  rules matrix + reminders are per tenant and actually govern delivery.
+  Secret reveal fixed for Tap/Buffer/blog ids (password + audit + limit).
+- Tests: settings-integrations 14/14, mcp-audit-notifications 7/7,
+  structural 12/12; related suites 195 pass on isolated PostgreSQL.
+  Screenshots: `screenshots/settings-integrations-parity-2026-12-29/`
+  (132 + 66 side-by-side, zero console errors/overflow on tenant pages).
+
 ## [Unreleased] — 2026-12-29 (marketing & finance parity screenshots)
 
 - Visual review: 86 screenshots + 44 side-by-side sheets in

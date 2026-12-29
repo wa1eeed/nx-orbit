@@ -795,6 +795,11 @@ async function createLead(req, input = {}) {
       if (ref.lead_id) {
         S.fail(409, 'this reference code is already linked to a lead', 'conflict');
       }
+      const refDays = Number(((req.tenant.settings || {}).leads_intake || {})
+        .whatsapp_ref_days) || 30;
+      if (Date.now() - new Date(ref.created_at).getTime() > refDays * 864e5) {
+        S.fail(409, `reference code is older than ${refDays} days`, 'conflict');
+      }
     }
     const r = await LD.intake(db, {
       tenantId: req.tenant.id,

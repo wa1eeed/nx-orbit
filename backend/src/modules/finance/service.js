@@ -318,7 +318,7 @@ async function createPaymentTx(db, actor, input = {}) {
       isoDate(input.paid_at || today(), 'paid_at'), actor.label, clean(input.notes, 2000)])).rows[0];
     await history(db, row.id, 'recorded', null, 'pending', { amount: S(amountH), currency }, actor.label);
     await audit(db, actor, 'payment.record', { entityType: 'payment', entityId: row.id, after: { amount: S(amountH), tax: S(taxH), net: S(netH), currency, method, provider, external_reference: ext } });
-    await emit(db, 'payment.recorded', { aggregateType: 'payment', aggregateId: row.id, payload: { payment_id: Number(row.id) } });
+    await emit(db, 'payment.recorded', { aggregateType: 'payment', aggregateId: row.id, payload: { payment_id: Number(row.id), tenant_id: Number(tid) } });
     return presentPayment((await db.query(`${PAY_SELECT} WHERE p.id=$1 AND p.tenant_id=$2`, [row.id, tid])).rows[0]);
 }
 async function updatePayment(actor, id, input = {}) {
@@ -512,7 +512,7 @@ async function processTenantReferralCommission(db, pay, tr, actorLabel, out) {
     invoiceId: pay.invoice_id || null, paymentId: pay.id, commissionId: c.id,
     memo: `commission on payment ${pay.ref}`, actor: actorLabel, date: paidAt });
   await emit(db, 'commission.created', { aggregateType: 'commission', aggregateId: c.id,
-    payload: { commission_id: Number(c.id), profile_id: Number(tr.profile_id) } });
+    payload: { commission_id: Number(c.id), profile_id: Number(tr.profile_id), tenant_id: Number(tid) } });
   return out;
 }
 
@@ -586,7 +586,7 @@ async function createOrderCommission(db, { tenantId, referral, order, actorLabel
       actor: actorLabel });
   }
   await emit(db, 'commission.created', { aggregateType: 'commission', aggregateId: c.id,
-    payload: { commission_id: Number(c.id), profile_id: Number(referral.profile_id) } });
+    payload: { commission_id: Number(c.id), profile_id: Number(referral.profile_id), tenant_id: Number(tid) } });
   return { commission: Number(c.id) };
 }
 
@@ -944,7 +944,7 @@ async function createPayoutTx(db, actor, input = {}, { withdrawalId = null } = {
       [c.tenant_referral_id, tid]);
   }
   await audit(db, actor, 'payout.record', { entityType: 'payout', entityId: po.id, after: { profile_id: Number(profileId), amount: S(totalH), currency, reference, commissions: ids, withdrawal_id: withdrawalId && Number(withdrawalId) } });
-  await emit(db, 'payout.recorded', { aggregateType: 'payout', aggregateId: po.id, payload: { payout_id: Number(po.id), profile_id: Number(profileId) } });
+  await emit(db, 'payout.recorded', { aggregateType: 'payout', aggregateId: po.id, payload: { payout_id: Number(po.id), profile_id: Number(profileId), tenant_id: Number(tid) } });
   return po;
 }
 async function createPayout(actor, input = {}) {
@@ -1555,7 +1555,7 @@ async function createWithdrawal(actor, profileId, profileStatus, input = {}, opt
       after: { ref: w.ref, amount: S(totalH), currency: cur, commissions: cs.map(c => Number(c.id)), iban_last4: details.iban_last4,
         ...(opts.admin ? { on_behalf_of: Number(profileId), profile_status: profileStatus, reason: opts.reason } : {}) } });
     await emit(db, 'withdrawal.requested', { aggregateType: 'withdrawal', aggregateId: w.id,
-      payload: { withdrawal_id: Number(w.id), profile_id: Number(profileId), amount: S(totalH), currency: cur } });
+      payload: { withdrawal_id: Number(w.id), profile_id: Number(profileId), amount: S(totalH), currency: cur, tenant_id: Number(tid) } });
     return w.id;
   });
   const w = (await query(`${WD_SELECT} WHERE w.id=$1`, [out])).rows[0];

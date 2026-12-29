@@ -122,7 +122,7 @@ async function notifyProblem(detail) {
   try {
     await query(`INSERT INTO notification_rules(event_type, channel, roles) VALUES
       ('backup.problem', 'in_app', ARRAY['super_admin']), ('backup.problem', 'email', ARRAY['super_admin'])
-      ON CONFLICT (event_type, channel) DO NOTHING`);
+      ON CONFLICT (event_type, channel) WHERE tenant_id IS NULL DO NOTHING`);
     const fingerprint = crypto.createHash('sha256').update(detail).digest('hex').slice(0, 12);
     await emit({ query }, 'backup.problem', {
       aggregateType: 'backup', aggregateId: 'db',

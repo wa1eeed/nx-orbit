@@ -11,7 +11,6 @@
  * Super-admin-only surfaces stay out: SaaS tenants/plans administration
  * and platform infrastructure health (adapted here to the tenant's own
  * page health). */
-const crypto = require('crypto');
 const { query, tx } = require('../../db/pool');
 const S = require('./service');
 
@@ -23,12 +22,6 @@ const manager = (req) => {
     S.fail(403, 'this section is for the business owner and admins', 'forbidden_role');
   }
 };
-const httpsUrl = (v, max = 600) => {
-  const u = S.clean(v, max);
-  if (!u) return null;
-  try { const p = new URL(u); return p.protocol === 'https:' ? p.href : null; }
-  catch (_) { return null; }
-};
 const settingsOf = (req) => req.tenant.settings || {};
 async function saveSettings(req, patch) {
   const settings = { ...settingsOf(req), ...patch };
@@ -39,82 +32,15 @@ async function saveSettings(req, patch) {
 }
 
 function mount(app, A) {
-  // ---------- commands (admin #/commands) ----------
-  app.get('/commands', A(async (req) => {
-    gate(req, 'commands');
-    const rows = (await query(
-      `SELECT id, status, request, report, error, created_by, created_at, finished_at
-         FROM content_runs WHERE tenant_id=$1 AND stream='command'
-        ORDER BY created_at DESC LIMIT 100`, [req.tenant.id])).rows;
-    return { ok: true, items: rows.map(r => ({ id: Number(r.id), status: r.status,
-      request: r.request || {}, report: r.report, error: r.error,
-      created_by: r.created_by, created_at: r.created_at, finished_at: r.finished_at })),
-      note_ar: 'الأمر يصل مساعدك المرتبط بلوحتك (MCP) لينفذه على بيانات منشأتك فقط؛ تابع حالته وتقريره هنا.' };
-  }));
-  app.post('/commands', A(async (req) => {
-    gate(req, 'commands');
-    const b = req.body || {};
-    const text = S.clean(b.text, 6000);
-    if (!text) S.fail(400, 'command text is required');
-    const kind = ['content', 'social', 'blog', 'report', 'free'].includes(b.kind) ? b.kind : 'free';
-    const row = (await query(
-      `INSERT INTO content_runs(tenant_id, stream, origin, status, due_at, alert_at,
-         request, created_by)
-       VALUES ($1,'command','manual','queued',now(),now()+interval '1 day',$2,$3)
-       RETURNING id, status, created_at`,
-      [req.tenant.id, { kind, text, channels: Array.isArray(b.channels) ? b.channels.slice(0, 8) : [],
-        publish_at: b.publish_at || null, by: req.tenantUser.email },
-       `tenant:${req.tenantUser.email}`])).rows[0];
-    return { ok: true, item: { id: Number(row.id), status: row.status, created_at: row.created_at } };
-  }));
-  app.post('/commands/:id/cancel', A(async (req) => {
-    gate(req, 'commands');
-    const row = (await query(
-      `UPDATE content_runs SET status='cancelled', finished_at=now()
-        WHERE tenant_id=$1 AND id=$2 AND stream='command'
-          AND status IN ('queued','fired') RETURNING id, status`,
-      [req.tenant.id, idOf(req.params.id) || 0])).rows[0];
-    if (!row) notFound('command');
-    return { ok: true, id: Number(row.id), status: row.status };
-  }));
-
-  // ---------- notifications (admin bell + #/notifications) ----------
-  app.get('/notifications', A(async (req) => {
-    const rows = (await query(
-      `SELECT id, type, title, body, link, read_at, created_at FROM notifications
-        WHERE tenant_id=$1 AND tenant_user_id=$2
-        ORDER BY created_at DESC LIMIT 100`,
-      [req.tenant.id, req.tenantUser.id])).rows;
-    const attention = (await query(`SELECT
-      (SELECT count(*)::int FROM form_submissions s JOIN forms f ON f.id=s.form_id
-        WHERE s.tenant_id=$1 AND (f.tenant_id=$1 OR f.key='orbit-inquiry') AND s.status='new'
-          AND s.deleted_at IS NULL) AS new_inquiries,
-      (SELECT count(*)::int FROM orbit_orders WHERE tenant_id=$1
-        AND fulfillment_status='awaiting_payment') AS awaiting_payment,
-      (SELECT count(*)::int FROM orbit_bookings WHERE tenant_id=$1
-        AND status='confirmed' AND starts_at >= now()
-        AND starts_at < now() + interval '48 hours') AS bookings_soon,
-      (SELECT count(*)::int FROM hub_leads WHERE tenant_id=$1 AND status='new') AS new_leads,
-      (SELECT count(*)::int FROM saas_tenant_referrals WHERE tenant_id=$1
-        AND status='pending') AS pending_referrals`, [req.tenant.id])).rows[0];
-    return { ok: true, items: rows.map(r => ({ ...r, id: Number(r.id) })),
-      unread: rows.filter(r => !r.read_at).length, attention };
-  }));
-  app.post('/notifications/:id/read', A(async (req) => {
-    const row = (await query(
-      `UPDATE notifications SET read_at=now()
-        WHERE tenant_id=$1 AND tenant_user_id=$2 AND id=$3 RETURNING id`,
-      [req.tenant.id, req.tenantUser.id, idOf(req.params.id) || 0])).rows[0];
-    if (!row) notFound('notification');
-    return { ok: true };
-  }));
-  app.post('/notifications/read-all', A(async (req) => {
-    await query(
-      `UPDATE notifications SET read_at=now()
-        WHERE tenant_id=$1 AND tenant_user_id=$2 AND read_at IS NULL`,
-      [req.tenant.id, req.tenantUser.id]);
-    return { ok: true };
-  }));
+  // Settings & integrations parity surfaces (own files, same router):
+  // integrations (webhooks/pixels/tracking writers) and settings
+  // (storefront/general/storage/activity/seo/email/leads-intake/
+  // security/health/grouped/reveal).
+  require('./integrations-panel').mount(app, A);
+  require('./settings-panel').mount(app, A);
+  // Commands live in ./content-panel and notifications in ./panel
+  // (admin-shape handlers registered first); the shadowed thin copies
+  // that used to be here are removed so each route has one owner.
 
   // Emails live in ./emails-panel (admin email-center parity); the thin
   // handlers that used to be here are removed so /api/app/emails* has
@@ -309,195 +235,34 @@ function mount(app, A) {
        `tenant:${req.tenantUser.email}`])).rows[0];
     return { ok: true, id: Number(row.id), status: row.status };
   }));
-  app.put('/social/buffer', A(async (req) => {
-    gate(req, 'social'); manager(req);
-    const b = req.body || {};
-    const buffer = { account_id: S.clean(b.account_id, 120) || '',
-      channels: (Array.isArray(b.channels) ? b.channels : []).slice(0, 12)
-        .map(c => ({ platform: S.clean(c && c.platform, 40),
-          channel_id: S.clean(c && c.channel_id, 120) }))
-        .filter(c => c.platform && c.channel_id) };
-    await saveSettings(req, { buffer });
-    return { ok: true, buffer,
-      note_ar: 'حُفظت بيانات قنوات Buffer لمنشأتك؛ النشر التلقائي عبر Buffer لا يعمل حتى يربط مفتاح حسابك من إدارة المنصة.' };
-  }));
-
-  // ---------- integrations: webhooks + pixels (admin settings/integrations) ----------
-  app.get('/integrations', A(async (req) => {
-    gate(req, 'integrations');
-    const hooks = (await query(
-      `SELECT id, name, url, events, active, created_at FROM webhook_endpoints
-        WHERE tenant_id=$1 ORDER BY created_at DESC LIMIT 50`, [req.tenant.id])).rows;
-    const s = settingsOf(req);
-    return { ok: true,
-      webhooks: hooks.map(r => ({ ...r, id: Number(r.id) })),
-      pixels: s.pixels || { ga4: '', gtm: '', meta: '', tiktok: '', snapchat: '', x: '', linkedin: '' },
-      buffer: s.buffer || { account_id: '', channels: [] },
-      tracking: s.tracking || { attribution_days: 90 } };
-  }));
-  app.put('/integrations/webhooks', A(async (req) => {
-    gate(req, 'integrations'); manager(req);
-    const b = req.body || {};
-    const name = S.clean(b.name, 120);
-    const url = httpsUrl(b.url, 500);
-    if (!name || !url) S.fail(400, 'name and an https url are required');
-    const events = (Array.isArray(b.events) ? b.events : [])
-      .map(e => S.clean(e, 60)).filter(Boolean).slice(0, 20);
-    if (!events.length) S.fail(400, 'at least one event is required');
-    const wantedId = b.id == null ? null : idOf(b.id);
-    if (wantedId) {
-      const row = (await query(
-        `UPDATE webhook_endpoints SET name=$3, url=$4, events=$5, active=$6, updated_at=now()
-          WHERE tenant_id=$1 AND id=$2 RETURNING id, name, url, events, active`,
-        [req.tenant.id, wantedId, name, url, events, b.active !== false])).rows[0];
-      if (!row) notFound('webhook');
-      return { ok: true, item: { ...row, id: Number(row.id) } };
-    }
-    const secret = 'whsec_' + crypto.randomBytes(18).toString('hex');
-    const row = (await query(
-      `INSERT INTO webhook_endpoints(tenant_id, name, url, secret, events, active, created_by)
-       VALUES ($1,$2,$3,$4,$5,true,$6) RETURNING id, name, url, events, active`,
-      [req.tenant.id, name, url, secret, events, `tenant:${req.tenantUser.email}`])).rows[0];
-    return { ok: true, item: { ...row, id: Number(row.id) }, secret,
-      note_ar: 'هذا هو مفتاح التوقيع؛ يظهر مرة واحدة فقط، احفظه عندك.' };
-  }));
-  app.delete('/integrations/webhooks/:id', A(async (req) => {
-    gate(req, 'integrations'); manager(req);
-    const row = (await query(
-      'DELETE FROM webhook_endpoints WHERE tenant_id=$1 AND id=$2 RETURNING id',
-      [req.tenant.id, idOf(req.params.id) || 0])).rows[0];
-    if (!row) notFound('webhook');
-    return { ok: true };
-  }));
-  app.get('/integrations/webhooks/:id/deliveries', A(async (req) => {
-    gate(req, 'integrations');
-    const hook = (await query(
-      'SELECT id FROM webhook_endpoints WHERE tenant_id=$1 AND id=$2',
-      [req.tenant.id, idOf(req.params.id) || 0])).rows[0];
-    if (!hook) notFound('webhook');
-    const rows = (await query(
-      `SELECT id, event_type, status, attempts, response_code, last_error, sent_at
-         FROM webhook_deliveries WHERE endpoint_id=$1
-        ORDER BY id DESC LIMIT 50`, [hook.id])).rows;
-    return { ok: true, items: rows.map(r => ({ ...r, id: Number(r.id) })) };
-  }));
-  app.put('/integrations/pixels', A(async (req) => {
-    gate(req, 'integrations'); manager(req);
-    const b = req.body || {};
-    const pixels = {};
-    for (const k of ['ga4', 'gtm', 'meta', 'tiktok', 'snapchat', 'x', 'linkedin']) {
-      pixels[k] = S.clean(b[k], 80) || '';
-    }
-    const tracking = { attribution_days: Math.min(365,
-      Math.max(1, parseInt(b.attribution_days, 10) || 90)) };
-    await saveSettings(req, { pixels, tracking });
-    return { ok: true, pixels, tracking };
-  }));
-
-  // ---------- grouped settings (admin settings side menu, tenant scope) ----------
-  app.get('/settings/grouped', A(async (req) => {
-    const s = settingsOf(req);
-    return { ok: true, settings: {
-      identity: { contact_email: s.contact_email || '', contact_phone: s.contact_phone || '',
-        tagline_ar: s.tagline_ar || '', city: s.city || '', address: s.address || '' },
-      notifications: s.notifications || { new_order: true, new_inquiry: true,
-        new_booking: true, daily_summary: false, notify_email: '' },
-      email: s.email || { sender_name: '', reply_to: '' },
-      leads: s.leads || { dedupe_days: 30, auto_reply: false },
-      tracking: s.tracking || { attribution_days: 90 },
-      pixels: s.pixels || {},
-      buffer: s.buffer || { account_id: '', channels: [] },
-      seo: s.seo || { title_ar: '', title_en: '', description_ar: '',
-        description_en: '', keywords: '', og_image: '' },
-      activity: s.activity || { type: 'general', modules_order: '' },
-      security: s.security || { session_hours: 24, lock_after: 5 },
-      knowledge: s.knowledge || { facts: '', faq: '' },
-      commission_rules: s.commission_rules || { rate: 10, type: 'percent',
-        fixed_amount: 0, scope: 'all', first_payment_only: false,
-        min_payment: 0, holding_days: 0, approval: 'manual', public_note: '' },
-      finance_rules: s.finance_rules || { min_net_payment: 0,
-        default_currency: 'SAR', four_eyes: false },
-      tracking_policy: s.tracking_policy || { session_minutes: 30,
-        suspicious_per_hour: 60, cookie_days: 90, first_touch: true },
-    } };
-  }));
-  app.put('/settings/grouped', A(async (req) => {
-    manager(req);
-    const b = req.body || {};
-    const patch = {};
-    if (b.identity) {
-      patch.contact_email = S.clean(b.identity.contact_email, 200) || '';
-      patch.contact_phone = S.clean(b.identity.contact_phone, 40) || '';
-      patch.tagline_ar = S.clean(b.identity.tagline_ar, 300) || '';
-      patch.city = S.clean(b.identity.city, 80) || '';
-      patch.address = S.clean(b.identity.address, 300) || '';
-    }
-    if (b.notifications) patch.notifications = {
-      new_order: b.notifications.new_order !== false,
-      new_inquiry: b.notifications.new_inquiry !== false,
-      new_booking: b.notifications.new_booking !== false,
-      daily_summary: !!b.notifications.daily_summary,
-      notify_email: S.clean(b.notifications.notify_email, 200) || '' };
-    if (b.email) patch.email = {
-      sender_name: S.clean(b.email.sender_name, 120) || '',
-      reply_to: S.clean(b.email.reply_to, 200) || '' };
-    if (b.leads) patch.leads = {
-      dedupe_days: Math.min(365, Math.max(0, parseInt(b.leads.dedupe_days, 10) || 30)),
-      auto_reply: !!b.leads.auto_reply };
-    if (b.tracking) patch.tracking = { attribution_days: Math.min(365,
-      Math.max(1, parseInt(b.tracking.attribution_days, 10) || 90)) };
-    if (b.seo) patch.seo = {
-      title_ar: S.clean(b.seo.title_ar, 160) || '', title_en: S.clean(b.seo.title_en, 160) || '',
-      description_ar: S.clean(b.seo.description_ar, 400) || '',
-      description_en: S.clean(b.seo.description_en, 400) || '',
-      keywords: S.clean(b.seo.keywords, 400) || '',
-      og_image: S.clean(b.seo.og_image, 600) || '' };
-    if (b.activity) patch.activity = {
-      type: ['general', 'services', 'store', 'clinic', 'subscriptions'].includes(b.activity.type)
-        ? b.activity.type : 'general',
-      modules_order: S.clean(b.activity.modules_order, 400) || '' };
-    if (b.security) patch.security = {
-      session_hours: Math.min(720, Math.max(1, parseInt(b.security.session_hours, 10) || 24)),
-      lock_after: Math.min(20, Math.max(3, parseInt(b.security.lock_after, 10) || 5)) };
-    if (b.knowledge) patch.knowledge = {
-      facts: S.clean(b.knowledge.facts, 20000) || '',
-      faq: S.clean(b.knowledge.faq, 20000) || '' };
-    if (b.commission_rules) patch.commission_rules = {
-      rate: Math.min(100, Math.max(0, Number(b.commission_rules.rate) || 0)),
-      type: b.commission_rules.type === 'fixed' ? 'fixed' : 'percent',
-      fixed_amount: Math.max(0, Number(b.commission_rules.fixed_amount) || 0),
-      scope: S.clean(b.commission_rules.scope, 80) || 'all',
-      first_payment_only: !!b.commission_rules.first_payment_only,
-      min_payment: Math.max(0, Number(b.commission_rules.min_payment) || 0),
-      holding_days: Math.min(365, Math.max(0, parseInt(b.commission_rules.holding_days, 10) || 0)),
-      approval: b.commission_rules.approval === 'auto' ? 'auto' : 'manual',
-      public_note: S.clean(b.commission_rules.public_note, 600) || '' };
-    if (b.finance_rules) patch.finance_rules = {
-      min_net_payment: Math.max(0, Number(b.finance_rules.min_net_payment) || 0),
-      default_currency: S.clean(b.finance_rules.default_currency, 8) || 'SAR',
-      four_eyes: !!b.finance_rules.four_eyes };
-    // Finance parity: the engine reads settings.finance; keep the legacy
-    // grouped form writing through to it so the two never diverge.
-    if (b.finance_rules) patch.finance = { ...(settingsOf(req).finance || {}),
-      min_success_payment: patch.finance_rules.min_net_payment,
-      default_currency: patch.finance_rules.default_currency,
-      four_eyes: patch.finance_rules.four_eyes };
-    if (b.tracking_policy) patch.tracking_policy = {
-      session_minutes: Math.min(1440, Math.max(5, parseInt(b.tracking_policy.session_minutes, 10) || 30)),
-      suspicious_per_hour: Math.min(10000, Math.max(1, parseInt(b.tracking_policy.suspicious_per_hour, 10) || 60)),
-      cookie_days: Math.min(730, Math.max(1, parseInt(b.tracking_policy.cookie_days, 10) || 90)),
-      first_touch: b.tracking_policy.first_touch !== false };
-    await saveSettings(req, patch);
-    return { ok: true };
-  }));
+  // Integrations + grouped settings live in ./integrations-panel and
+  // ./settings-panel (mounted above); the thin copies are removed.
 
   // ---------- account & sessions (admin #/account) ----------
+  const deviceOf = (ua) => {
+    const u = String(ua || '');
+    if (!u) return 'جهاز غير معروف';
+    const os = /iphone|ipad/i.test(u) ? 'iPhone/iPad' : /android/i.test(u) ? 'Android'
+      : /windows/i.test(u) ? 'Windows' : /mac os/i.test(u) ? 'Mac'
+      : /linux/i.test(u) ? 'Linux' : 'جهاز';
+    const browser = /edg\//i.test(u) ? 'Edge' : /chrome\//i.test(u) ? 'Chrome'
+      : /firefox\//i.test(u) ? 'Firefox' : /safari\//i.test(u) ? 'Safari' : 'متصفح';
+    return `${browser} على ${os}`;
+  };
   app.get('/account', A(async (req) => {
+    const currentHash = req.cookies && req.cookies.orbit_tenant
+      ? S.sha256(req.cookies.orbit_tenant) : null;
     const sessions = (await query(
-      `SELECT left(token_hash, 12) AS id, created_at, last_seen_at, expires_at
+      `SELECT left(token_hash, 12) AS id, token_hash, user_agent,
+         created_at, last_seen_at, expires_at
          FROM saas_tenant_sessions
         WHERE tenant_user_id=$1 AND expires_at > now()
-        ORDER BY last_seen_at DESC LIMIT 20`, [req.tenantUser.id])).rows;
+        ORDER BY last_seen_at DESC LIMIT 20`, [req.tenantUser.id])).rows
+      .map(r => ({ id: r.id, device: deviceOf(r.user_agent),
+        user_agent: r.user_agent || null,
+        current: !!currentHash && r.token_hash === currentHash,
+        created_at: r.created_at, last_seen_at: r.last_seen_at,
+        expires_at: r.expires_at }));
     return { ok: true, user: { id: Number(req.tenantUser.id),
         name: req.tenantUser.name, email: req.tenantUser.email,
         role: req.tenantUser.role },
@@ -518,36 +283,18 @@ function mount(app, A) {
     if (!row) notFound('session');
     return { ok: true };
   }));
-
-  // ---------- page health (admin health, adapted to the tenant page) ----------
-  app.get('/health', A(async (req) => {
-    const fresh = await S.tenantById(req.tenant.id);
-    const counts = (await query(`SELECT
-      (SELECT count(*)::int FROM orbit_products WHERE tenant_id=$1 AND status='published') AS published_items,
-      (SELECT count(*)::int FROM content_items WHERE tenant_id=$1 AND status='published') AS published_content,
-      (SELECT count(*)::int FROM orbit_orders WHERE tenant_id=$1
-        AND fulfillment_status='awaiting_payment') AS awaiting_payment`,
-      [req.tenant.id])).rows[0];
-    const checks = [
-      { key: 'page', label_ar: 'صفحة منشأتك منشورة',
-        ok: ['trial', 'active', 'past_due'].includes(fresh.status),
-        detail_ar: fresh.status === 'suspended'
-          ? 'موقوفة بسبب فاتورة اشتراك غير مدفوعة' : 'تعمل على رابط اسم المستخدم' },
-      { key: 'domain', label_ar: 'الدومين الخاص',
-        ok: fresh.domain_status === 'verified',
-        detail_ar: fresh.custom_domain
-          ? `${fresh.custom_domain} — ${fresh.domain_status}` : 'غير مربوط؛ صفحتك على رابط المنصة' },
-      { key: 'payments', label_ar: 'دفع المتجر (Tap الخاص بك)',
-        ok: !!fresh.tap_enabled,
-        detail_ar: fresh.tap_enabled ? `مفعّل (${fresh.tap_mode})` : 'غير مفعّل؛ طلباتك تُحفظ بانتظار الدفع' },
-      { key: 'catalogue', label_ar: 'عناصر منشورة للعملاء',
-        ok: counts.published_items > 0,
-        detail_ar: `${counts.published_items} عنصر منشور` },
-      { key: 'billing', label_ar: 'اشتراكك في المنصة',
-        ok: fresh.status !== 'suspended', detail_ar: `الحالة: ${fresh.status}` },
-    ];
-    return { ok: true, checks, counts, tenant: S.presentTenant(fresh) };
+  app.post('/account/sessions/revoke-others', A(async (req) => {
+    const currentHash = req.cookies && req.cookies.orbit_tenant
+      ? S.sha256(req.cookies.orbit_tenant) : null;
+    if (!currentHash) S.fail(401, 'sign in required', 'unauthorized');
+    const r = await query(
+      `DELETE FROM saas_tenant_sessions
+        WHERE tenant_user_id=$1 AND token_hash <> $2`,
+      [req.tenantUser.id, currentHash]);
+    return { ok: true, revoked: r.rowCount };
   }));
+
+  // Page health lives in ./settings-panel (admin health contract).
 
   // ---------- landing performance (admin #/landing-performance, tenant) ----------
   app.get('/landing-performance', A(async (req) => {

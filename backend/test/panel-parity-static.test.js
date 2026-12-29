@@ -13,7 +13,9 @@ const sub = fs.readFileSync(path.join(root, 'frontend/subscriber.js'), 'utf8');
 const subCss = fs.readFileSync(path.join(root, 'frontend/subscriber.css'), 'utf8');
 const admin = fs.readFileSync(path.join(__dirname, '../src/admin/public/admin.js'), 'utf8');
 const adminCss = fs.readFileSync(path.join(__dirname, '../src/admin/public/admin.css'), 'utf8');
-const parity = fs.readFileSync(path.join(__dirname, '../src/modules/saas/panel-parity.js'), 'utf8');
+const parity = ['panel-parity.js', 'settings-panel.js', 'integrations-panel.js']
+  .map(f => fs.readFileSync(path.join(__dirname, '../src/modules/saas', f), 'utf8'))
+  .join('\n');
 
 test('subscriber.js parses, no duplicate view functions', () => {
   assert.doesNotThrow(() => new Function(sub));

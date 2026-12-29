@@ -267,18 +267,27 @@ router.use(['/ar/blog', '/en/blog'], (req, res) => {
 const fs = require('fs');
 const escHtml = (v) => String(v == null ? '' : v).replace(/[&<>"]/g,
   c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-async function seoContext() {
-  const store = await O.storeSettings().catch(() => O.storeDefaults());
-  const base = (store.seo.canonical || O.siteUrl()).replace(/\/$/, '');
-  const name = { ar: store.site.name_ar || 'NX Orbit', en: store.site.name_en || store.site.name_ar || 'NX Orbit' };
+const isPlatformTenant = (t) => !t || t.slug === 'orbit';
+async function seoContext(tenant = null) {
+  const own = tenant && !isPlatformTenant(tenant) ? tenant : null;
+  const store = own ? await O.storeForTenant(own)
+    : await O.storeSettings().catch(() => O.storeDefaults());
+  const customBase = own && own.custom_domain && own.custom_domain_status === 'verified'
+    ? `https://${own.custom_domain}` : null;
+  const base = (store.seo.canonical || customBase
+    || (own ? `${O.siteUrl()}/${own.slug}` : O.siteUrl())).replace(/\/$/, '');
+  const name = { ar: store.site.name_ar || (own && own.name_ar) || 'NX Orbit',
+    en: store.site.name_en || store.site.name_ar || (own && own.name_en) || 'NX Orbit' };
   const title = { ar: store.seo.title_ar || `${name.ar} — متجر الخدمات الرقمية`,
     en: store.seo.title_en || `${name.en} — Digital Services Store` };
   const desc = { ar: store.seo.description_ar || 'خدمات ومنتجات واشتراكات وحجوزات بسعر معلن وطلب منظم برقم مرجعي.',
     en: store.seo.description_en || 'Services, products, subscriptions and bookings with published prices and organised orders.' };
-  return { store, base, name, title, desc };
+  const pixels = own ? ((own.settings || {}).pixels || {}) : {};
+  return { store, base, name, title, desc, tenant: own, pixels,
+    prefix: own && !customBase ? `/${own.slug}` : '' };
 }
 async function jsonLd(lang, ctx) {
-  const { store, base, name, desc } = ctx;
+  const { store, base, name, desc, tenant } = ctx;
   const graph = [
     { '@type': 'Organization', '@id': `${base}/#org`, name: name[lang], url: `${base}/`,
       description: desc[lang],
@@ -287,7 +296,7 @@ async function jsonLd(lang, ctx) {
       inLanguage: lang === 'ar' ? 'ar-SA' : 'en', publisher: { '@id': `${base}/#org` } },
   ];
   try {
-    const [cat, plans] = await Promise.all([O.catalog(), O.publicPlans()]);
+    const [cat, plans] = await Promise.all([O.catalog(tenant || undefined), O.publicPlans(tenant || undefined)]);
     const items = [
       ...cat.items.map(i => ({ '@type': i.kind === 'physical' ? 'Product' : 'Service',
         name: (lang === 'ar' ? i.name_ar : i.name_en) || i.name_ar,
@@ -310,35 +319,45 @@ async function jsonLd(lang, ctx) {
       acceptedAnswer: { '@type': 'Answer', text: lang === 'ar' ? f.a_ar : f.a_en } })) });
   return { '@context': 'https://schema.org', '@graph': graph };
 }
-router.get('/sitemap.xml', wrap(async (_req, res) => {
-  const { store, base } = await seoContext();
+async function sitemapBody(ctx) {
+  const { base, tenant } = ctx;
   const urls = ['/', '/en/', '/products', '/en/products', '/subscriptions', '/en/subscriptions',
-    '/booking', '/en/booking', '/inquiry', '/en/inquiry', '/ar/blog/', '/en/blog/'];
+    '/booking', '/en/booking', '/inquiry', '/en/inquiry',
+    ...(tenant ? ['/blog'] : ['/ar/blog/', '/en/blog/'])];
   try {
-    const [cat, plans, booking] = await Promise.all([O.catalog(), O.publicPlans(), O.publicBookingServices()]);
+    const [cat, plans, booking] = await Promise.all([
+      O.catalog(tenant || undefined), O.publicPlans(tenant || undefined),
+      O.publicBookingServices(tenant || undefined)]);
     for (const i of cat.items) urls.push(`/services/${i.slug}`, `/en/services/${i.slug}`);
     for (const pl of plans.items) urls.push(`/subscribe/${pl.slug}`, `/en/subscribe/${pl.slug}`);
     for (const b of booking.items) urls.push(`/booking/${b.slug}`, `/en/booking/${b.slug}`);
+    if (tenant) {
+      const blog = await O.tenantBlog(tenant).catch(() => ({ items: [] }));
+      for (const a of blog.items || []) urls.push(`/blog/${a.slug}`);
+    }
   } catch (_) { /* static urls still served */ }
-  const body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
     [...new Set(urls)].map(u => `  <url><loc>${escHtml(base + u)}</loc></url>`).join('\n') + '\n</urlset>\n';
-  res.set('Content-Type', 'application/xml; charset=utf-8').send(store.seo.robots_index ? body : body);
-}));
-router.get('/robots.txt', wrap(async (_req, res) => {
-  const { store, base } = await seoContext();
+}
+function robotsBody(ctx) {
+  const { store, base } = ctx;
   const lines = store.seo.robots_index
-    ? ['User-agent: *', 'Allow: /', 'Disallow: /admin', 'Disallow: /api/', '', `Sitemap: ${base}/sitemap.xml`]
+    ? ['User-agent: *', 'Allow: /', 'Disallow: /admin', 'Disallow: /api/', '',
+       `Sitemap: ${base}/sitemap.xml`]
     : ['User-agent: *', 'Disallow: /'];
-  res.set('Content-Type', 'text/plain; charset=utf-8').send(lines.join('\n') + '\n');
-}));
-router.get('/llms.txt', wrap(async (_req, res) => {
-  const { store, base, name, desc } = await seoContext();
+  return lines.join('\n') + '\n';
+}
+async function llmsBody(ctx) {
+  const { store, base, name, desc, tenant } = ctx;
   const lines = [`# ${name.ar} / ${name.en}`, '', `> ${desc.ar}`, `> ${desc.en}`, '',
     '## Pages', `- [Home](${base}/)`, `- [Services](${base}/#services)`,
     `- [Products](${base}/products)`, `- [Subscriptions](${base}/subscriptions)`,
-    `- [Booking](${base}/booking)`, `- [Blog](${base}/ar/blog/)`, `- [Inquiry](${base}/inquiry)`];
+    `- [Booking](${base}/booking)`, `- [Blog](${base}${tenant ? '/blog' : '/ar/blog/'})`,
+    `- [Inquiry](${base}/inquiry)`];
   try {
-    const [cat, plans, booking] = await Promise.all([O.catalog(), O.publicPlans(), O.publicBookingServices()]);
+    const [cat, plans, booking] = await Promise.all([
+      O.catalog(tenant || undefined), O.publicPlans(tenant || undefined),
+      O.publicBookingServices(tenant || undefined)]);
     if (cat.items.length) { lines.push('', '## Catalogue');
       for (const i of cat.items) lines.push(`- ${i.name_ar} (${i.kind}): ${i.price_amount} ${i.currency} — ${base}/services/${i.slug}`); }
     if (plans.items.length) { lines.push('', '## Subscription plans');
@@ -348,25 +367,153 @@ router.get('/llms.txt', wrap(async (_req, res) => {
   } catch (_) { /* pages list still served */ }
   if ((store.seo.faq || []).length) { lines.push('', '## FAQ');
     for (const f of store.seo.faq) if (f.q_ar) lines.push(`- Q: ${f.q_ar}`, `  A: ${f.a_ar}`); }
-  res.set('Content-Type', 'text/plain; charset=utf-8').send(lines.join('\n') + '\n');
+  return lines.join('\n') + '\n';
+}
+const seoTenantOf = async (req) => {
+  if (req.params && req.params.username
+      && !SAAS.RESERVED_SLUGS.has(req.params.username)) {
+    return SAAS.tenantBySlug(req.params.username).catch(() => null);
+  }
+  const t = await tenantOf(req).catch(() => null);
+  return t && !isPlatformTenant(t) ? t : null;
+};
+for (const [suffix, type, build] of [
+  ['sitemap.xml', 'application/xml; charset=utf-8', sitemapBody],
+  ['robots.txt', 'text/plain; charset=utf-8', robotsBody],
+  ['llms.txt', 'text/plain; charset=utf-8', llmsBody]]) {
+  router.get(`/${suffix}`, wrap(async (req, res) => {
+    const ctx = await seoContext(await seoTenantOf(req));
+    res.set('Content-Type', type).send(await build(ctx));
+  }));
+  router.get(`/:username/${suffix}`, wrap(async (req, res, next) => {
+    const tenant = await seoTenantOf(req);
+    if (!tenant) return next();
+    const ctx = await seoContext(tenant);
+    res.set('Content-Type', type).send(await build(ctx));
+  }));
+}
+
+/* Tenant pixels: a same-origin script (the storefront CSP is script-src
+ * 'self') carrying ONLY this tenant's configured ids. Third-party tags
+ * load after the visitor accepts (nx_consent=1, the landing cookie);
+ * declining loads nothing. */
+const PIXEL_HOSTS = {
+  ga4: { script: ['https://www.googletagmanager.com'],
+    connect: ['https://www.google-analytics.com', 'https://analytics.google.com',
+      'https://www.googletagmanager.com'] },
+  gtm: { script: ['https://www.googletagmanager.com'],
+    connect: ['https://www.googletagmanager.com'],
+    frame: ['https://www.googletagmanager.com'] },
+  meta: { script: ['https://connect.facebook.net'],
+    connect: ['https://www.facebook.com'], img: ['https://www.facebook.com'] },
+  tiktok: { script: ['https://analytics.tiktok.com'],
+    connect: ['https://analytics.tiktok.com'] },
+  snapchat: { script: ['https://sc-static.net'],
+    connect: ['https://tr.snapchat.com'], img: ['https://tr.snapchat.com'] },
+  x: { script: ['https://static.ads-twitter.com'],
+    connect: ['https://t.co', 'https://analytics.twitter.com'],
+    img: ['https://t.co'] },
+  linkedin: { script: ['https://snap.licdn.com'],
+    connect: ['https://px.ads.linkedin.com'], img: ['https://px.ads.linkedin.com'] },
+};
+function pixelCsp(pixels) {
+  const hosts = { script: [], connect: [], img: [], frame: [] };
+  for (const [k, h] of Object.entries(PIXEL_HOSTS)) {
+    if (!pixels[k]) continue;
+    for (const d of Object.keys(hosts)) hosts[d].push(...(h[d] || []));
+  }
+  const uniq = (a) => [...new Set(a)].join(' ');
+  return "default-src 'self'; script-src 'self'"
+    + (hosts.script.length ? ' ' + uniq(hosts.script) : '')
+    + "; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:"
+    + "; connect-src 'self'" + (hosts.connect.length ? ' ' + uniq(hosts.connect) : '')
+    + (hosts.frame.length ? `; frame-src ${uniq(hosts.frame)}` : '')
+    + "; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+}
+router.get('/api/orbit/pixels.js', wrap(async (req, res) => {
+  const tenant = await seoTenantOf(req);
+  const px = tenant ? ((tenant.settings || {}).pixels || {}) : {};
+  const ids = {};
+  for (const k of Object.keys(PIXEL_HOSTS)) if (px[k]) ids[k] = String(px[k]);
+  const lang = req.query.lang === 'en' ? 'en' : 'ar';
+  const js = `(function(){var IDS=${JSON.stringify(ids)};`
+    + `function consent(){var m=document.cookie.match(/(?:^|; )nx_consent=([01])/);return m?m[1]:null;}`
+    + `function setConsent(v){document.cookie='nx_consent='+v+'; path=/; max-age=31536000; SameSite=Lax';}`
+    + `function load(src){var s=document.createElement('script');s.async=true;s.src=src;document.head.appendChild(s);}`
+    + `function start(){`
+    + `if(IDS.ga4){load('https://www.googletagmanager.com/gtag/js?id='+encodeURIComponent(IDS.ga4));`
+    + `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}`
+    + `gtag('js',new Date());gtag('config',IDS.ga4);}`
+    + `if(IDS.gtm){window.dataLayer=window.dataLayer||[];window.dataLayer.push({'gtm.start':Date.now(),event:'gtm.js'});`
+    + `load('https://www.googletagmanager.com/gtm.js?id='+encodeURIComponent(IDS.gtm));}`
+    + `if(IDS.meta){window.fbq=window.fbq||function(){(window.fbq.queue=window.fbq.queue||[]).push(arguments);};`
+    + `load('https://connect.facebook.net/en_US/fbevents.js');fbq('init',IDS.meta);fbq('track','PageView');}`
+    + `if(IDS.tiktok){window.ttq=window.ttq||[];load('https://analytics.tiktok.com/i18n/pixel/events.js?sdkid='+encodeURIComponent(IDS.tiktok)+'&lib=ttq');}`
+    + `if(IDS.snapchat){window.snaptr=window.snaptr||function(){(window.snaptr.queue=window.snaptr.queue||[]).push(arguments);};`
+    + `load('https://sc-static.net/scevent.min.js');snaptr('init',IDS.snapchat);snaptr('track','PAGE_VIEW');}`
+    + `if(IDS.x){window.twq=window.twq||function(){(window.twq.queue=window.twq.queue||[]).push(arguments);};`
+    + `load('https://static.ads-twitter.com/uwt.js');twq('config',IDS.x);}`
+    + `if(IDS.linkedin){window._linkedin_partner_id=IDS.linkedin;window._linkedin_data_partner_ids=window._linkedin_data_partner_ids||[];`
+    + `window._linkedin_data_partner_ids.push(IDS.linkedin);load('https://snap.licdn.com/li.lms-analytics/insight.min.js');}`
+    + `}`
+    + `var c=consent();if(c==='1'){start();return;}if(c==='0'){return;}`
+    + `var bar=document.createElement('div');bar.setAttribute('role','dialog');`
+    + `bar.style.cssText='position:fixed;inset-inline:16px;bottom:16px;z-index:9999;background:#12262b;color:#fff;`
+    + `padding:14px 16px;border-radius:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;`
+    + `font:14px system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.25)';`
+    + `var txt=document.createElement('span');txt.style.flex='1 1 260px';`
+    + `txt.textContent=${JSON.stringify(lang === 'en'
+      ? 'We use measurement tags to understand visits. Accept to enable them.'
+      : 'نستخدم وسوم قياس لفهم الزيارات. وافق لتفعيلها.')};`
+    + `function btn(label,primary,fn){var b=document.createElement('button');b.textContent=label;`
+    + `b.style.cssText='border:0;border-radius:8px;padding:8px 16px;cursor:pointer;font:inherit;`
+    + `'+(primary?'background:#e8c476;color:#12262b':'background:transparent;color:#fff;outline:1px solid #ffffff66');`
+    + `b.onclick=fn;return b;}`
+    + `bar.appendChild(txt);`
+    + `bar.appendChild(btn(${JSON.stringify(lang === 'en' ? 'Accept' : 'أوافق')},true,function(){setConsent('1');bar.remove();start();}));`
+    + `bar.appendChild(btn(${JSON.stringify(lang === 'en' ? 'Decline' : 'أرفض')},false,function(){setConsent('0');bar.remove();}));`
+    + `document.body.appendChild(bar);})();`;
+  res.set({ 'Content-Type': 'application/javascript; charset=utf-8',
+    'Cache-Control': 'no-cache' }).send(js);
 }));
+
 const serveStorefront = wrap(async (req, res) => {
-  res.set({ 'Cache-Control': 'no-cache',
-    'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" });
   let html = fs.readFileSync(path.join(FRONT, 'index.html'), 'utf8');
+  let csp = pixelCsp({});
   try {
-    const lang = /^\/en(\/|$)/.test(req.path) ? 'en' : 'ar';
-    const ctx = await seoContext();
-    const { store, base, title, desc } = ctx;
-    const canonical = base + (req.path === '/' ? '/' : req.path.replace(/\/$/, '') + (req.path.endsWith('/') ? '/' : ''));
-    const arPath = lang === 'en' ? (req.path.slice(3) || '/') : req.path;
-    const enPath = lang === 'en' ? req.path : '/en' + (req.path === '/' ? '/' : req.path);
+    // Tenant page: /{username}/... or the tenant's own host. Its SEO,
+    // verification tags and pixels are that business's only.
+    const seg = (req.path.split('/')[1] || '').toLowerCase();
+    let tenant = null;
+    if (seg && !SAAS.RESERVED_SLUGS.has(seg) && seg !== 'en') {
+      tenant = await SAAS.tenantBySlug(seg).catch(() => null);
+    }
+    if (!tenant) {
+      const t = await tenantOf(req).catch(() => null);
+      tenant = t && !isPlatformTenant(t) ? t : null;
+    }
+    const ctx = await seoContext(tenant);
+    const { store, base, title, desc, pixels, prefix } = ctx;
+    csp = pixelCsp(pixels);
+    const rel = prefix && req.path.startsWith(prefix)
+      ? (req.path.slice(prefix.length) || '/') : req.path;
+    const lang = /^\/en(\/|$)/.test(rel) ? 'en' : 'ar';
+    const canonical = store.seo.canonical && rel === '/'
+      ? base + '/'
+      : base + (rel === '/' ? '/' : rel.replace(/\/$/, '') + (rel.endsWith('/') ? '/' : ''));
+    const arPath = lang === 'en' ? (rel.slice(3) || '/') : rel;
+    const enPath = lang === 'en' ? rel : '/en' + (rel === '/' ? '/' : rel);
+    const hasPixels = Object.keys(PIXEL_HOSTS).some(k => pixels[k]);
     const head = [
       `<link rel="canonical" href="${escHtml(canonical)}">`,
       `<link rel="alternate" hreflang="ar" href="${escHtml(base + arPath)}">`,
       `<link rel="alternate" hreflang="en" href="${escHtml(base + enPath)}">`,
       `<link rel="alternate" hreflang="x-default" href="${escHtml(base + arPath)}">`,
       `<meta name="robots" content="${store.seo.robots_index ? 'index,follow' : 'noindex,nofollow'}">`,
+      pixels.google_verification
+        ? `<meta name="google-site-verification" content="${escHtml(pixels.google_verification)}">` : '',
+      pixels.bing_verification
+        ? `<meta name="msvalidate.01" content="${escHtml(pixels.bing_verification)}">` : '',
       `<meta property="og:type" content="website">`,
       `<meta property="og:title" content="${escHtml(title[lang])}">`,
       `<meta property="og:description" content="${escHtml(desc[lang])}">`,
@@ -375,6 +522,8 @@ const serveStorefront = wrap(async (req, res) => {
       store.seo.og_image ? `<meta property="og:image" content="${escHtml(store.seo.og_image)}">` : '',
       `<meta name="twitter:card" content="${store.seo.og_image ? 'summary_large_image' : 'summary'}">`,
       `<script type="application/ld+json">${JSON.stringify(await jsonLd(lang, ctx)).replace(/</g, '\\u003c')}</script>`,
+      hasPixels && tenant
+        ? `<script defer src="/api/orbit/pixels.js?tenant=${encodeURIComponent(tenant.slug)}&lang=${lang}"></script>` : '',
     ].filter(Boolean).join('\n  ');
     html = html
       .replace(/<html lang="ar" dir="rtl">/, lang === 'en' ? '<html lang="en" dir="ltr">' : '<html lang="ar" dir="rtl">')
@@ -386,7 +535,8 @@ const serveStorefront = wrap(async (req, res) => {
         `<link rel="icon" href="${escHtml(store.brand.logo_url)}">`);
     }
   } catch (_) { /* serve the shell as-is; client config still applies */ }
-  res.set('Content-Type', 'text/html; charset=utf-8').send(html);
+  res.set({ 'Cache-Control': 'no-cache', 'Content-Security-Policy': csp,
+    'Content-Type': 'text/html; charset=utf-8' }).send(html);
 });
 router.get(STOREFRONT, serveStorefront);
 // Subscriber page by username: orbit.nx.sa/{username}[/...] serves that

@@ -17,6 +17,7 @@ const { query, tx } = require('../../db/pool');
 const { requirePerm } = require('../../core/actor');
 const { audit } = require('../../core/audit');
 const { HttpError } = require('../../lib/http');
+const { emit } = require('../../core/events');
 
 const fail = (s, m, c = 'bad_request') => { throw new HttpError(s, m, c); };
 const clean = (v, max) => { if (v == null) return null; const s = String(v).replace(/[\u0000-\u0008\u000b-\u001f]/g, '').trim(); return s ? s.slice(0, max) : null; };
@@ -171,6 +172,23 @@ async function updateStoreSettings(actor, input = {}) {
       before: { theme: cur.theme, activity: cur.activity }, after: { theme: next.theme, activity: next.activity } });
   });
   return next;
+}
+
+/* Tenant storefront settings (settings parity): the tenant's own store
+ * record lives in saas_tenants.settings.store, sanitized by the same
+ * sanitizeStore as the platform record, merged over platform defaults —
+ * never over another tenant's values. The platform tenant keeps the
+ * orbit_store settings record. */
+function tenantStoreOf(tenant) {
+  if (!tenant || tenant.slug === 'orbit') return null;
+  const saved = (tenant.settings && tenant.settings.store) || {};
+  const store = sanitizeStore(saved, storeDefaults());
+  if (!store.site.name_ar) store.site.name_ar = tenant.name || '';
+  if (tenant.activity && !saved.activity) store.activity = tenant.activity;
+  return store;
+}
+async function storeForTenant(tenant) {
+  return tenantStoreOf(tenant) || storeSettings();
 }
 
 // ---------- catalogue ----------
@@ -590,6 +608,10 @@ async function recordReferral(tenantId, submissionId, code, orderTotal) {
        ON CONFLICT (tenant_id, submission_id) DO NOTHING RETURNING *`,
       [tenantId, partner.id, submissionId, partner.code, total, rate,
        money(total * rate / 100)])).rows[0];
+    if (row) await emit({ query }, 'referral.registered', { aggregateType: 'referral', aggregateId: row.id,
+      payload: { referral_id: Number(row.id), tenant_id: Number(tenantId), profile_id: Number(partner.id),
+        submission_id: Number(submissionId) },
+      idempotencyKey: `referral.registered:tenant:${row.id}` }).catch(() => null);
     return row || null;
   } catch (_) { return null; } // a bad ref code never blocks a customer order
 }
@@ -600,6 +622,9 @@ async function inquiry(input = {}, meta = {}) {
   const sub = await submitToInbox('orbit-inquiry',
     { ...c, interest: clean(input.interest, 160) || 'استفسار', message }, meta, input.lang === 'en' ? '/en/inquiry' : '/inquiry');
   await recordReferral(meta.tenant_id, sub.id, input.ref || input.affiliate_code, 0);
+  await emit({ query }, 'inquiry.created', { aggregateType: 'request', aggregateId: sub.id,
+    payload: { submission_id: Number(sub.id), ref_code: sub.ref_code, tenant_id: Number(sub.tenant_id) },
+    idempotencyKey: `inquiry.created:${sub.id}` }).catch(() => null);
   return { ok: true, ref: sub.ref_code, kind: 'inquiry' };
 }
 function deliveryAddressOf(input = {}) {
@@ -628,7 +653,7 @@ async function checkout(input = {}, meta = {}, client = null) {
     if (Number(product.stock_qty || 0) < qty) {
       fail(409, Number(product.stock_qty || 0) <= 0 ? 'this product is out of stock' : 'quantity exceeds the stock available', 'out_of_stock');
     }
-    shippingFee = product.shipping_fee == null ? (await storeSettings()).shipping_flat : Number(product.shipping_fee);
+    shippingFee = product.shipping_fee == null ? (await storeForTenant(await tenantRowById(tid))).shipping_flat : Number(product.shipping_fee);
   }
   const lines = await buildLines(product, qty, input.addon_ids);
   const totals = totalsFor(lines, !!product.vat_included, shippingFee);
@@ -644,6 +669,10 @@ async function checkout(input = {}, meta = {}, client = null) {
     { requirements, converted: false, actorLabel: 'public:checkout', itemKind: kind, tenantId: tid,
       clientId: client ? client.id : null, deliveryAddress: address }));
   await recordReferral(tid, sub.id, input.ref || input.affiliate_code, totals.total);
+  if (!existing) await emit({ query }, 'order.created', { aggregateType: 'order', aggregateId: sub.id,
+    payload: { submission_id: Number(sub.id), ref_code: sub.ref_code, tenant_id: Number(tid),
+      total: totals.total, currency: 'SAR', item_kind: kind },
+    idempotencyKey: `order.created:${sub.id}` }).catch(() => null);
   let paymentUrl = null; let paymentError = null;
   try { paymentUrl = (await createCharge(sub.id, input.lang)).payment_url; }
   catch (e) { paymentError = e.code === 'payment_not_configured' ? 'payment_not_configured' : 'payment_unavailable'; }
@@ -675,6 +704,10 @@ async function subscribe(input = {}, meta = {}, client = null) {
     { requirements, converted: false, actorLabel: 'public:subscribe', kind: 'subscription', tenantId: tid,
       itemKind: 'subscription', clientId: client ? client.id : null, planId: plan.id }));
   await recordReferral(tid, sub.id, input.ref || input.affiliate_code, totals.total);
+  if (!existing) await emit({ query }, 'order.created', { aggregateType: 'order', aggregateId: sub.id,
+    payload: { submission_id: Number(sub.id), ref_code: sub.ref_code, tenant_id: Number(tid),
+      total: totals.total, currency: 'SAR', item_kind: 'subscription' },
+    idempotencyKey: `order.created:${sub.id}` }).catch(() => null);
   let paymentUrl = null; let paymentError = null;
   try { paymentUrl = (await createCharge(sub.id, input.lang)).payment_url; }
   catch (e) { paymentError = e.code === 'payment_not_configured' ? 'payment_not_configured' : 'payment_unavailable'; }
@@ -698,9 +731,15 @@ async function tenantRowById(id) {
 async function publicConfig(tenant, previewToken) {
   const tn = tenant && tenant.slug ? tenant : null;
   const t = await tapState(tn).catch(() => ({ enabled: false, mode: 'test', secret: null }));
-  const store = await storeSettings().catch(() => storeDefaults());
+  const store = await storeForTenant(tn).catch(() => storeDefaults());
   const { getSetting } = require('../../core/settings');
-  const contact = await getSetting({ query }, 'hub_contact').catch(() => ({}));
+  const platformContact = await getSetting({ query }, 'hub_contact').catch(() => ({}));
+  // Tenant contact is the tenant's own (settings/general); the platform
+  // contact never leaks onto a tenant page as its WhatsApp/email.
+  const ts = (tn && tn.settings) || {};
+  const contact = tn && tn.slug !== 'orbit'
+    ? { whatsapp: ts.whatsapp || '', email: ts.contact_email || '', phone: ts.contact_phone || '' }
+    : platformContact;
   let mailConfigured = false;
   try { mailConfigured = !!require('../../services/mailer').status().configured; } catch (_) { /* honest false */ }
   let modulesEnabled = null;
@@ -724,6 +763,10 @@ async function publicConfig(tenant, previewToken) {
     payment_enabled: !!(t.enabled && t.secret), payment_mode: t.mode,
     theme: store.theme, shipping_flat: store.shipping_flat, store,
     contact_email: contact && contact.email ? contact.email : null,
+    contact: { whatsapp: (contact && contact.whatsapp) || '', email: (contact && contact.email) || '',
+      phone: (contact && contact.phone) || '' },
+    whatsapp: (contact && contact.whatsapp) || '',
+    pixels: tn && tn.slug !== 'orbit' ? (ts.pixels || {}) : {},
     mail_configured: mailConfigured };
 }
 async function createCharge(submissionId, lang) {
@@ -805,6 +848,14 @@ async function applyCharge(payRow, ch) {
             invoice_ref: invoiceRef, orbit_product_id: item && item.product_id },
         });
       }
+      await emit(db, 'order.paid', { aggregateType: 'order', aggregateId: payRow.submission_id,
+        payload: { submission_id: Number(payRow.submission_id), tenant_id: Number(o.tenant_id),
+          total: Number(o.total), currency: o.currency, invoice_ref: invoiceRef },
+        idempotencyKey: `order.paid:${payRow.submission_id}` });
+      if (tr) await emit(db, 'referral.successful', { aggregateType: 'referral', aggregateId: tr.id,
+        payload: { referral_id: Number(tr.id), tenant_id: Number(o.tenant_id),
+          profile_id: Number(tr.profile_id), submission_id: Number(payRow.submission_id) },
+        idempotencyKey: `referral.successful:tenant:${tr.id}` });
     });
     return 'paid';
   }
@@ -1062,6 +1113,10 @@ async function createBooking(input = {}, meta = {}, client = null) {
       await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
         VALUES ($1,'public:booking','order',$2,$3)`,
       [sub.id, `حجز مؤكد: ${svc.name_ar} — ${whenAr}.`, { booking_id: Number(b.id), starts_at: start.toISOString() }]);
+      await emit(db, 'booking.created', { aggregateType: 'booking', aggregateId: b.id,
+        payload: { booking_id: Number(b.id), submission_id: Number(sub.id), tenant_id: Number(tid),
+          service_slug: svc.slug, starts_at: start.toISOString() },
+        idempotencyKey: `booking.created:${b.id}` });
       return b;
     });
   } catch (e) {
@@ -1210,7 +1265,7 @@ async function recordVisit(tenant, input = {}, meta = {}) {
 
 module.exports = { FULFILLMENT, FULFILLMENT_AR, FULFILLMENT_AR_PHYSICAL, THEMES, PRODUCT_KINDS,
   BOOKING_STATUSES, BOOKING_AR, ACTIVITIES, ACTIVITY_PRESETS, MODULES, SECTIONS, contrastRatio,
-  publicConfig, storeSettings, updateStoreSettings, storeDefaults, platformTenantId,
+  publicConfig, storeSettings, updateStoreSettings, storeDefaults, platformTenantId, sanitizeStore, tenantStoreOf, storeForTenant, THEME_BG,
   catalog, productBySlug, listProducts, saveProduct,
   publicPlans, listPlans, savePlan,
   registerClient, loginClient, clientBySession, logoutClient, clientProfile,

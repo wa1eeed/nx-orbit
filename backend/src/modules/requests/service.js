@@ -84,16 +84,36 @@ const riyadhDate = (date) => riyadhWall(date).toISOString().slice(0, 10);
  */
 async function remindStale(now = new Date()) {
   if (!isBusinessWall(riyadhWall(now))) return 0;
-  const st = await RS.getReminderSettings();
-  if (!st.enabled) return 0;
-  const candidates = (await query(`SELECT s.id, s.created_at, s.status, s.next_follow_up_at FROM form_submissions s
-    JOIN hub_leads l ON l.id=s.lead_id
-    WHERE s.tenant_id=${PLATFORM_TENANT} AND s.deleted_at IS NULL AND l.deleted_at IS NULL AND l.archived_at IS NULL AND l.merged_into_id IS NULL AND (
+  // Per-tenant reminder settings (migration 091): platform requests follow
+  // the platform settings, each business's requests follow its own (or the
+  // platform ones until it saves its own). Delivery then follows that
+  // business's notification rules.
+  const settingsCache = new Map();
+  const settingsFor = async (tenantId) => {
+    const key = Number(tenantId) || 0;
+    if (!settingsCache.has(key)) {
+      settingsCache.set(key, await RS.getTenantReminderSettings(key));
+    }
+    return settingsCache.get(key);
+  };
+  const rows = (await query(`SELECT s.id, s.tenant_id, s.created_at, s.status, s.next_follow_up_at FROM form_submissions s
+    JOIN hub_leads l ON l.id=s.lead_id AND l.tenant_id=s.tenant_id
+    WHERE s.deleted_at IS NULL AND l.deleted_at IS NULL AND l.archived_at IS NULL AND l.merged_into_id IS NULL AND (
       (s.status='new' AND s.created_at < $1) OR (s.status IN ('new','in_progress','replied','waiting') AND s.next_follow_up_at IS NOT NULL AND s.next_follow_up_at <= $2))
     ORDER BY s.created_at LIMIT 200`,
-  [new Date(now.getTime() - 23 * 3600e3), now])).rows.filter(r => (r.status === 'new' && followUpDue(r.created_at, now, st.request_new_business_days)) || (r.next_follow_up_at && new Date(r.next_follow_up_at) <= now));
+  [new Date(now.getTime() - 23 * 3600e3), now])).rows;
+  const candidates = [];
+  for (const r of rows) {
+    const st = await settingsFor(r.tenant_id);
+    if (!st.enabled) continue;
+    if ((r.status === 'new' && followUpDue(r.created_at, now, st.request_new_business_days))
+        || (r.next_follow_up_at && new Date(r.next_follow_up_at) <= now)) {
+      candidates.push({ ...r, settings: st });
+    }
+  }
   let sent = 0;
   for (const c of candidates) {
+    const st = c.settings;
     const raised = await tx(async (db) => {
       const r = (await db.query(`SELECT s.id, s.status, s.created_at, s.next_follow_up_at, s.deleted_at,
           l.deleted_at AS lead_deleted_at, l.archived_at AS lead_archived_at, l.merged_into_id
@@ -104,7 +124,7 @@ async function remindStale(now = new Date()) {
       const anchor = byDate ? new Date(r.next_follow_up_at).toISOString() : new Date(r.created_at).toISOString();
       if (!await RS.canRemind(db, 'request.stale', r.id, anchor, now, st)) return false;
       const evId = await emit(db, 'request.stale', { aggregateType: 'request', aggregateId: r.id,
-        payload: { submission_id: Number(r.id), kind: byDate ? 'follow_up' : 'new', anchor, business_days: st.request_new_business_days,
+        payload: { submission_id: Number(r.id), tenant_id: Number(c.tenant_id), kind: byDate ? 'follow_up' : 'new', anchor, business_days: st.request_new_business_days,
           deadline: byDate ? new Date(r.next_follow_up_at).toISOString() : followUpDeadline(r.created_at, st.request_new_business_days).toISOString() },
         idempotencyKey: `request.stale:${r.id}:${riyadhDate(now)}` });
       if (!evId) return false; // already reminded today
@@ -246,7 +266,7 @@ async function list(actor, f = {}) {
  * Without a mail provider the in-app notice still works, but no email leaves.
  */
 async function notifyStatus() {
-  const rule = (await query(`SELECT roles, emails, active FROM notification_rules WHERE event_type='request.received' AND channel='email'`)).rows[0];
+  const rule = (await query(`SELECT roles, emails, active FROM notification_rules WHERE event_type='request.received' AND channel='email' AND tenant_id IS NULL`)).rows[0];
   let recipients = [];
   if (rule && rule.active) {
     const users = rule.roles && rule.roles.length
@@ -803,8 +823,11 @@ async function inbound(headers, raw) {
   } catch (_) { return { status: 502, outcome: 'body_unavailable' }; }
   const from = addrOf(d.from); const subject = clean(d.subject, 300) || '';
   const refM = REF_RE.exec(subject) || REF_RE.exec(text || '');
-  let sub = refM ? (await query(`SELECT s.id, s.status, s.lead_id, s.data, l.email AS lead_email FROM form_submissions s
-      LEFT JOIN hub_leads l ON l.id=s.lead_id AND l.tenant_id=s.tenant_id WHERE s.tenant_id=${PLATFORM_TENANT} AND s.ref_code=$1 AND s.deleted_at IS NULL`, [refM[0]])).rows[0] : null;
+  // Reference + sender matching across businesses (settings parity): a
+  // tenant customer's reply lands in that tenant's request, stamped with
+  // its tenant; the reference alone is never proof (sender must match).
+  let sub = refM ? (await query(`SELECT s.id, s.status, s.lead_id, s.data, s.tenant_id, l.email AS lead_email FROM form_submissions s
+      LEFT JOIN hub_leads l ON l.id=s.lead_id AND l.tenant_id=s.tenant_id WHERE s.ref_code=$1 AND s.deleted_at IS NULL`, [refM[0]])).rows[0] : null;
   // A reference in the subject is not proof of identity (owner 6.126): the
   // sender must be the customer on that request, else fall through to
   // sender-based matching (their own record, if any).
@@ -812,20 +835,30 @@ async function inbound(headers, raw) {
     const expected = addrOf((sub.data || {}).email || sub.lead_email || '');
     if (!expected || !from || expected !== from) sub = null;
   }
-  if (!sub && from) sub = (await query(`SELECT id, status, lead_id FROM form_submissions WHERE tenant_id=${PLATFORM_TENANT} AND lower(data->>'email')=$1 AND status<>'spam' AND lead_id IS NOT NULL AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`, [from])).rows[0];
+  if (!sub && from) {
+    // Sender-only fallback: only when the sender belongs to exactly one
+    // business — the same customer at two tenants is ambiguous, and a
+    // reply must never land in the wrong business's inbox.
+    const cands = (await query(`SELECT id, status, lead_id, tenant_id FROM form_submissions WHERE lower(data->>'email')=$1 AND status<>'spam' AND lead_id IS NOT NULL AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 20`, [from])).rows;
+    if (cands.length && new Set(cands.map(c => String(c.tenant_id))).size === 1) sub = cands[0];
+  }
   // a reply to an email-center message (sent from the lead page) may have no request: match the
   // lead itself by its reference in the text, else by sender address, preferring a lead we emailed
   let lead = null;
   if (!sub) {
     const lm = /ORB-L-[A-Z0-9]{6}/.exec(subject) || /ORB-L-[A-Z0-9]{6}/.exec(text || '');
-    if (lm) lead = (await query(`SELECT id, ref_code, name, assigned_to, email FROM hub_leads WHERE tenant_id=${PLATFORM_TENANT} AND ref_code=$1 AND deleted_at IS NULL AND merged_into_id IS NULL`, [lm[0]])).rows[0];
+    if (lm) lead = (await query(`SELECT id, ref_code, name, assigned_to, email, tenant_id FROM hub_leads WHERE ref_code=$1 AND deleted_at IS NULL AND merged_into_id IS NULL`, [lm[0]])).rows[0];
     if (lead && (!from || addrOf(lead.email || '') !== from)) lead = null;   // sender must own the reference (6.126)
-    if (!lead && from) lead = (await query(`SELECT l.id, l.ref_code, l.name, l.assigned_to FROM hub_leads l
-      WHERE lower(l.email)=$1 AND l.status<>'spam' AND l.deleted_at IS NULL AND l.merged_into_id IS NULL
-      ORDER BY EXISTS (SELECT 1 FROM outbound_emails o WHERE o.lead_id=l.id) DESC, l.updated_at DESC LIMIT 1`, [from])).rows[0];
+    if (!lead && from) {
+      const cands = (await query(`SELECT l.id, l.ref_code, l.name, l.assigned_to, l.tenant_id FROM hub_leads l
+        WHERE lower(l.email)=$1 AND l.status<>'spam' AND l.deleted_at IS NULL AND l.merged_into_id IS NULL
+        ORDER BY EXISTS (SELECT 1 FROM outbound_emails o WHERE o.lead_id=l.id) DESC, l.updated_at DESC LIMIT 20`, [from])).rows;
+      if (cands.length && new Set(cands.map(c => String(c.tenant_id))).size === 1) lead = cands[0];
+    }
   }
-  await query(`INSERT INTO email_events(svix_id, type, email_id, recipient, subject, submission_id, lead_id, occurred_at) VALUES ($1,'email.received',$2,$3,$4,$5,$6,now()) ON CONFLICT (svix_id) DO NOTHING`,
-    [String(headers['svix-id'] || '').slice(0, 120) || null, String(d.email_id).slice(0, 120), from, subject, sub ? sub.id : null, lead ? lead.id : (sub ? sub.lead_id : null)]).catch(() => {});
+  const evTenant = sub ? sub.tenant_id : (lead ? lead.tenant_id : null);
+  await query(`INSERT INTO email_events(svix_id, type, email_id, recipient, subject, submission_id, lead_id, tenant_id, occurred_at) VALUES ($1,'email.received',$2,$3,$4,$5,$6,$7,now()) ON CONFLICT (svix_id) DO NOTHING`,
+    [String(headers['svix-id'] || '').slice(0, 120) || null, String(d.email_id).slice(0, 120), from, subject, sub ? sub.id : null, lead ? lead.id : (sub ? sub.lead_id : null), evTenant]).catch(() => {});
   const body0 = clean(String(text || '').split(/\n(?:On .+wrote:|في .+ كتب:|-{2,}\s*Original Message|>)/)[0], 8000);
   if (!sub && lead) {
     await tx(async (db) => {
@@ -836,7 +869,7 @@ async function inbound(headers, raw) {
       await db.query(`INSERT INTO lead_activities(lead_id, actor_label, kind, body) VALUES ($1,$2,'event',$3)`, [lead.id, from || 'customer', `رد بالبريد: ${subject || '(بلا موضوع)'}`]);
       await db.query(`UPDATE hub_leads SET archived_at=NULL, archived_by=NULL, archive_reason=NULL, updated_at=now() WHERE id=$1 AND archived_at IS NOT NULL AND status NOT IN ('converted','lost','spam')`, [lead.id]);
       await require('../leads/service').markContacted(db, lead.id, 'system', 'رد العميل بالبريد: خرج من «جديد» إلى «تم التواصل».');
-      await emit(db, 'lead.reply', { aggregateType: 'lead', aggregateId: lead.id, payload: { lead_id: Number(lead.id), message_id: Number(ins.rows[0].id) }, idempotencyKey: `lead.reply:${ins.rows[0].id}` });
+      await emit(db, 'lead.reply', { aggregateType: 'lead', aggregateId: lead.id, payload: { lead_id: Number(lead.id), tenant_id: lead.tenant_id ? Number(lead.tenant_id) : null, message_id: Number(ins.rows[0].id) }, idempotencyKey: `lead.reply:${ins.rows[0].id}` });
     });
     return { status: 200, outcome: 'matched_lead' };
   }
@@ -851,7 +884,7 @@ async function inbound(headers, raw) {
     if (sub.lead_id) await db.query(`INSERT INTO lead_activities(lead_id, actor_label, kind, body) VALUES ($1,$2,'event',$3)`, [sub.lead_id, from || 'customer', `رد بالبريد على طلب: ${subject || '(بلا موضوع)'}`]);
     await syncLeadContacted(db, sub.lead_id, null, 'in_progress', 'system');
     await db.query('UPDATE form_submissions SET reply_unread_at=COALESCE(reply_unread_at, now()) WHERE id=$1', [sub.id]);
-    await emit(db, 'request.reply', { aggregateType: 'request', aggregateId: sub.id, payload: { submission_id: Number(sub.id), message_id: Number(ins.rows[0].id) }, idempotencyKey: `request.reply:${ins.rows[0].id}` });
+    await emit(db, 'request.reply', { aggregateType: 'request', aggregateId: sub.id, payload: { submission_id: Number(sub.id), tenant_id: sub.tenant_id ? Number(sub.tenant_id) : null, message_id: Number(ins.rows[0].id) }, idempotencyKey: `request.reply:${ins.rows[0].id}` });
     if (['replied', 'waiting', 'done'].includes(sub.status)) {
       await db.query(`UPDATE form_submissions SET status='in_progress', updated_at=now() WHERE id=$1`, [sub.id]);
       await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, data) VALUES ($1,'system','status',$2)`, [sub.id, { from: sub.status, to: 'in_progress' }]);

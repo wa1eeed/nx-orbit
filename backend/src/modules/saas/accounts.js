@@ -33,7 +33,8 @@ async function sendMail(to, subject, text) {
 // ---------- team ----------
 async function listTeam(tenant) {
   const users = (await query(
-    `SELECT id, email, name, role, status, last_login_at, created_at
+    `SELECT id, email, name, role, status, last_login_at, created_at,
+       failed_logins, locked_until
        FROM saas_tenant_users WHERE tenant_id=$1 ORDER BY id`, [tenant.id])).rows;
   const invites = (await query(
     `SELECT id, email, role, expires_at, accepted_at, revoked_at, invited_by, created_at
@@ -41,7 +42,10 @@ async function listTeam(tenant) {
     [tenant.id])).rows;
   return { ok: true,
     users: users.map(u => ({ id: Number(u.id), email: u.email, name: u.name, role: u.role,
-      status: u.status, last_login_at: u.last_login_at, created_at: u.created_at })),
+      status: u.status, last_login_at: u.last_login_at, created_at: u.created_at,
+      failed_logins: Number(u.failed_logins || 0),
+      locked: !!(u.locked_until && new Date(u.locked_until) > new Date()),
+      locked_until: u.locked_until || null })),
     invites: invites.map(i => ({ id: Number(i.id), email: i.email, role: i.role,
       expires_at: i.expires_at, accepted_at: i.accepted_at, revoked_at: i.revoked_at,
       invited_by: i.invited_by, created_at: i.created_at,
@@ -66,7 +70,7 @@ async function inviteUser(tenant, inviter, ent, input = {}) {
       `INSERT INTO saas_tenant_invites(tenant_id, email, role, token_hash, invited_by, expires_at)
        VALUES ($1,$2,$3,$4,$5, now() + interval '7 days') RETURNING *`,
       [tenant.id, email, role, S.sha256(token), inviter.email])).rows[0];
-    await S.auditSaas(db, `tenant:${inviter.email}`, tenant.id, 'team.invite', { email, role });
+    await S.auditSaas(db, `tenant:${inviter.email}`, tenant.id, 'team.invite', { email, role, entity_type: 'team_invite', entity_id: row.id });
     return row;
   });
   const link = `${siteUrl()}/app/#/invite?token=${token}`;
@@ -87,7 +91,7 @@ async function revokeInvite(tenant, inviter, inviteId) {
     [tenant.id, Number(inviteId) || 0])).rows[0];
   if (!row) S.fail(404, 'invite not found', 'not_found');
   await S.auditSaas({ query }, `tenant:${inviter.email}`, tenant.id, 'team.invite_revoke',
-    { invite_id: Number(row.id) });
+    { entity_type: 'team_invite', entity_id: row.id });
   return { ok: true };
 }
 async function acceptInvite(input = {}) {
@@ -125,9 +129,9 @@ async function acceptInvite(input = {}) {
         `INSERT INTO saas_tenant_users(tenant_id, email, password_hash, name, role)
          VALUES ($1,$2,$3,$4,$5) RETURNING *`,
         [invite.tenant_id, invite.email, hash, name, invite.role])).rows[0];
-      const session = await S.newSession(db, user.id, input.remember ? 60 : S.SESSION_DAYS);
+      const session = await S.newSession(db, user.id, input.remember ? 60 : S.SESSION_DAYS, input._ua);
       await S.auditSaas(db, `tenant:${invite.email}`, invite.tenant_id, 'team.invite_accept',
-        { role: invite.role });
+        { role: invite.role, entity_type: 'team_member', entity_id: user.id });
       const tenant = await S.tenantById(invite.tenant_id, db);
       return { tenant, user, token: session };
     });
@@ -143,8 +147,10 @@ async function updateMember(tenant, actor, memberId, input = {}) {
   if (!member) S.fail(404, 'member not found', 'not_found');
   const role = input.role === undefined ? member.role : input.role;
   const status = input.status === undefined ? member.status : input.status;
+  const name = input.name === undefined ? member.name : S.clean(input.name, 120);
   if (!['owner', 'admin', 'staff'].includes(role)) S.fail(400, 'role must be owner, admin or staff');
   if (!['active', 'disabled'].includes(status)) S.fail(400, 'status must be active or disabled');
+  if (!name) S.fail(400, 'name is required');
   if (Number(member.id) === Number(actor.id) && (role !== member.role || status !== 'active')) {
     S.fail(409, 'you cannot change your own role or disable yourself', 'self_change');
   }
@@ -154,19 +160,37 @@ async function updateMember(tenant, actor, memberId, input = {}) {
         WHERE tenant_id=$1 AND role='owner' AND status='active'`, [tenant.id])).rows[0].n;
     if (owners <= 1) S.fail(409, 'the business must keep at least one active owner', 'last_owner');
   }
+  // Owner-set password (team parity): validated like any password, and
+  // the member's sessions end so the old password stops working at once.
+  let passwordHash = null;
+  const newPassword = input.password ?? input.new_password;
+  if (newPassword !== undefined && newPassword !== '') {
+    const problem = SEC.passwordProblem(String(newPassword), member.email);
+    if (problem) S.fail(400, problem, 'weak_password');
+    passwordHash = await hashPassword(String(newPassword));
+  }
+  const unlock = input.unlock === true;
   const row = await tx(async (db) => {
     const r = (await db.query(
-      `UPDATE saas_tenant_users SET role=$3, status=$4, updated_at=now()
+      `UPDATE saas_tenant_users SET role=$3, status=$4, name=$5,
+         password_hash=COALESCE($6, password_hash),
+         failed_logins=CASE WHEN $7 THEN 0 ELSE failed_logins END,
+         locked_until=CASE WHEN $7 THEN NULL ELSE locked_until END,
+         updated_at=now()
         WHERE tenant_id=$1 AND id=$2 RETURNING *`,
-      [tenant.id, member.id, role, status])).rows[0];
-    if (status === 'disabled') {
+      [tenant.id, member.id, role, status, name, passwordHash, unlock])).rows[0];
+    if (status === 'disabled' || passwordHash) {
       await db.query('DELETE FROM saas_tenant_sessions WHERE tenant_user_id=$1', [member.id]);
     }
     await S.auditSaas(db, `tenant:${actor.email}`, tenant.id, 'team.member_update',
-      { member: member.email, role, status });
+      { member: member.email, role, status, name_changed: name !== member.name,
+        password_set: !!passwordHash, unlocked: unlock });
     return r;
   });
-  return { ok: true, user: S.presentUser(row) };
+  return { ok: true, user: { ...S.presentUser(row),
+    failed_logins: Number(row.failed_logins || 0),
+    locked: !!(row.locked_until && new Date(row.locked_until) > new Date()),
+    locked_until: row.locked_until || null } };
 }
 
 // ---------- password reset / change ----------
@@ -222,7 +246,7 @@ async function resetPassword(input = {}) {
       [row.tenant_user_id, hash]);
     await db.query('DELETE FROM saas_tenant_sessions WHERE tenant_user_id=$1',
       [row.tenant_user_id]);
-    await S.auditSaas(db, `tenant:${row.email}`, row.tenant_id, 'account.password_reset', {});
+    await S.auditSaas(db, `tenant:${row.email}`, row.tenant_id, 'account.password_reset', { entity_type: 'tenant_user', entity_id: row.tenant_user_id });
   });
   return { ok: true };
 }
@@ -240,7 +264,7 @@ async function changePassword(tenant, user, input = {}) {
   await tx(async (db) => {
     await db.query('UPDATE saas_tenant_users SET password_hash=$2, updated_at=now() WHERE id=$1',
       [row.id, hash]);
-    await S.auditSaas(db, `tenant:${row.email}`, tenant.id, 'account.password_change', {});
+    await S.auditSaas(db, `tenant:${row.email}`, tenant.id, 'account.password_change', { entity_type: 'tenant_user', entity_id: row.id });
   });
   return { ok: true };
 }
@@ -276,7 +300,7 @@ async function setDomain(tenant, actor, input = {}) {
       `UPDATE saas_tenants SET custom_domain=$2, domain_status='pending',
          domain_verify_token=$3, domain_verified_at=NULL, updated_at=now()
         WHERE id=$1 RETURNING *`, [tenant.id, domain, token])).rows[0];
-    await S.auditSaas(db, `tenant:${actor.email}`, tenant.id, 'domain.set', { domain });
+    await S.auditSaas(db, `tenant:${actor.email}`, tenant.id, 'domain.set', { domain, entity_type: 'domain', entity_id: domain });
     return r;
   });
   return { ok: true, tenant: S.presentTenant(row), instructions: domainInstructions(row) };
@@ -301,7 +325,7 @@ async function verifyDomain(tenant, actor, resolver = dns) {
          domain_checked_at=now(), updated_at=now() WHERE id=$1 RETURNING *`,
       [tenant.id, found ? 'verified' : 'failed'])).rows[0];
     await S.auditSaas(db, `tenant:${actor.email}`, tenant.id,
-      found ? 'domain.verified' : 'domain.verify_failed', { domain: fresh.custom_domain });
+      found ? 'domain.verified' : 'domain.verify_failed', { domain: fresh.custom_domain, entity_type: 'domain', entity_id: fresh.custom_domain });
     return r;
   });
   return { ok: true, verified: found, tenant: S.presentTenant(row),
@@ -317,76 +341,249 @@ async function removeDomain(tenant, actor) {
       `UPDATE saas_tenants SET custom_domain=NULL, domain_status='none',
          domain_verify_token=NULL, domain_verified_at=NULL, updated_at=now()
         WHERE id=$1 RETURNING *`, [tenant.id])).rows[0];
-    await S.auditSaas(db, `tenant:${actor.email}`, tenant.id, 'domain.remove', {});
+    await S.auditSaas(db, `tenant:${actor.email}`, tenant.id, 'domain.remove', { entity_type: 'domain' });
     return r;
   });
   return { ok: true, tenant: S.presentTenant(row) };
 }
 
 // ---------- assistant (MCP/API) tokens ----------
+// Admin-parity contracts (core/users connector keys, tenant-scoped): one
+// named key per assistant with its client type, permission preset, expiry
+// and revocation. Presets derive the stored scopes; the connector link
+// carries the token itself and is shown once, at creation — the list only
+// ever shows the template, because tokens are stored hashed.
 const TOKEN_SCOPES = ['read', 'content.write', 'design.write'];
+const MCP_CLIENT_TYPES = [
+  { key: 'muse', label_ar: 'Muse', label_en: 'Muse',
+    how_ar: 'في Muse: الصق جزء المفتاح بعد ‎/mcp/tenant/‎ فقط في صفحة الإدخال الآمنة التي يجهزها لك، ولا ترسل الرابط كاملاً في المحادثة.' },
+  { key: 'claude', label_ar: 'Claude', label_en: 'Claude',
+    how_ar: 'في Claude: Settings ← Connectors ← Add custom connector، والصق رابط الموصل كاملاً.' },
+  { key: 'chatgpt', label_ar: 'ChatGPT', label_en: 'ChatGPT',
+    how_ar: 'في ChatGPT: أضف خادم MCP مخصصاً والصق رابط الموصل كاملاً. أدوات التعديل والنشر حسب حزمة الصلاحيات وباقتك.' },
+  { key: 'custom', label_ar: 'مساعد آخر', label_en: 'Other assistant',
+    how_ar: 'في أي مساعد يدعم MCP: أضف خادم MCP بعيداً (Streamable HTTP) برابط الموصل كاملاً، أو بالرابط الأساسي مع ترويسة Authorization: Bearer ثم المفتاح.' },
+];
+const MCP_PRESETS = {
+  full: { scopes: ['read', 'content.write', 'design.write'], label_ar: 'كاملة',
+    description_ar: 'كل ما يقدر عليه مساعدك على منشأتك: يقرأ الطلبات والعملاء والمالية، ويكتب المحتوى وينفذ العمل المجدول، ويصمم صفحتك وينشرها. اخترها فقط لمساعد تثق به تماماً.' },
+  content: { scopes: ['read', 'content.write'], label_ar: 'المحتوى والمدونة والسوشال',
+    description_ar: 'يقرأ بيانات منشأتك ويكتب المحتوى والمدونة والسوشال وينفذ العمل المجدول، بدون تصميم الصفحة أو نشرها.' },
+  landing: { scopes: ['read', 'design.write'], label_ar: 'تصميم الصفحة والتسويق',
+    description_ar: 'يقرأ بيانات منشأتك ويصمم صفحتك وينشر التصميم، بدون كتابة محتوى المدونة والسوشال أو تنفيذ العمل المجدول.' },
+  read_only: { scopes: ['read'], label_ar: 'قراءة فقط',
+    description_ar: 'يقرأ فقط ولا يغيّر شيئاً: نظرة عامة وطلبات وعملاء وفواتير حسب وحدات باقتك.' },
+};
+const MCP_EXPIRY_DAYS = [30, 90, 180, 365, 0]; // 0 = no expiry
+const mcpUrl = () => `${siteUrl()}/mcp/tenant`;
+const normaliseClientType = (v) => {
+  const raw = String(v || 'custom').trim().toLowerCase();
+  if (raw === 'fares') return 'muse'; // legacy name, as in admin
+  if (raw === 'tenant' || raw === 'env') return 'custom'; // pre-091 default
+  return MCP_CLIENT_TYPES.some((t) => t.key === raw) ? raw : null;
+};
+const presetOfScopes = (scopes) => {
+  const set = new Set(scopes || []);
+  for (const [key, preset] of Object.entries(MCP_PRESETS)) {
+    if (preset.scopes.length === set.size && preset.scopes.every((x) => set.has(x))) return key;
+  }
+  return 'custom';
+};
+const tokenState = (r) => (r.revoked_at ? 'revoked'
+  : r.expires_at && new Date(r.expires_at) <= new Date() ? 'expired' : 'active');
+function presentApiToken(r) {
+  const clientType = normaliseClientType(r.client_type) || 'custom';
+  const type = MCP_CLIENT_TYPES.find((t) => t.key === clientType);
+  const preset = presetOfScopes(r.scopes);
+  const state = tokenState(r);
+  return { id: Number(r.id), name: r.name, client_type: clientType,
+    client_type_label_ar: type.label_ar, preset, permission_preset: preset,
+    preset_label_ar: MCP_PRESETS[preset] ? MCP_PRESETS[preset].label_ar : 'مخصصة',
+    scopes: r.scopes || [], state, active: state === 'active',
+    created_at: r.created_at, created_by: r.created_by || null,
+    last_used_at: r.last_used_at, expires_at: r.expires_at,
+    revoked_at: r.revoked_at,
+    // The real link embeds the token and is shown once at creation; the
+    // stored hash can never reproduce it, so the list shows the template.
+    connector_url: `${mcpUrl()}/<token>`, mcp_url: mcpUrl() };
+}
+function parseExpiryDays(v, { required = false } = {}) {
+  if (v === undefined) return required ? 0 : undefined; // undefined = keep
+  if (v === null || v === '' || Number(v) === 0) return 0;
+  const days = Number(v);
+  if (!MCP_EXPIRY_DAYS.includes(days)) {
+    S.fail(400, `expires_days must be one of ${MCP_EXPIRY_DAYS.join(', ')} (0 = no expiry)`);
+  }
+  return days;
+}
+function parsePreset(input) {
+  const raw = input.preset ?? input.permission_preset;
+  if (raw === undefined) return undefined;
+  const preset = String(raw || '').trim().toLowerCase();
+  if (!(preset in MCP_PRESETS)) {
+    S.fail(400, `preset must be one of ${Object.keys(MCP_PRESETS).join(', ')}`);
+  }
+  return preset;
+}
 async function listApiTokens(tenant) {
   const rows = (await query(
-    `SELECT id, name, scopes, last_used_at, expires_at, revoked_at, created_by, created_at
-       FROM saas_tenant_api_tokens WHERE tenant_id=$1 ORDER BY id DESC LIMIT 50`,
+    `SELECT id, name, client_type, scopes, last_used_at, expires_at, revoked_at, created_by, created_at
+       FROM saas_tenant_api_tokens WHERE tenant_id=$1 ORDER BY created_at DESC, id DESC LIMIT 100`,
     [tenant.id])).rows;
-  return { ok: true, mcp_url: `${siteUrl()}/mcp/tenant`,
-    items: rows.map(r => ({ id: Number(r.id), name: r.name, scopes: r.scopes,
-      last_used_at: r.last_used_at, expires_at: r.expires_at, revoked_at: r.revoked_at,
-      created_by: r.created_by, created_at: r.created_at })) };
+  const tokens = rows.map(presentApiToken);
+  // Executor pass registry + pinned worker, same payload the admin MCP page
+  // merges in from content connections; absent content setup is not an error.
+  let passRegistry = []; let worker = null;
+  try {
+    const CTC = require('../content/connections');
+    const conf = await CTC.raw({ query }, tenant.id);
+    passRegistry = await CTC.passRegistry(conf, tenant.id);
+    const info = await CTC.workerInfo(conf, tenant.id);
+    worker = { token_id: CTC.workerTokenId(conf),
+      poll_times: CTC.pollTimes(conf), standby_times: CTC.standbyTimes(conf),
+      connection_id: info.connection_id, name: info.name,
+      client_type: normaliseClientType(info.client_type), eligible: info.eligible };
+  } catch (_) { /* registry is enrichment, never blocks the token list */ }
+  return { ok: true, mcp_url: mcpUrl(), connector_url_template: `${mcpUrl()}/<token>`,
+    tokens, items: tokens,
+    client_types: MCP_CLIENT_TYPES,
+    client_type_keys: MCP_CLIENT_TYPES.map((t) => t.key),
+    permission_presets: Object.entries(MCP_PRESETS).map(([key, p]) => ({
+      key, label_ar: p.label_ar, description_ar: p.description_ar, scopes: p.scopes })),
+    permission_preset_keys: Object.keys(MCP_PRESETS),
+    expiry_days_options: MCP_EXPIRY_DAYS,
+    pass_registry: passRegistry, worker };
 }
 async function createApiToken(tenant, actor, ent, input = {}) {
   const name = S.clean(input.name, 80);
   if (!name) S.fail(400, 'name the assistant connection, e.g. "Claude" or "ChatGPT"');
-  const scopes = [...new Set((Array.isArray(input.scopes) ? input.scopes : ['read'])
-    .filter(s => TOKEN_SCOPES.includes(s)))];
-  if (!scopes.length) scopes.push('read');
-  const usage = await S.usageFor(tenant.id);
-  S.assertLimit(ent, usage, 'api_tokens');
+  const clientType = normaliseClientType(input.client_type);
+  if (!clientType) {
+    S.fail(400, `client_type must be one of ${MCP_CLIENT_TYPES.map((t) => t.key).join(', ')}`);
+  }
+  let preset = parsePreset(input);
+  let scopes;
+  if (Array.isArray(input.scopes)) { // legacy explicit scopes stay accepted
+    scopes = [...new Set(input.scopes.filter((s) => TOKEN_SCOPES.includes(s)))];
+    if (!scopes.length) S.fail(400, `scopes must include one of ${TOKEN_SCOPES.join(', ')}`);
+    // A writing assistant must read its work first (executor status, run
+    // instructions): write scopes imply read, as migration 091 backfilled.
+    if (!scopes.includes('read')) scopes.unshift('read');
+    preset = presetOfScopes(scopes);
+  } else {
+    preset = preset || 'full';
+    scopes = MCP_PRESETS[preset].scopes;
+  }
+  const days = parseExpiryDays(input.expires_days, { required: true });
   const token = `orb_tenant_${newToken()}`;
-  const days = Number.isInteger(input.expires_days) && input.expires_days > 0
-    ? Math.min(365, input.expires_days) : null;
   const row = await tx(async (db) => {
+    if (input.revoke_others) {
+      // Rotation is per client type, as in admin: replacing a Claude key
+      // never stops Muse or ChatGPT.
+      const old = (await db.query(
+        `UPDATE saas_tenant_api_tokens SET revoked_at=now()
+          WHERE tenant_id=$1 AND client_type=$2 AND revoked_at IS NULL
+          RETURNING id, name`, [tenant.id, clientType])).rows;
+      for (const o of old) {
+        await S.auditSaas(db, `tenant:${actor.email}`, tenant.id, 'mcp.token_revoke',
+          { name: o.name, client_type: clientType, reason: 'rotated',
+            entity_type: 'api_token', entity_id: o.id });
+      }
+    }
+    const usage = await S.usageFor(tenant.id, db);
+    S.assertLimit(ent, usage, 'api_tokens');
     const r = (await db.query(
-      `INSERT INTO saas_tenant_api_tokens(tenant_id, name, token_hash, scopes, expires_at, created_by)
-       VALUES ($1,$2,$3,$4, CASE WHEN $5::int IS NULL THEN NULL
-         ELSE now() + make_interval(days => $5) END, $6) RETURNING *`,
-      [tenant.id, name, S.sha256(token), scopes, days, actor.email])).rows[0];
+      `INSERT INTO saas_tenant_api_tokens(tenant_id, name, client_type, token_hash, scopes, expires_at, created_by)
+       VALUES ($1,$2,$3,$4,$5, CASE WHEN $6::int = 0 THEN NULL
+         ELSE now() + make_interval(days => $6) END, $7) RETURNING *`,
+      [tenant.id, name, clientType, S.sha256(token), scopes, days, actor.email])).rows[0];
     await S.auditSaas(db, `tenant:${actor.email}`, tenant.id, 'mcp.token_create',
-      { name, scopes });
+      { name, client_type: clientType, preset, scopes, expires_days: days || null,
+        entity_type: 'api_token', entity_id: r.id,
+        after: { name, client_type: clientType, preset, scopes, expires_at: r.expires_at } });
     return r;
   });
-  return { ok: true, id: Number(row.id), name, scopes, token,
-    mcp_url: `${siteUrl()}/mcp/tenant`,
-    note_ar: 'انسخ المفتاح الآن؛ لن يظهر مرة أخرى. الصقه في مساعدك الذكي كرمز اتصال MCP.' };
+  return { ok: true, ...presentApiToken(row), token,
+    connector_url: `${mcpUrl()}/${token}`,
+    note_ar: 'انسخ المفتاح ورابط الموصل الآن؛ لن يظهرا مرة أخرى. الرابط فيه المفتاح، فعامله ككلمة مرور ولا تصوّره ولا ترسله في محادثة.' };
+}
+async function apiTokenRow(tenant, tokenId) {
+  const row = (await query(
+    'SELECT * FROM saas_tenant_api_tokens WHERE tenant_id=$1 AND id=$2',
+    [tenant.id, Number(tokenId) || 0])).rows[0];
+  if (!row) S.fail(404, 'token not found', 'not_found'); // foreign = missing
+  return row;
+}
+async function updateApiToken(tenant, actor, tokenId, input = {}) {
+  const before = await apiTokenRow(tenant, tokenId);
+  let name = before.name;
+  if (input.name !== undefined) {
+    name = S.clean(input.name, 80);
+    if (!name) S.fail(400, 'name must not be empty');
+  }
+  const preset = parsePreset(input);
+  const scopes = preset ? MCP_PRESETS[preset].scopes : before.scopes;
+  const days = parseExpiryDays(input.expires_days);
+  const row = await tx(async (db) => {
+    const r = (await db.query(
+      `UPDATE saas_tenant_api_tokens SET name=$3, scopes=$4,
+         expires_at=CASE WHEN $5::int IS NULL THEN expires_at
+           WHEN $5 = 0 THEN NULL ELSE now() + make_interval(days => $5) END
+        WHERE tenant_id=$1 AND id=$2 RETURNING *`,
+      [tenant.id, before.id, name, scopes, days === undefined ? null : days])).rows[0];
+    await S.auditSaas(db, `tenant:${actor.email}`, tenant.id, 'mcp.token_update',
+      { entity_type: 'api_token', entity_id: before.id,
+        before: { name: before.name, preset: presetOfScopes(before.scopes),
+          scopes: before.scopes, expires_at: before.expires_at },
+        after: { name: r.name, preset: presetOfScopes(r.scopes),
+          scopes: r.scopes, expires_at: r.expires_at } });
+    return r;
+  });
+  return { ok: true, ...presentApiToken(row), item: presentApiToken(row) };
+}
+async function testApiToken(tenant, tokenId) {
+  const r = await apiTokenRow(tenant, tokenId);
+  const item = presentApiToken(r);
+  const eligible = item.state === 'active' && item.scopes.includes('content.write');
+  return { ok: item.state === 'active', status: item.state, state: item.state,
+    id: item.id, name: item.name, client_type: item.client_type,
+    client_type_label_ar: item.client_type_label_ar,
+    preset: item.preset, permission_preset: item.preset, scopes: item.scopes,
+    eligible, executor_eligible: eligible,
+    created_at: item.created_at, last_used_at: item.last_used_at,
+    expires_at: item.expires_at, mcp_url: mcpUrl() };
 }
 async function revokeApiToken(tenant, actor, tokenId) {
   const row = (await query(
     `UPDATE saas_tenant_api_tokens SET revoked_at=now()
-      WHERE tenant_id=$1 AND id=$2 AND revoked_at IS NULL RETURNING id, name`,
+      WHERE tenant_id=$1 AND id=$2 AND revoked_at IS NULL RETURNING id, name, client_type`,
     [tenant.id, Number(tokenId) || 0])).rows[0];
   if (!row) S.fail(404, 'token not found', 'not_found');
   await S.auditSaas({ query }, `tenant:${actor.email}`, tenant.id, 'mcp.token_revoke',
-    { name: row.name });
-  return { ok: true };
+    { name: row.name, client_type: normaliseClientType(row.client_type),
+      entity_type: 'api_token', entity_id: row.id });
+  return { ok: true, id: Number(row.id), state: 'revoked' };
 }
-/** Bearer token -> {tenant, token} or null. Suspended tenants and tenants
- *  whose plan dropped the MCP module are refused by the caller. */
+/** Bearer/connector-link token -> {tenant, token} or null. Suspended tenants
+ *  and tenants whose plan dropped the MCP module are refused by the caller. */
 async function tenantByApiToken(token) {
   if (!token || !String(token).startsWith('orb_tenant_')) return null;
   const row = (await query(
-    `SELECT k.id AS token_id, k.name AS token_name, k.scopes, t.*
+    `SELECT k.id AS token_id, k.name AS token_name, k.client_type, k.scopes, t.*
        FROM saas_tenant_api_tokens k JOIN saas_tenants t ON t.id=k.tenant_id
       WHERE k.token_hash=$1 AND k.revoked_at IS NULL
         AND (k.expires_at IS NULL OR k.expires_at > now())`,
     [S.sha256(token)])).rows[0];
   if (!row) return null;
   await query('UPDATE saas_tenant_api_tokens SET last_used_at=now() WHERE id=$1', [row.token_id]);
-  const { token_id, token_name, scopes, ...tenant } = row;
-  return { tenant, token: { id: Number(token_id), name: token_name, scopes } };
+  const { token_id, token_name, client_type, scopes, ...tenant } = row;
+  return { tenant, token: { id: Number(token_id), name: token_name,
+    client_type: normaliseClientType(client_type) || 'custom',
+    preset: presetOfScopes(scopes), scopes: scopes || [] } };
 }
 
 module.exports = { mailConfigured, listTeam, inviteUser, revokeInvite, acceptInvite,
   updateMember, forgotPassword, resetPassword, changePassword,
   domainInstructions, setDomain, verifyDomain, removeDomain,
-  listApiTokens, createApiToken, revokeApiToken, tenantByApiToken, TOKEN_SCOPES };
+  listApiTokens, createApiToken, updateApiToken, testApiToken, revokeApiToken,
+  tenantByApiToken, TOKEN_SCOPES, MCP_CLIENT_TYPES, MCP_PRESETS, presentApiToken };

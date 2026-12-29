@@ -35,6 +35,7 @@ const CUSTOMERS_PANEL = require('./customers-panel');
 const MARKETING_PANEL = require('./marketing-panel');
 const FINANCE_PANEL = require('./finance-panel');
 const DESIGN = require('./design');
+const MCP_TOOLS = require('./mcp-tools');
 
 const COOKIE = 'orbit_tenant';
 const router = express.Router();
@@ -66,12 +67,12 @@ router.get('/api/saas/resolve', asyncH(async (req, res) => {
     branding: t.branding || {}, is_platform: S.isPlatform(t) } });
 }));
 router.post('/api/saas/register', registerLimit, asyncH(async (req, res) => {
-  const out = await S.registerTenant(req.body || {});
+  const out = await S.registerTenant({ ...(req.body || {}), _ua: req.get('user-agent') });
   setCookie(res, out.token);
   res.status(201).json(await S.mePayload(out));
 }));
 router.post('/api/saas/login', authLimit, asyncH(async (req, res) => {
-  const out = await S.loginTenant(req.body || {});
+  const out = await S.loginTenant({ ...(req.body || {}), _ua: req.get('user-agent') });
   setCookie(res, out.token);
   res.json(await S.mePayload(out));
 }));
@@ -92,7 +93,7 @@ router.post('/api/saas/reset-password', authLimit, asyncH(async (req, res) => {
   res.json(await ACC.resetPassword(req.body || {}));
 }));
 router.post('/api/saas/invite/accept', authLimit, asyncH(async (req, res) => {
-  const out = await ACC.acceptInvite(req.body || {});
+  const out = await ACC.acceptInvite({ ...(req.body || {}), _ua: req.get('user-agent') });
   if (out.preview) return res.json(out);
   setCookie(res, out.token);
   res.status(201).json(await S.mePayload(out));
@@ -305,6 +306,10 @@ app.put('/products', A(async (req) => {
     }
     const rows = (await db.query(
       'SELECT * FROM orbit_product_addons WHERE product_id=$1 ORDER BY sort, id', [p.id])).rows;
+    await S.auditSaas(db, `tenant:${req.tenantUser.email}`, req.tenant.id,
+      existing ? 'product.update' : 'product.create',
+      { entity_type: 'product', entity_id: p.id,
+        after: { slug: p.slug, kind: p.kind, status: p.status } });
     return { ok: true, item: presentProduct(p, rows) };
   });
 }));
@@ -421,6 +426,10 @@ app.put('/booking-services', A(async (req) => {
        Math.max(0, parseInt(b.cancel_free_hours, 10) || 0), status,
        Number.isInteger(b.sort) ? b.sort : 0, `tenant:${req.tenantUser.email}`])).rows[0];
     if (existing && Number(existing.id) !== Number(row.id)) notFound('booking service');
+    await S.auditSaas(db, `tenant:${req.tenantUser.email}`, req.tenant.id,
+      existing ? 'booking_service.update' : 'booking_service.create',
+      { entity_type: 'booking_service', entity_id: row.id,
+        after: { slug: row.slug, status: row.status } });
     return { ok: true, item: presentBookingService(row) };
   });
 }));
@@ -477,6 +486,10 @@ app.put('/plans', A(async (req) => {
        price, b.vat_included !== false, status, Number.isInteger(b.sort) ? b.sort : 0,
        `tenant:${req.tenantUser.email}`])).rows[0];
     if (existing && Number(existing.id) !== Number(row.id)) notFound('plan');
+    await S.auditSaas(db, `tenant:${req.tenantUser.email}`, req.tenant.id,
+      existing ? 'selling_plan.update' : 'selling_plan.create',
+      { entity_type: 'selling_plan', entity_id: row.id,
+        after: { slug: row.slug, status: row.status } });
     return { ok: true, item: presentSellingPlan(row) };
   });
 }));
@@ -528,6 +541,9 @@ app.put('/content', A(async (req) => {
           WHERE tenant_id=$1 AND id=$2 RETURNING *`,
         [req.tenant.id, wantedId, title, plannedFor, S.clean(b.text, 6000)])).rows[0];
       if (!row) notFound('content item');
+      await S.auditSaas(db, `tenant:${req.tenantUser.email}`, req.tenant.id,
+        'content.update', { entity_type: 'content_item', entity_id: row.id,
+          after: { title: row.title, status: row.status } });
       return { ok: true, item: presentContent(row) };
     }
     S.assertLimit(req.ent, usage, 'content_items');
@@ -538,6 +554,9 @@ app.put('/content', A(async (req) => {
        (() => { const d = S.sanitizeJsonObject(b.data || {}, { name: 'data' });
          delete d.command; return d; })(),
        `tenant:${req.tenantUser.email}`])).rows[0];
+    await S.auditSaas(db, `tenant:${req.tenantUser.email}`, req.tenant.id,
+      'content.create', { entity_type: 'content_item', entity_id: row.id,
+        after: { title: row.title, stream: row.stream, status: row.status } });
     return { ok: true, item: presentContent(row) };
   });
 }));
@@ -806,47 +825,20 @@ router.use('/api/hub/saas', hub);
 // assistant token (panel → ربط الذكاء الاصطناعي). Every tool is scoped to
 // that tenant and gated by the same entitlements as the panel; a token
 // whose plan dropped the MCP module stops working immediately.
-const TENANT_MCP_TOOLS = [
-  { name: 'get_overview', description: 'Business overview: visits, orders, revenue, bookings, inquiries, usage vs plan limits (last 30 days + 14-day series).', inputSchema: { type: 'object', properties: {} } },
-  { name: 'list_products', description: 'List the business catalogue (services, digital and physical products) with prices and status.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'list_orders', description: 'List recent customer orders with payment and fulfilment status.', inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
-  { name: 'list_bookings', description: 'List recent bookings with customer and status.', inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
-  { name: 'list_blog_articles', description: 'List blog articles (draft, scheduled, published). Requires the blog module.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'list_leads', description: 'List leads/customers who contacted the business. Requires the customers module.', inputSchema: { type: 'object', properties: { limit: { type: 'integer', minimum: 1, maximum: 100 } } } },
-  { name: 'get_billing', description: 'Subscription plan, period, grace and billing invoices for this business.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'create_blog_draft', description: 'Create a blog article draft (never published automatically). Requires the blog module and a content.write token.', inputSchema: { type: 'object', required: ['title'], properties: { title: { type: 'string' }, slug: { type: 'string' }, body_ar: { type: 'string' }, excerpt_ar: { type: 'string' } } } },
-  { name: 'get_design_guide', description: 'How to design this page radically with AI, including inspiration-based design: translate a screenshot/link/description of a liked site into an original design spec (style only, never copy text/images/logo/assets). Call first.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'get_design', description: 'Current page design: draft + published spec (tokens, layout, hero, ordered sections), versions. Requires the design module.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'list_design_options', description: 'Everything designable: starter templates per activity, hero/navbar/footer variants, section types/variants, token schema, limits and custom-section safety rules. Call this before designing.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'apply_design', description: 'Apply a full or partial design spec as a DRAFT (tokens/layout/hero/sections; template key optional). Set publish:true only when the owner asked to go live. Requires design.write scope.', inputSchema: { type: 'object', properties: { design: { type: 'object' }, template: { type: 'string' }, publish: { type: 'boolean' }, note: { type: 'string' } } } },
-  { name: 'create_custom_section', description: 'Add a radical custom HTML/CSS section to the draft. Sanitized: no scripts/iframes/forms/handlers/external URLs; CSS auto-scoped. Requires design.write scope.', inputSchema: { type: 'object', required: ['html'], properties: { id: { type: 'string' }, title_ar: { type: 'string' }, html: { type: 'string' }, css: { type: 'string' }, position: { type: 'integer' }, publish: { type: 'boolean' } } } },
-  { name: 'preview_design', description: 'Create a private 2-hour preview link showing the current draft design on the real page.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'publish_design', description: 'Publish the current draft design live immediately (no deploy). Requires design.write scope.', inputSchema: { type: 'object', properties: { note: { type: 'string' } } } },
-  { name: 'rollback_design', description: 'Roll the live design back to an earlier published version (omit version for the previous one). Requires design.write scope.', inputSchema: { type: 'object', properties: { version: { type: 'integer' } } } },
-  { name: 'get_page_design', description: 'One full custom page from the draft (home/services/products/bookings/blog/inquiry/login): enabled, html, css, scope_class, placeholders. Requires the design module.', inputSchema: { type: 'object', required: ['page'], properties: { page: { type: 'string', enum: DESIGN.PAGE_KEYS } } } },
-  { name: 'set_page_design', description: 'Replace a FULL page with custom HTML/CSS as a DRAFT (radical redesign). CSS auto-scoped, @keyframes allowed; commerce MUST use placeholders ({{products}}, {{booking_form}}, ...). publish:true only when the owner asked to go live. Requires design.write scope.', inputSchema: { type: 'object', required: ['page'], properties: { page: { type: 'string', enum: DESIGN.PAGE_KEYS }, html: { type: 'string' }, css: { type: 'string' }, enabled: { type: 'boolean' }, publish: { type: 'boolean' } } } },
-  { name: 'set_background', description: 'Set the page background block (color/gradient/image + overlay/blur/position/fixed) on the draft. Requires design.write scope.', inputSchema: { type: 'object', properties: { background: { type: 'object' }, publish: { type: 'boolean' } } } },
-  { name: 'set_hero_media', description: 'Set the hero media block (image/poster, fit, focal position, overlay, height, show) on the draft. Requires design.write scope.', inputSchema: { type: 'object', properties: { hero_media: { type: 'object' }, publish: { type: 'boolean' } } } },
-  { name: 'set_header_design', description: 'Set the header block (variant synced with layout.navbar, logo size, nav align, button style/size/radius harmonized per variant, sticky/transparent/glass, mobile menu, login/register/language, CTA) on the draft. Requires design.write scope.', inputSchema: { type: 'object', properties: { header: { type: 'object' }, publish: { type: 'boolean' } } } },
-  { name: 'set_motion', description: 'Set the motion block (preset none/subtle/lively/cinematic/playful, hero entrance, reveal, marquee, counters, hover, parallax, speed 0.5-2) on the draft. Requires design.write scope.', inputSchema: { type: 'object', properties: { motion: { type: 'object' }, publish: { type: 'boolean' } } } },
-  { name: 'list_placeholders', description: 'Placeholder tokens for custom pages/sections ({{products}}, {{booking_form}}, ...) with what each renders. Call before writing a custom page.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'get_content_overview', description: 'Blog and social at a glance for THIS business: each section on/off, timing, next/last run, waiting counts, missing setup.', inputSchema: { type: 'object', properties: { stream: { type: 'string', enum: ['blog', 'blog_social', 'social'] } } } },
-  { name: 'list_content_items', description: 'Content plan/calendar of this business: articles and social posts with status, time, channel and link.', inputSchema: { type: 'object', properties: { stream: { type: 'string' }, kind: { type: 'string', enum: ['article', 'post'] }, status: { type: 'string' }, channel: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, q: { type: 'string' }, limit: { type: 'integer' } } } },
-  { name: 'get_executor_status', description: 'CALL FIRST at every scheduled pass: pinned executor, your mode (active/standby), pass/standby times, due runs, STOP/START order. Standby: stop at once, read nothing.', inputSchema: { type: 'object', properties: {} } },
-  { name: 'register_executor_pass', description: 'Register how YOU pass: method scheduled|instant|standby with pass_times/standby_times HH:MM Asia/Riyadh. Only your own connection.', inputSchema: { type: 'object', required: ['method'], properties: { method: { type: 'string', enum: ['scheduled', 'instant', 'standby'] }, pass_times: { type: 'array', items: { type: 'string' } }, standby_times: { type: 'array', items: { type: 'string' } } } } },
-  { name: 'claim_content_run', description: 'Take ONE waiting run of this business. Returns work, rules, guides and exact steps plus run_id and claim. claimed:false means stop.', inputSchema: { type: 'object', properties: { run_id: { type: 'integer' }, stream: { type: 'string', enum: ['blog', 'blog_social', 'social', 'command'] } } } },
-  { name: 'get_content_instructions', description: 'Read this business live instructions one part at a time: blog-guide, blog-run, blog-social-run, social-playbook, social-run. Inside a run pass run_id and claim and read EVERY part.', inputSchema: { type: 'object', required: ['key'], properties: { key: { type: 'string', enum: ['blog-guide', 'blog-run', 'blog-social-run', 'social-playbook', 'social-run'] }, part: { type: 'integer', minimum: 1 }, run_id: { type: 'integer' }, claim: { type: 'string' } } } },
-  { name: 'propose_content_instructions', description: 'Propose new full text for one instruction. Waits for the owner in the panel; live text unchanged.', inputSchema: { type: 'object', required: ['key', 'body'], properties: { key: { type: 'string' }, body: { type: 'string' }, note: { type: 'string' } } } },
-  { name: 'submit_blog_article', description: 'Hand over the finished article of your run: BOTH languages under ONE slug as langs.ar/langs.en {fields, body}. Checked, then published at its time or sent for approval.', inputSchema: { type: 'object', required: ['run_id', 'claim', 'slug'], properties: { run_id: { type: 'integer' }, claim: { type: 'string' }, slug: { type: 'string' }, langs: { type: 'object' } } } },
-  { name: 'submit_social_posts', description: 'Hand over finished posts of your run. Checked, then scheduled through this business Buffer account or sent for approval. All or nothing.', inputSchema: { type: 'object', required: ['run_id', 'claim', 'posts'], properties: { run_id: { type: 'integer' }, claim: { type: 'string' }, posts: { type: 'array', items: { type: 'object' } } } } },
-  { name: 'submit_article_edit', description: 'Hand over an article edit a person asked for. Saved as a proposal; nothing changes until accepted in the panel.', inputSchema: { type: 'object', required: ['run_id', 'claim', 'edits'], properties: { run_id: { type: 'integer' }, claim: { type: 'string' }, edits: { type: 'array', items: { type: 'object' } } } } },
-  { name: 'complete_content_run', description: 'Close your run with a short Arabic report. status failed with the reason when it could not be finished.', inputSchema: { type: 'object', required: ['run_id', 'claim', 'status', 'report'], properties: { run_id: { type: 'integer' }, claim: { type: 'string' }, status: { type: 'string', enum: ['done', 'failed'] }, report: { type: 'string' } } } },
-  { name: 'approve_content_item', description: 'Pass on the owner explicit approval of a review item. Only when chat approval is on for the section and never for your own open run.', inputSchema: { type: 'object', required: ['item'], properties: { item: { type: 'integer' } } } },
-  { name: 'get_marketing_knowledge', description: 'This business knowledge base. Only status=approved entries are facts.', inputSchema: { type: 'object', properties: { kind: { type: 'string' }, status: { type: 'string' }, lang: { type: 'string' }, q: { type: 'string' }, key: { type: 'string' } } } },
-  { name: 'propose_knowledge_entry', description: 'Add/edit a knowledge entry of this business. Saved as needs_confirmation until a person approves it.', inputSchema: { type: 'object', required: ['key', 'kind', 'title'], properties: { key: { type: 'string' }, kind: { type: 'string' }, lang: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, data: { type: 'object' }, source: { type: 'string' } } } },
-];
+const TENANT_MCP_TOOLS = MCP_TOOLS.TENANT_MCP_TOOLS;
 async function tenantMcpCall(tenant, token, ent, name, args = {}) {
   const tid = tenant.id;
+  // Scope + plan enforcement from the catalogue table: a read-only token
+  // cannot write, a content token cannot design, and a tool whose module
+  // left the plan answers upgrade_required — same as tools/list filtering.
+  const meta = MCP_TOOLS.metaOf(name);
+  if (!meta) S.fail(404, `unknown tool: ${name}`, 'unknown_tool');
+  if (!(token.scopes || []).includes(meta.scope)) {
+    S.fail(403, `this token lacks the ${meta.scope} scope; create a token with a wider permission preset`, 'forbidden_scope');
+  }
+  if (!MCP_TOOLS.moduleEnabled(ent, meta.modules)) {
+    S.assertModule(ent, meta.modules[0]);
+  }
   const limit = Math.min(100, Math.max(1, parseInt(args.limit, 10) || 20));
   switch (name) {
     case 'get_overview': {
@@ -918,6 +910,9 @@ async function tenantMcpCall(tenant, token, ent, name, args = {}) {
         [tid, title, slug, S.clean(args.excerpt_ar, 600),
          { body_ar: S.clean(args.body_ar, 60000) || '', excerpt_ar: S.clean(args.excerpt_ar, 600) || '' },
          `mcp:${token.name}`])).rows[0];
+      await S.auditSaas({ query }, `mcp:${token.name}`, tid, 'mcp.create_blog_draft',
+        { entity_type: 'content_item', entity_id: row.id,
+          after: { title: row.title, slug: row.slug, status: 'draft' } });
       return { ok: true, item: { id: Number(row.id), title: row.title, slug: row.slug, status: 'draft' } };
     }
     case 'get_design_guide': {
@@ -946,8 +941,7 @@ async function tenantMcpCall(tenant, token, ent, name, args = {}) {
     case 'set_page_design': case 'set_background': case 'set_hero_media':
     case 'set_header_design': case 'set_motion': {
       S.assertModule(ent, 'design');
-      const scopes = token.scopes || [];
-      if (!scopes.includes('design.write') && !scopes.includes('content.write')) {
+      if (!(token.scopes || []).includes('design.write')) {
         S.fail(403, 'this token cannot design; create a token with design.write scope', 'forbidden_scope');
       }
       const actor = `mcp:${token.name}`;
@@ -976,9 +970,11 @@ async function tenantMcpCall(tenant, token, ent, name, args = {}) {
       const SC = require('../content/scope');
       await SC.ensureTenantContent({ query }, tid);
       const scopes = token.scopes || [];
-      const write = scopes.includes('content.write');
-      const perms = ['content.read', 'knowledge.read'];
-      if (write) perms.push('content.write', 'knowledge.write', 'content.approve');
+      const perms = [];
+      if (scopes.includes('read')) perms.push('content.read', 'knowledge.read');
+      if (scopes.includes('content.write')) {
+        perms.push('content.write', 'knowledge.write', 'content.approve');
+      }
       const a = { type: 'api_token', id: `tenant-token:${token.id}`, tokenId: Number(token.id),
         label: `mcp:${token.name}`, channel: 'tenant-mcp', roles: [],
         permissions: new Set(perms), tenant_id: Number(tid), tenantAudit: true };
@@ -1008,14 +1004,15 @@ async function tenantMcpCall(tenant, token, ent, name, args = {}) {
       S.fail(404, `unknown tool: ${name}`, 'unknown_tool');
   }
 }
-router.post('/mcp/tenant', rateLimit({ windowMs: 60e3, max: 120 }), asyncH(async (req, res) => {
+const tenantMcpLimit = rateLimit({ windowMs: 60e3, max: 120 });
+async function tenantMcpHandler(req, res, pathToken) {
   const rpc = req.body || {};
   const id = rpc.id === undefined ? null : rpc.id;
   const reply = (result) => res.json({ jsonrpc: '2.0', id, result });
   const rpcError = (code, message, data) =>
     res.json({ jsonrpc: '2.0', id, error: { code, message, ...(data ? { data } : {}) } });
   const bearer = (/^Bearer\s+(.+)$/i.exec(req.get('authorization') || '') || [])[1];
-  const auth = await ACC.tenantByApiToken(bearer).catch(() => null);
+  const auth = await ACC.tenantByApiToken(pathToken || bearer).catch(() => null);
   if (!auth) return res.status(401).json({ jsonrpc: '2.0', id,
     error: { code: -32001, message: 'a valid tenant assistant token is required' } });
   const { tenant, token } = auth;
@@ -1031,10 +1028,12 @@ router.post('/mcp/tenant', rateLimit({ windowMs: 60e3, max: 120 }), asyncH(async
     if (rpc.method === 'initialize') {
       return reply({ protocolVersion: '2024-11-05', capabilities: { tools: {} },
         serverInfo: { name: 'nx-orbit-tenant', version: '1.0.0' },
-        instructions: `Assistant connection for ${tenant.name} (orbit.nx.sa/${tenant.slug}). All data is scoped to this business.` });
+        instructions: `Assistant connection for ${tenant.name} (orbit.nx.sa/${tenant.slug}). All data is scoped to this business. Token preset: ${token.preset}.` });
     }
     if (rpc.method === 'notifications/initialized' || rpc.method === 'ping') return reply({});
-    if (rpc.method === 'tools/list') return reply({ tools: TENANT_MCP_TOOLS });
+    if (rpc.method === 'tools/list') {
+      return reply({ tools: MCP_TOOLS.visibleTools(token.scopes, ent) });
+    }
     if (rpc.method === 'tools/call') {
       const params = rpc.params || {};
       const out = await tenantMcpCall(tenant, token, ent, params.name, params.arguments || {});
@@ -1046,6 +1045,13 @@ router.post('/mcp/tenant', rateLimit({ windowMs: 60e3, max: 120 }), asyncH(async
     return reply({ content: [{ type: 'text', text: e.message || 'tool failed' }],
       isError: true, ...(e.code ? { code: e.code } : {}) });
   }
-}));
+}
+router.post('/mcp/tenant', tenantMcpLimit, asyncH(async (req, res) =>
+  tenantMcpHandler(req, res, null)));
+// Connector-link form (admin parity): POST /mcp/tenant/<token> for
+// assistants that take a single URL. Same token, isolation and scopes as
+// the Bearer form; the link is a password and is shown once at creation.
+router.post('/mcp/tenant/:token', tenantMcpLimit, asyncH(async (req, res) =>
+  tenantMcpHandler(req, res, req.params.token)));
 
 module.exports = router;

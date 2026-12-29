@@ -319,18 +319,57 @@ function assertLimit(ent, usage, key) {
       { limit: key, used: Number(usage[key] || 0), max: Number(limit) });
   }
 }
-async function auditSaas(db, actor, tenantId, action, detail = {}) {
-  await db.query('INSERT INTO saas_audit(actor, tenant_id, action, detail) VALUES ($1,$2,$3,$4)',
-    [String(actor || 'system').slice(0, 200), tenantId || null, action, detail]);
+/* One writer for saas_audit (migration 091): the legacy detail JSON is kept
+ * whole for back-compat, and channel/entity_type/entity_id/before/after/meta
+ * are filled from opts or from the same keys inside detail, so every caller
+ * (panel, MCP, billing, super-admin) lands in the admin audit shape. Channel
+ * derives from the actor when unstated: mcp:* is the tenant assistant,
+ * tenant:* the tenant panel, anything else the platform admin/system. */
+async function auditSaas(db, actor, tenantId, action, detail = {}, opts = {}) {
+  const who = String(actor || 'system').slice(0, 200);
+  const d = detail && typeof detail === 'object' ? detail : { value: detail };
+  const channel = opts.channel || d.channel
+    || (who.startsWith('mcp:') ? 'tenant-mcp'
+      : who.startsWith('tenant:') ? 'tenant-panel' : 'admin');
+  const entityType = opts.entityType || opts.entity_type || d.entity_type || null;
+  const entityId = opts.entityId ?? opts.entity_id ?? d.entity_id ?? null;
+  const before = opts.before !== undefined ? opts.before
+    : (d.before !== undefined ? d.before : null);
+  const after = opts.after !== undefined ? opts.after
+    : (d.after !== undefined ? d.after : null);
+  const meta = opts.meta || Object.fromEntries(Object.entries(d)
+    .filter(([k]) => !['channel', 'entity_type', 'entity_id', 'before', 'after'].includes(k)));
+  await db.query(
+    `INSERT INTO saas_audit(actor, tenant_id, action, detail, channel, entity_type, entity_id, before, after, meta)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    [who, tenantId || null, action, d, channel, entityType,
+     entityId == null ? null : String(entityId), before, after, meta]);
 }
 
 // ---------- tenant auth ----------
-async function newSession(db, userId, days = SESSION_DAYS) {
+async function newSession(db, userId, days = SESSION_DAYS, userAgent = null) {
   const token = crypto.randomBytes(32).toString('hex');
-  await db.query(`INSERT INTO saas_tenant_sessions(token_hash, tenant_user_id, expires_at)
-    VALUES ($1,$2, now() + make_interval(days => $3))`,
-  [sha256(token), userId, Math.min(90, Math.max(1, days))]);
+  await db.query(`INSERT INTO saas_tenant_sessions(token_hash, tenant_user_id, expires_at, user_agent)
+    VALUES ($1,$2, now() + make_interval(days => $3), $4)`,
+  [sha256(token), userId, Math.min(90, Math.max(1, days)),
+   userAgent ? String(userAgent).slice(0, 300) : null]);
   return token;
+}
+/* Tenant security policy (settings.security, written by
+ * PUT /api/app/settings/security): session idle timeout + login lock.
+ * Same defaults/limits as the platform policy; no tenant 2FA yet. */
+function tenantSecurityPolicy(settings) {
+  const sec = (settings && settings.security) || {};
+  const out = { idle_minutes: 720, lock_after: 5, lock_minutes: 15 };
+  if (sec.idle_minutes == null && sec.session_hours != null) {
+    out.idle_minutes = Math.min(10080, Math.max(15, Number(sec.session_hours) * 60 || 720));
+  }
+  const lim = { idle_minutes: [15, 10080], lock_after: [3, 20], lock_minutes: [1, 1440] };
+  for (const k of Object.keys(lim)) {
+    const n = parseInt(sec[k], 10);
+    if (Number.isInteger(n)) out[k] = Math.min(lim[k][1], Math.max(lim[k][0], n));
+  }
+  return out;
 }
 async function defaultPlan(db = { query }) {
   return (await db.query(
@@ -366,7 +405,7 @@ async function registerTenant(input = {}) {
         `INSERT INTO saas_tenant_users(tenant_id, email, password_hash, name, role)
          VALUES ($1,$2,$3,$4,'owner') RETURNING *`, [tenant.id, email, hash, name])).rows[0];
       await require('../content/scope').ensureTenantContent(db, tenant.id);
-      const token = await newSession(db, user.id, input.remember ? 60 : SESSION_DAYS);
+      const token = await newSession(db, user.id, input.remember ? 60 : SESSION_DAYS, input._ua);
       await auditSaas(db, `tenant:${email}`, tenant.id, 'tenant.register',
         { slug, plan: plan ? plan.slug : null, trial_days: TRIAL_DAYS, activity });
       return { tenant, user, token };
@@ -381,7 +420,8 @@ async function loginTenant(input = {}) {
   const password = String(input.password || '');
   const slug = input.slug ? String(input.slug).trim().toLowerCase() : null;
   const rows = (await query(
-    `SELECT u.*, t.slug AS tenant_slug FROM saas_tenant_users u
+    `SELECT u.*, t.slug AS tenant_slug, t.settings AS tenant_settings
+       FROM saas_tenant_users u
        JOIN saas_tenants t ON t.id = u.tenant_id
       WHERE lower(u.email)=$1 AND u.status='active' ${slug ? 'AND t.slug=$2' : ''}
       ORDER BY u.id LIMIT 10`, slug ? [email, slug] : [email])).rows;
@@ -392,15 +432,35 @@ async function loginTenant(input = {}) {
   for (const u of rows) {
     if (await verifyPassword(password, u.password_hash).catch(() => false)) matches.push(u);
   }
-  if (!matches.length) fail(401, 'email or password is incorrect', 'bad_credentials');
+  if (!matches.length) {
+    // Failed attempt: count it per candidate and lock per that tenant's
+    // own policy (lock_after failures -> lock_minutes, doubling).
+    for (const u of rows) {
+      const pol = tenantSecurityPolicy(u.tenant_settings);
+      const failures = Number(u.failed_logins || 0) + 1;
+      const lockMins = SEC.lockMinutesFor(failures, pol);
+      await query(
+        `UPDATE saas_tenant_users SET failed_logins=$2,
+           locked_until=CASE WHEN $3::int > 0
+             THEN now() + make_interval(mins => $3::int) ELSE locked_until END
+         WHERE id=$1`, [u.id, failures, lockMins]).catch(() => null);
+    }
+    fail(401, 'email or password is incorrect', 'bad_credentials');
+  }
   if (matches.length > 1) {
     fail(409, 'this email belongs to more than one business; send its slug to sign in',
       'tenant_required', { slugs: matches.map(m => m.tenant_slug) });
   }
   const user = matches[0];
+  if (user.locked_until && new Date(user.locked_until) > new Date()) {
+    fail(423, 'this account is temporarily locked after failed sign-in attempts; try again later or ask the business owner to unlock it',
+      'account_locked', { locked_until: user.locked_until });
+  }
   const token = await tx(async (db) => {
-    await db.query('UPDATE saas_tenant_users SET last_login_at=now() WHERE id=$1', [user.id]);
-    return newSession(db, user.id, input.remember ? 60 : SESSION_DAYS);
+    await db.query(
+      `UPDATE saas_tenant_users SET last_login_at=now(), failed_logins=0,
+         locked_until=NULL WHERE id=$1`, [user.id]);
+    return newSession(db, user.id, input.remember ? 60 : SESSION_DAYS, input._ua);
   });
   const tenant = await tenantById(user.tenant_id);
   return { tenant, user, token };
@@ -411,6 +471,7 @@ async function tenantBySession(token) {
   if (!token) return null;
   const row = (await query(
     `SELECT u.id AS user_id, u.tenant_id, u.email, u.name, u.role, u.status AS user_status,
+            s.last_seen_at AS session_last_seen_at,
             t.*
        FROM saas_tenant_sessions s
        JOIN saas_tenant_users u ON u.id = s.tenant_user_id
@@ -418,6 +479,20 @@ async function tenantBySession(token) {
       WHERE s.token_hash=$1 AND s.expires_at > now() AND u.status='active'`,
     [sha256(token)])).rows[0];
   if (!row) return null;
+  // Idle timeout from the tenant's security policy: a session unused for
+  // longer than idle_minutes ends, however far its absolute expiry is.
+  const idleMs = tenantSecurityPolicy(row.settings).idle_minutes * 60e3;
+  const lastSeen = row.session_last_seen_at
+    ? new Date(row.session_last_seen_at).getTime() : Date.now();
+  if (Date.now() - lastSeen > idleMs) {
+    await query('DELETE FROM saas_tenant_sessions WHERE token_hash=$1',
+      [sha256(token)]).catch(() => null);
+    return null;
+  }
+  if (Date.now() - lastSeen > 60e3) {
+    await query('UPDATE saas_tenant_sessions SET last_seen_at=now() WHERE token_hash=$1',
+      [sha256(token)]).catch(() => null);
+  }
   const tenant = { id: row.id, slug: row.slug, name: row.name, owner_email: row.owner_email,
     activity: row.activity, custom_domain: row.custom_domain,
     domain_status: row.domain_status, domain_verified_at: row.domain_verified_at,
@@ -447,4 +522,4 @@ module.exports = { MODULES, MODULE_KEYS, LIMIT_KEYS, KIND_MODULE, RESERVED_SLUGS
   presentTenant, presentPlan, presentUser, tenantById, tenantBySlug, platformTenant,
   resolveTenantByHost, resolvePublicTenant, entitlementsFor, usageFor,
   assertModule, assertLimit, auditSaas, defaultPlan, newSession,
-  registerTenant, loginTenant, tenantBySession, logoutTenant, mePayload };
+  registerTenant, loginTenant, tenantBySession, logoutTenant, mePayload, tenantSecurityPolicy };

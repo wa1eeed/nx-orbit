@@ -163,7 +163,7 @@ async function ensureRules() {
   await query(`INSERT INTO notification_rules(event_type, channel, roles) VALUES
     ('health.problem', 'in_app', ARRAY['super_admin', 'marketing_manager']),
     ('health.problem', 'email', ARRAY['super_admin'])
-    ON CONFLICT (event_type, channel) DO NOTHING`);
+    ON CONFLICT (event_type, channel) WHERE tenant_id IS NULL DO NOTHING`);
 }
 
 const riyadhDay = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(d);

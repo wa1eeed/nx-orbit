@@ -16,10 +16,20 @@ const { requirePerm } = require('../../core/actor');
 const { audit } = require('../../core/audit');
 const { on } = require('../../core/events');
 const { HttpError } = require('../../lib/http');
+const { seal, open } = require('../../core/secrets');
 
 const fail = (s, m, c = 'bad_request') => { throw new HttpError(s, m, c); };
-const EVENTS = ['lead.created', 'referral.registered', 'referral.successful', 'affiliate.registered', 'affiliate.approved', 'affiliate.reactivated', 'affiliate.suspended', 'affiliate.rejected', 'affiliate.closed',
+const EVENTS = ['lead.created', 'request.received', 'inquiry.created', 'order.created', 'order.paid', 'booking.created',
+  'referral.registered', 'referral.successful', 'affiliate.registered', 'affiliate.approved', 'affiliate.reactivated', 'affiliate.suspended', 'affiliate.rejected', 'affiliate.closed',
   'payment.recorded', 'commission.created', 'payout.recorded', 'withdrawal.requested', 'withdrawal.approved', 'withdrawal.rejected', 'withdrawal.paid', 'withdrawal.cancelled', 'landing_page.published', 'campaign.activated', 'campaign.expired'];
+// Events a tenant endpoint may subscribe to: every one is emitted with
+// payload.tenant_id stamped, so delivery can scope strictly to that
+// business. Platform-only events (landing pages, affiliate lifecycle of
+// the platform program) stay admin-only.
+const TENANT_EVENTS = ['lead.created', 'request.received', 'inquiry.created', 'order.created', 'order.paid',
+  'booking.created', 'referral.registered', 'referral.successful', 'payment.recorded', 'commission.created',
+  'payout.recorded', 'withdrawal.requested', 'withdrawal.approved', 'withdrawal.rejected', 'withdrawal.paid',
+  'withdrawal.cancelled'];
 const TIMEOUT_MS = 8000;
 
 function privateIp(ip) {
@@ -49,17 +59,41 @@ const _setUrlCheck = (fn) => { urlCheck = fn || checkUrl; };
 
 const present = (e) => ({ id: Number(e.id), name: e.name, url: e.url, events: e.events, active: e.active, created_by: e.created_by, created_at: e.created_at, updated_at: e.updated_at,
   ...(e.sent != null ? { sent: Number(e.sent), failed: Number(e.failed) } : {}) });
+/* Signing secret at rest (092): sealed in secret_sealed; a legacy plaintext
+ * row is sealed and cleared on first touch (boot sweep below, delivery,
+ * test) so plaintext never survives migration. */
+async function secretOf(ep, db = { query }) {
+  if (ep.secret_sealed) return open(ep.secret_sealed);
+  if (ep.secret) {
+    const sealed = seal(ep.secret);
+    await db.query('UPDATE webhook_endpoints SET secret_sealed=$2, secret=NULL WHERE id=$1 AND secret IS NOT NULL',
+      [ep.id, sealed]).catch(() => {});
+    ep.secret_sealed = sealed; ep.secret = null;
+    return open(sealed);
+  }
+  return null;
+}
+async function sealPlainSecrets() {
+  const { rows } = await query(
+    'SELECT id, secret FROM webhook_endpoints WHERE secret IS NOT NULL AND secret_sealed IS NULL LIMIT 500')
+    .catch(() => ({ rows: [] }));
+  for (const r of rows) await secretOf(r).catch(() => null);
+  return rows.length;
+}
+// Admin endpoints are platform-only: tenant_id NULL. A tenant's endpoint
+// is never listed, edited, tested or deleted from the platform admin.
+const PLATFORM_ONLY = 'tenant_id IS NULL';
 async function listEndpoints(actor) {
   requirePerm(actor, 'integrations.manage');
   const { rows } = await query(`SELECT e.*, (SELECT count(*) FROM webhook_deliveries d WHERE d.endpoint_id=e.id AND d.status='sent') AS sent,
-    (SELECT count(*) FROM webhook_deliveries d WHERE d.endpoint_id=e.id AND d.status='failed') AS failed FROM webhook_endpoints e ORDER BY e.id`);
+    (SELECT count(*) FROM webhook_deliveries d WHERE d.endpoint_id=e.id AND d.status='failed') AS failed FROM webhook_endpoints e WHERE e.${PLATFORM_ONLY} ORDER BY e.id`);
   return { items: rows.map(present), events: EVENTS };
 }
 async function saveEndpoint(actor, id, input = {}) {
   requirePerm(actor, 'integrations.manage');
   const name = String(input.name || '').trim().slice(0, 120);
   return tx(async (db) => {
-    const prev = id ? (await db.query('SELECT * FROM webhook_endpoints WHERE id=$1', [Number(id) || 0])).rows[0] : null;
+    const prev = id ? (await db.query(`SELECT * FROM webhook_endpoints WHERE id=$1 AND ${PLATFORM_ONLY}`, [Number(id) || 0])).rows[0] : null;
     if (id && !prev) fail(404, 'endpoint not found', 'not_found');
     const next = { name: name || (prev && prev.name), url: input.url !== undefined ? await urlCheck(input.url) : prev && prev.url,
       events: input.events !== undefined ? [...new Set((input.events || []).map(String))] : prev && prev.events, active: input.active !== undefined ? !!input.active : prev ? prev.active : true };
@@ -70,12 +104,14 @@ async function saveEndpoint(actor, id, input = {}) {
     let secret = null; let row;
     if (prev) {
       if (input.rotate_secret) secret = 'whsec_' + crypto.randomBytes(24).toString('base64url');
-      row = (await db.query(`UPDATE webhook_endpoints SET name=$2, url=$3, events=$4, active=$5, secret=COALESCE($6, secret), updated_at=now() WHERE id=$1 RETURNING *`,
-        [prev.id, next.name, next.url, next.events, next.active, secret])).rows[0];
+      row = (await db.query(`UPDATE webhook_endpoints SET name=$2, url=$3, events=$4, active=$5,
+          secret_sealed=COALESCE($6, secret_sealed), secret=CASE WHEN $6 IS NULL THEN secret ELSE NULL END,
+          updated_at=now() WHERE id=$1 AND ${PLATFORM_ONLY} RETURNING *`,
+        [prev.id, next.name, next.url, next.events, next.active, secret ? seal(secret) : null])).rows[0];
     } else {
       secret = 'whsec_' + crypto.randomBytes(24).toString('base64url');
-      row = (await db.query(`INSERT INTO webhook_endpoints(name, url, secret, events, active, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-        [next.name, next.url, secret, next.events, next.active, actor.label])).rows[0];
+      row = (await db.query(`INSERT INTO webhook_endpoints(name, url, secret, secret_sealed, events, active, created_by) VALUES ($1,$2,NULL,$3,$4,$5,$6) RETURNING *`,
+        [next.name, next.url, seal(secret), next.events, next.active, actor.label])).rows[0];
     }
     await audit(db, actor, prev ? 'webhook.update' : 'webhook.create', { entityType: 'webhook_endpoint', entityId: row.id, before: prev && { url: prev.url, events: prev.events, active: prev.active }, after: { ...next, secret_rotated: !!secret } });
     // the secret is returned once (creation / rotation) and never again
@@ -85,7 +121,7 @@ async function saveEndpoint(actor, id, input = {}) {
 async function deleteEndpoint(actor, id) {
   requirePerm(actor, 'integrations.manage');
   return tx(async (db) => {
-    const e = (await db.query('DELETE FROM webhook_endpoints WHERE id=$1 RETURNING *', [Number(id) || 0])).rows[0];
+    const e = (await db.query(`DELETE FROM webhook_endpoints WHERE id=$1 AND ${PLATFORM_ONLY} RETURNING *`, [Number(id) || 0])).rows[0];
     if (!e) fail(404, 'endpoint not found', 'not_found');
     await audit(db, actor, 'webhook.delete', { entityType: 'webhook_endpoint', entityId: e.id, before: { url: e.url, events: e.events } });
     return { ok: true };
@@ -93,7 +129,9 @@ async function deleteEndpoint(actor, id) {
 }
 async function listDeliveries(actor, id) {
   requirePerm(actor, 'integrations.manage');
-  const { rows } = await query(`SELECT id, event_id, event_type, status, attempts, response_code, last_error, sent_at, created_at FROM webhook_deliveries WHERE endpoint_id=$1 ORDER BY id DESC LIMIT 100`, [Number(id) || 0]);
+  const ep = (await query(`SELECT id FROM webhook_endpoints WHERE id=$1 AND ${PLATFORM_ONLY}`, [Number(id) || 0])).rows[0];
+  if (!ep) fail(404, 'endpoint not found', 'not_found');
+  const { rows } = await query(`SELECT id, event_id, event_type, status, attempts, response_code, last_error, sent_at, created_at FROM webhook_deliveries WHERE endpoint_id=$1 ORDER BY id DESC LIMIT 100`, [ep.id]);
   return { items: rows.map(r => ({ ...r, id: Number(r.id) })) };
 }
 
@@ -106,12 +144,28 @@ async function post(endpoint, ev) {
   const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try {
     const r = await fetch(endpoint.url, { method: 'POST', redirect: 'manual', signal: ctl.signal,
-      headers: { 'content-type': 'application/json', 'user-agent': 'NX-Hub-Webhooks/1', 'x-nx-event': ev.type, 'x-nx-delivery': String(ev.id), 'x-nx-signature': sign(endpoint.secret, body) }, body });
+      headers: { 'content-type': 'application/json', 'user-agent': 'NX-Hub-Webhooks/1', 'x-nx-event': ev.type, 'x-nx-delivery': String(ev.id), 'x-nx-signature': sign(await secretOf(endpoint), body) }, body });
     return { ok: r.status >= 200 && r.status < 300, code: r.status };
   } catch (e) { return { ok: false, code: null, error: e.name === 'AbortError' ? 'timeout' : e.message }; } finally { clearTimeout(timer); }
 }
+let platformIdCache = null;
+async function platformTenantId() {
+  if (platformIdCache) return platformIdCache;
+  const r = (await query("SELECT id FROM saas_tenants WHERE slug='orbit'").catch(() => ({ rows: [] }))).rows[0];
+  platformIdCache = r ? Number(r.id) : null;
+  return platformIdCache;
+}
 async function deliver(ev) {
-  const eps = (await query(`SELECT * FROM webhook_endpoints WHERE active AND $1 = ANY(events)`, [ev.type])).rows;
+  // Tenant isolation: an event stamped with tenant_id reaches only that
+  // tenant's endpoints (the platform tenant's own events reach platform
+  // endpoints, tenant_id NULL); an unstamped platform event reaches only
+  // platform endpoints. No endpoint ever sees another business's event.
+  const evTenant = ev.payload && ev.payload.tenant_id != null ? Number(ev.payload.tenant_id) : null;
+  const platformId = await platformTenantId();
+  const eps = (await query(`SELECT * FROM webhook_endpoints WHERE active AND $1 = ANY(events)
+      AND (($2::bigint IS NULL AND tenant_id IS NULL)
+        OR ($2::bigint IS NOT NULL AND (tenant_id=$2 OR ($2=$3::bigint AND tenant_id IS NULL))))`,
+    [ev.type, evTenant, platformId])).rows;
   let failed = null;
   for (const ep of eps) {
     const d = (await query(`INSERT INTO webhook_deliveries(endpoint_id, event_id, event_type) VALUES ($1,$2,$3) ON CONFLICT (endpoint_id, event_id) DO UPDATE SET attempts=webhook_deliveries.attempts RETURNING *`, [ep.id, ev.id, ev.type])).rows[0];
@@ -127,9 +181,12 @@ for (const t of EVENTS) on(t, 'webhooks', deliver);
 
 async function sendTest(actor, id) {
   requirePerm(actor, 'integrations.manage');
-  const ep = (await query('SELECT * FROM webhook_endpoints WHERE id=$1', [Number(id) || 0])).rows[0];
+  const ep = (await query(`SELECT * FROM webhook_endpoints WHERE id=$1 AND ${PLATFORM_ONLY}`, [Number(id) || 0])).rows[0];
   if (!ep) fail(404, 'endpoint not found', 'not_found');
   const r = await post(ep, { id: crypto.randomUUID(), type: 'test.ping', created_at: new Date().toISOString(), payload: { message: 'NX Hub webhook test' } });
   return { ok: r.ok, response_code: r.code || null, error: r.ok ? null : r.error || `HTTP ${r.code}` };
 }
-module.exports = { EVENTS, listEndpoints, saveEndpoint, deleteEndpoint, listDeliveries, sendTest, sign, privateIp, checkUrl, _setUrlCheck };
+// Boot sweep: seal any legacy plaintext webhook secret (092). Fire and
+// forget; delivery/test also seal on touch, so a missed sweep is safe.
+sealPlainSecrets().catch(() => {});
+module.exports = { EVENTS, TENANT_EVENTS, listEndpoints, saveEndpoint, deleteEndpoint, listDeliveries, sendTest, sign, privateIp, checkUrl, _setUrlCheck, secretOf, sealPlainSecrets, post, deliver, present };

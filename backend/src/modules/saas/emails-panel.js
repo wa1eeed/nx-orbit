@@ -63,7 +63,10 @@ async function senderOf(tenant) {
   const em = s.email || {};
   await mailer.effective().catch(() => null);
   const st = mailer.status();
-  const addr = (/<([^>]+)>/.exec(st.from || '') || [])[1]
+  const savedFrom = em.customer_from || em.from || '';
+  const addr = (/<([^>]+)>/.exec(savedFrom) || [])[1]
+    || (emailOk(savedFrom) ? savedFrom.trim() : null)
+    || (/<([^>]+)>/.exec(st.from || '') || [])[1]
     || (emailOk(st.from) ? st.from.trim() : null);
   const name = S.clean(em.sender_name, 120) || (tenant && tenant.name) || 'NX Orbit';
   const replyTo = [em.reply_to, s.contact_email, tenant && tenant.owner_email]

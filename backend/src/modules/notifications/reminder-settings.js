@@ -40,8 +40,7 @@ function normalise(raw = {}) {
 async function getReminderSettings(db = { query }) {
   return normalise(await getSetting(db, 'hub_reminders'));
 }
-async function saveReminderSettings(actor, input = {}) {
-  requirePerm(actor, 'notifications.manage');
+function validate(input = {}) {
   const next = { enabled: input.enabled !== false };
   for (const [k, [lo, hi]] of Object.entries(RANGES)) {
     const n = Number(input[k]);
@@ -49,6 +48,11 @@ async function saveReminderSettings(actor, input = {}) {
       fail(400, `${k} must be an integer between ${lo} and ${hi}`, 'bad_request');
     next[k] = n;
   }
+  return next;
+}
+async function saveReminderSettings(actor, input = {}) {
+  requirePerm(actor, 'notifications.manage');
+  const next = validate(input);
   return tx(async (db) => {
     const before = await getReminderSettings(db);
     await putSetting(db, 'hub_reminders', next);
@@ -80,4 +84,32 @@ async function canRemind(db, type, aggregateId, anchor, now, settings) {
   }
   return true;
 }
-module.exports = { DEFAULTS, RANGES, normalise, getReminderSettings, saveReminderSettings, canRemind };
+/* Per-tenant reminder settings (migration 091): a business edits its own
+ * stale thresholds from its panel; NULL on the tenant row means "follow the
+ * platform settings", so existing tenants keep today's behaviour until they
+ * save their own. The lead/request stale producers read these per record. */
+async function getTenantReminderSettings(tenantId, db = { query }) {
+  const row = (await db.query(
+    'SELECT notification_reminder_settings FROM saas_tenants WHERE id=$1',
+    [Number(tenantId) || 0])).rows[0];
+  if (row && row.notification_reminder_settings) {
+    return normalise(row.notification_reminder_settings);
+  }
+  return getReminderSettings(db);
+}
+async function saveTenantReminderSettings(tenantId, actorLabel, input = {}) {
+  const next = validate(input);
+  return tx(async (db) => {
+    const before = await getTenantReminderSettings(tenantId, db);
+    const row = (await db.query(
+      `UPDATE saas_tenants SET notification_reminder_settings=$2, updated_at=now()
+        WHERE id=$1 RETURNING id`, [Number(tenantId) || 0, next])).rows[0];
+    if (!row) fail(404, 'tenant not found', 'not_found');
+    await require('../saas/service').auditSaas(db, actorLabel, tenantId,
+      'notification_reminder_settings.save',
+      { entity_type: 'settings', entity_id: 'notification_reminders', before, after: next });
+    return next;
+  });
+}
+module.exports = { DEFAULTS, RANGES, normalise, validate, getReminderSettings,
+  saveReminderSettings, getTenantReminderSettings, saveTenantReminderSettings, canRemind };
