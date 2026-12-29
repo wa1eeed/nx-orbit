@@ -4394,16 +4394,20 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
       list.program_url ? h('a', { class: 'btn', href: list.program_url, target: '_blank', rel: 'noopener' }, 'صفحة البرنامج العامة') : null,
       can('affiliates.manage') ? h('button', { class: 'btn primary', type: 'button', onclick: () => {
         const name = h('input', { required: true, maxlength: 160 });
+        const email = h('input', { type: 'email', class: 'ltr', maxlength: 160 });
         const phone = h('input', { class: 'ltr', maxlength: 40 });
         const type = h('select', null, Object.entries(ACC).map(([k, l]) => h('option', { value: k }, l)));
         const company = h('input', { maxlength: 160 });
         const country = h('input', { maxlength: 80 });
         const channels = Object.entries(CHL).map(([k, l]) => ({ k, el: h('input', { type: 'checkbox' }), l }));
-        dialog('إضافة مسوق', [fld('الاسم', name, null, true), fld('الجوال', phone),
+        dialog('إضافة مسوق', [fld('الاسم', name, null, true),
+          fld('البريد الإلكتروني (حساب بوابة المسوق)', email, 'به يدخل بوابته بعد اعتمادك؛ تصدر له رابط تعيين كلمة المرور من صفحته'),
+          fld('الجوال', phone),
           h('div', { class: 'grid2' }, fld('النوع', type), fld('الشركة', company)),
           fld('الدولة', country),
           h('div', null, h('div', { class: 'small muted' }, 'القنوات'), channels.map(c => h('label', { class: 'check' }, c.el, h('span', null, c.l))))],
         async () => { const r = await api('POST', '/api/app/affiliates', { display_name: name.value,
+            email: email.value || null,
             phone: phone.value || null, account_type: type.value,
             company_name: company.value || null, country: country.value || null,
             channels: channels.filter(c => c.el.checked).map(c => c.k) });
@@ -4488,6 +4492,57 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
         h('div', { class: 'grid', style: null }, [['النقرات (90 يوما)', a.stats.clicks], ['زوار فريدون', a.stats.unique_visitors], ['ضمن الإسناد الآن', a.stats.active_attributions], ['عملاء مهتمون', a.stats.interested_leads], ['ناجحة', a.stats.successful_referrals], ['التحويل', a.stats.conversion_rate + '%']]
           .map(([l, v]) => h('div', null, h('div', { class: 'small muted' }, l), h('div', { class: 'stat' }, v)))),
         Object.keys(a.touch_outcomes).length ? h('div', { class: 'small muted' }, 'نتائج النقرات: ', Object.entries(a.touch_outcomes).map(([k, v]) => `${TOUCH_AR[k] || k}: ${v}`).join(' · ')) : null)));
+    // Marketer portal account (096): his own sign-in to see his link,
+    // referrals, commissions and payout state. The tenant issues the
+    // one-time activation/reset link here and copies it to him; approval
+    // and suspension above govern whether he can sign in at all.
+    if (a.portal) {
+      const portal = a.portal; const acc = portal.account;
+      const linkSlot = h('div');
+      const issueLink = async () => {
+        let email = null;
+        if (!acc && !a.email) {
+          email = prompt('بريد المسوق لإنشاء حساب بوابته:');
+          if (!email) return;
+        }
+        const r = await act(() => api('POST', `/api/app/affiliates/${id}/portal/link`,
+          email ? { email } : {}), null, out);
+        if (!r) return;
+        clear(linkSlot);
+        linkSlot.appendChild(h('p', { class: 'small muted' },
+          `رابط تعيين كلمة المرور لـ ${r.email} — يظهر مرة واحدة، انسخه وأرسله للمسوق. صالح حتى ${fmtDate(r.expires_at)}، وينتهي بعد أول استخدام.`));
+        linkSlot.appendChild(copyRow(r.url));
+      };
+      main.appendChild(h('div', { class: 'card' }, h('h2', null, 'بوابة المسوق'),
+        h('p', { class: 'small muted' },
+          'حساب دخول خاص بهذا المسوق يرى فيه رابطه وإحالاته وعمولاته وحالة صرفه هو فقط. لا يدخل إلا وهو معتمد نشط، وتعليقه يقطع دخوله فورًا وينهي جلساته.'),
+        h('div', null, 'رابط البوابة: ', h('a', { href: portal.portal_url, target: '_blank', rel: 'noopener', class: 'mono small' }, portal.portal_url)),
+        acc ? h('div', null,
+          h('div', null, 'بريد الدخول: ', h('span', { class: 'mono' }, acc.email),
+            acc.has_password ? ' · كلمة المرور معيّنة' : ' · لم يعيّن كلمة مرور بعد'),
+          h('div', null, 'التحقق بخطوتين: ', acc.mfa_enabled ? 'مفعّل' : 'متوقف',
+            ' · جلسات نشطة: ', num(acc.active_sessions),
+            acc.last_login_at ? ` · آخر دخول ${fmtDate(acc.last_login_at)}` : ' · لم يدخل بعد'),
+          acc.locked ? h('div', { class: 'small' }, `الحساب مقفل مؤقتًا بعد محاولات دخول خاطئة حتى ${fmtDate(acc.locked_until)}.`) : null)
+          : h('p', { class: 'small muted' }, a.email
+            ? 'لا حساب بوابة بعد. أصدر رابط التفعيل فيُنشأ الحساب ببريده المسجل.'
+            : 'لا بريد مسجل لهذا المسوق، فلا حساب بوابة بعد. أصدر رابط التفعيل وأدخل بريده.'),
+        linkSlot,
+        can('affiliates.manage') ? h('div', { class: 'row' },
+          h('button', { class: 'btn sm', type: 'button', onclick: issueLink },
+            acc && acc.has_password ? 'رابط إعادة تعيين كلمة المرور' : 'إصدار رابط تفعيل البوابة'),
+          acc && acc.active_sessions ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+            if (confirm('إنهاء كل جلسات بوابة هذا المسوق الآن؟')
+              && await act(() => api('POST', `/api/app/affiliates/${id}/portal/sessions/end`, {}), 'أُنهيت الجلسات', out)) reload();
+          } }, 'إنهاء جلساته') : null,
+          acc && acc.mfa_enabled ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+            if (confirm('إعادة تعيين التحقق بخطوتين لهذا المسوق؟ سيحتاج تفعيله من جديد، وستنتهي جلساته.')
+              && await act(() => api('POST', `/api/app/affiliates/${id}/portal/mfa-reset`, {}), 'أُعيد تعيين التحقق بخطوتين', out)) reload();
+          } }, 'إعادة تعيين التحقق بخطوتين') : null,
+          acc && acc.locked ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+            if (await act(() => api('POST', `/api/app/affiliates/${id}/portal/unlock`, {}), 'فُك القفل', out)) reload();
+          } }, 'فك قفل الدخول') : null) : null));
+    }
     if (a.pages.length) main.appendChild(finFunnel('الأداء حسب الصفحة',
       a.pages.map(p => [p.slug, p.clicks, `${num(p.leads)} عميل مهتم`])));
     main.append(h('h2', null, 'الإحالات'), referralsTable(a.referrals.map(r => ({ ...r, affiliate_name: a.display_name, affiliate_id: a.id }))));
@@ -4497,7 +4552,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
         .map(([l, v]) => h('div', { class: 'card' }, h('div', { class: 'muted small' }, l), h('div', { class: 'stat' }, moneyEl(v, b.currency)))))) : h('p', { class: 'muted' }, 'لا توجد حركات مالية بعد.'),
       h('a', { class: 'btn sm', href: '#/commissions' }, 'كل العمولات'),
       a.status === 'closed' ? h('p', { class: 'small muted' },
-        'تسوية رصيد المسوق المغلق تتم من «الصرف والسحب» في قسم المالية.') : null);
+        'تسوية رصيد المسوق المغلق تتم من «الصرف والسحب» في قسم المالية.') : '');
     }
     main.appendChild(finSection('الخط الزمني للحالة', 'history', h('div', { class: 'fin-pad' },
       finTimeline(a.history.map(x => ({ at: x.at, ic: x.to_status === 'active' ? 'circle-check' : 'clock',

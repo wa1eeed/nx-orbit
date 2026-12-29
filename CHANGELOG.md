@@ -1,5 +1,50 @@
 # Changelog
 
+## [Unreleased] — 2026-12-30 (tenant marketer portal)
+
+- A tenant's marketer now has their own sign-in at
+  `/{username}/affiliate/portal` (+ `/en`), closing the named parity gap
+  "no marketer portal/login for tenants". They see their own referral
+  link and code, clicks, referrals (reference, interest, stage and money
+  only — never customer name/phone/email/message), commissions, wallet
+  balances, payout details, withdrawal requests and tracking links.
+  Money still moves only through the finance engine on confirmed
+  collected payments; nothing is estimated and no payout is claimed sent.
+- Account lifecycle stays with the tenant: the application form sets the
+  portal password, approval/suspension in the tenant panel govern access,
+  suspension/rejection/closure deletes portal sessions in the same
+  transaction, and the marketer page in the panel issues the one-time
+  activation/reset link (shown once to copy), ends sessions, resets
+  two-factor and unlocks. Manual marketer creation accepts an email.
+- Security mirrors tenant accounts (migration
+  `096_tenant_marketer_portal`): bcrypt password hash, hashed session
+  tokens in an httpOnly SameSite=Strict cookie (`orbit_marketer`),
+  failed-login lockout under the tenant security policy, optional TOTP
+  two-factor with sealed secret, replay protection, hashed single-use
+  recovery codes and a 10-minute pending-MFA session. Isolation is
+  structural: the account carries tenant + profile, every read is keyed
+  by that pair, naming another business answers 404, and platform admin
+  still reads platform marketers only.
+- API: `/api/orbit/marketer/*` (login, mfa, logout, forgot, set-password,
+  me, referrals, commissions, wallet, payout-details, withdrawals
+  + cancel, password, mfa setup/enable/disable/recovery-codes) and
+  tenant-panel `/api/app/affiliates/{id}/portal` (+ link, sessions/end,
+  mfa-reset, unlock). Docs: API.md, openapi.json, DATABASE.md,
+  PANEL-PARITY.md and the generated references updated in the same batch.
+- Tests: `marketer-portal` 9/9 on isolated PostgreSQL (apply → blocked
+  before approval → approve → sign in; cross-business/cross-marketer
+  404s and no customer-identity leak; pending referral pays nothing and
+  cannot be marked paid; payout details/withdrawal/cancel inside his own
+  money; suspension kills the live session; lockout + tenant unlock;
+  one-time activation link; TOTP + recovery code single use; password
+  change ends other sessions). Related suites: marketing/finance parity,
+  final-sweep marketing and tenant separation 32/32. Screenshots:
+  `screenshots/marketer-portal-2026-12-30/` (portal login/dashboard and
+  tenant marketer detail/marketers, 1440 + 390, labelled demo data,
+  zero console errors and zero horizontal overflow; the round also
+  fixed the portal CSP blocking embedded fonts and a stray "null"
+  beside the commissions button on the tenant marketer page).
+
 ## [Unreleased] — 2026-12-30 (last source before purchase, analytical only)
 
 - Owner decision: commission stays with the first referral exactly as
@@ -43,7 +88,9 @@
 ## [Unreleased] — 2026-12-29 (visitor journey + analytics tabs audit)
 
 - Root cause of the duplicated journey rows: tenant storefront recording
-  inserted one `visits` row per page view with no `page_view` events.
+  inserted one `visits` row per page view with no `page_view` events
+  (historical legacy rows merged by migration
+  `095_sessionize_legacy_visits`).
   `recordVisit` now goes through the shared tracking engine (one 30-minute
   session + one `page_view` event per page, bot filter, geo, full UTM);
   the storefront beacon also sends title/`utm_content`/`utm_term`.

@@ -1,0 +1,66 @@
+[
+  {
+    "name": "portal-login",
+    "width": 1440,
+    "url": "/demo-shop/affiliate/portal",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/marketer-portal-2026-12-30/portal-login-1440.png"
+  },
+  {
+    "name": "portal-dashboard",
+    "width": 1440,
+    "url": "/demo-shop/affiliate/portal",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/marketer-portal-2026-12-30/portal-dashboard-1440.png"
+  },
+  {
+    "name": "tenant-marketer-detail",
+    "width": 1440,
+    "url": "/app/#/affiliates/1",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/marketer-portal-2026-12-30/tenant-marketer-detail-1440.png"
+  },
+  {
+    "name": "tenant-marketers",
+    "width": 1440,
+    "url": "/app/#/affiliates",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/marketer-portal-2026-12-30/tenant-marketers-1440.png"
+  },
+  {
+    "name": "portal-login",
+    "width": 390,
+    "url": "/demo-shop/affiliate/portal",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/marketer-portal-2026-12-30/portal-login-390.png"
+  },
+  {
+    "name": "portal-dashboard",
+    "width": 390,
+    "url": "/demo-shop/affiliate/portal",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/marketer-portal-2026-12-30/portal-dashboard-390.png"
+  },
+  {
+    "name": "tenant-marketer-detail",
+    "width": 390,
+    "url": "/app/#/affiliates/1",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/marketer-portal-2026-12-30/tenant-marketer-detail-390.png"
+  },
+  {
+    "name": "tenant-marketers",
+    "width": 390,
+    "url": "/app/#/affiliates",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/marketer-portal-2026-12-30/tenant-marketers-390.png"
+  }
+]

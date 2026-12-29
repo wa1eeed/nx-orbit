@@ -1,6 +1,6 @@
 # API reference
 
-Machine-readable spec: [openapi.json](openapi.json) (OpenAPI 3.0, 255
+Machine-readable spec: [openapi.json](openapi.json) (OpenAPI 3.0, 310
 paths). This page explains auth, conventions and the flows; the spec
 lists every operation.
 
@@ -30,6 +30,7 @@ lists every operation.
 |---|---|
 | Public storefront | none (order access by `ref` + `token`) |
 | Client account | cookie `nx_orbit_client`, valid only for its tenant |
+| Marketer portal `/api/orbit/marketer` | cookie `orbit_marketer`, valid only for its business and only while the marketer is active |
 | Subscriber panel `/api/app` | cookie `orbit_tenant` (login/register/invite-accept set it) |
 | Super admin `/api/hub` | cookie `nx_hub` |
 | MCP `/mcp/tenant` | `Authorization: Bearer orb_tenant_…` |
@@ -152,6 +153,18 @@ Full list with summaries in [openapi.json](openapi.json):
   booking services + slots, tenant blog, inquiries, checkout, subscribe,
   bookings, visit beacon, order status/pay, Tap webhook.
 - **Client** `/api/orbit/auth/*`, `/api/orbit/account`.
+- **Marketer portal** `/api/orbit/marketer/*?tenant={username}` (page at
+  `/{username}/affiliate/portal`, + `/en`): login (+ `mfa` second step),
+  logout, forgot, set-password (one-time link token), me (link, stats,
+  referrals, commissions, wallet, tracking links), referrals,
+  commissions, wallet, payout-details (PUT, IBAN sealed/masked),
+  withdrawals (+ `{id}/cancel`), password, mfa status/setup/enable/
+  disable/recovery-codes. The account is scoped to one business and one
+  marketer profile; naming another business answers 404, a suspended/
+  pending marketer cannot sign in, and referral rows never carry
+  customer name/phone/email/message. The tenant manages the account
+  from `/api/app/affiliates/{id}/portal` (+ `link` one-time activation/
+  reset link shown once, `sessions/end`, `mfa-reset`, `unlock`).
 - **Tenant auth** `/api/saas/*` — plans-public, username-available,
   register, login, logout, me, forgot/reset password, invite accept,
   resolve, billing webhook.

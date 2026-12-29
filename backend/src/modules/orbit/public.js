@@ -141,6 +141,165 @@ router.post('/api/orbit/affiliate/apply', postLimit,
       throw e;
     }
   }));
+// Tenant marketer portal (2026-12-30, migration 096): the marketer of a
+// tenant business signs in at /{username}/affiliate/portal (+ /en) and
+// sees their own link, referrals, commissions and payout state only.
+// Own cookie (orbit_marketer), separate from tenant/client/admin sessions;
+// a session naming another business answers 404. The platform program
+// portal (/affiliate) is a different surface and is not served here.
+const MP_PORTAL = require('../saas/marketer-portal');
+const marketerAuthLimit = rateLimit({ windowMs: 15 * 60e3, max: 30,
+  standardHeaders: true, legacyHeaders: false });
+const setMarketerCookie = (res, token) => res.cookie(MP_PORTAL.COOKIE, token,
+  { httpOnly: true, sameSite: 'strict', secure: config.secureCookies,
+    path: '/', maxAge: MP_PORTAL.SESSION_DAYS * 24 * 3600e3 });
+const portalPageHeaders = { 'Content-Type': 'text/html; charset=utf-8',
+  'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Robots-Tag': 'noindex, nofollow', 'X-Frame-Options': 'DENY',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" };
+function renderMarketerPortal(tenant, lang) {
+  const en = lang === 'en';
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g,
+    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const logo = tenant.branding && tenant.branding.logo_url;
+  const title = en ? 'Marketer portal' : 'بوابة المسوق';
+  return `<!doctype html><html lang="${en ? 'en' : 'ar'}" dir="${en ? 'ltr' : 'rtl'}"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)} · ${esc(tenant.name)}</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="/admin/_a/vendor/fonts.css?v=3">
+<link rel="stylesheet" href="/admin/_a/vendor/tabler.rtl.min.css?v=1.8.2">
+<link rel="stylesheet" href="/admin/_a/admin.css?v=50">
+<link rel="stylesheet" href="/orbit-assets/identity.css?v=6">
+<link rel="stylesheet" href="/orbit-assets/marketer-portal.css?v=1">
+</head><body class="mp-body">
+<div id="mp" data-tenant="${esc(tenant.slug)}" data-business="${esc(tenant.name)}"
+  data-logo="${esc(logo || '')}" data-lang="${en ? 'en' : 'ar'}">
+  <p class="mp-boot">${en ? 'Loading…' : 'جار التحميل…'}</p>
+</div>
+<noscript><p class="mp-boot">${en
+    ? 'Please enable JavaScript to use the marketer portal.'
+    : 'فعّل JavaScript لاستخدام بوابة المسوق.'}</p></noscript>
+<script src="/orbit-assets/marketer-portal.js?v=1" defer></script>
+</body></html>`;
+}
+for (const [suffix, lang] of [['affiliate/portal', 'ar'],
+    ['affiliate/portal/en', 'en']]) {
+  router.get(`/:username/${suffix}`, wrap(async (req, res, next) => {
+    const tenant = await affTenant(req);
+    if (!tenant) return next();
+    res.set(portalPageHeaders).send(renderMarketerPortal(tenant, lang));
+  }));
+}
+const marketerTenant = async (req) => {
+  const tenant = await tenantOf(req);
+  await MP_PORTAL.assertPortalOpen(tenant);
+  return tenant;
+};
+const marketerSession = async (req) => {
+  const tenant = await marketerTenant(req);
+  const token = req.cookies && req.cookies[MP_PORTAL.COOKIE];
+  const session = await MP_PORTAL.bySession(token, tenant);
+  if (!session) {
+    // Signed in to another business: 404, so businesses cannot be probed.
+    const other = await MP_PORTAL.sessionTenantId(token).catch(() => null);
+    if (other && other !== Number(tenant.id)) {
+      return { tenant, session: null, foreign: true };
+    }
+    return { tenant, session: null, foreign: false };
+  }
+  return { tenant, session, foreign: false };
+};
+const marketerGuard = (fn) => wrap(async (req, res) => {
+  const { session, foreign } = await marketerSession(req);
+  if (!session) {
+    return res.status(foreign ? 404 : 401).json({ ok: false,
+      error: foreign ? 'not found' : 'sign in required',
+      code: foreign ? 'not_found' : 'unauthorized' });
+  }
+  req.marketer = session;
+  return fn(req, res);
+});
+const marketerJson = express.json({ limit: '16kb' });
+router.post('/api/orbit/marketer/login', marketerAuthLimit, marketerJson,
+  wrap(async (req, res) => {
+    const tenant = await marketerTenant(req);
+    const out = await MP_PORTAL.login(tenant,
+      { ...(req.body || {}), _ua: req.get('user-agent') });
+    setMarketerCookie(res, out.token);
+    if (out.mfa_required) return res.json({ ok: true, mfa_required: true });
+    const session = await MP_PORTAL.bySession(out.token, tenant);
+    return res.json(await MP_PORTAL.overview(session));
+  }));
+router.post('/api/orbit/marketer/mfa', marketerAuthLimit, marketerJson,
+  wrap(async (req, res) => {
+    const tenant = await marketerTenant(req);
+    const out = await MP_PORTAL.completeMfaLogin(tenant,
+      req.cookies && req.cookies[MP_PORTAL.COOKIE],
+      (req.body || {}).code, req.get('user-agent'));
+    setMarketerCookie(res, out.token);
+    const session = await MP_PORTAL.bySession(out.token, tenant);
+    return res.json(await MP_PORTAL.overview(session));
+  }));
+router.post('/api/orbit/marketer/logout', wrap(async (req, res) => {
+  await MP_PORTAL.logout(req.cookies && req.cookies[MP_PORTAL.COOKIE]);
+  res.clearCookie(MP_PORTAL.COOKIE, { path: '/' });
+  res.json({ ok: true });
+}));
+router.post('/api/orbit/marketer/forgot', marketerAuthLimit, marketerJson,
+  wrap(async (req, res) => {
+    const tenant = await marketerTenant(req);
+    res.json(await MP_PORTAL.forgotPassword(tenant, req.body || {}));
+  }));
+router.post('/api/orbit/marketer/set-password', marketerAuthLimit, marketerJson,
+  wrap(async (req, res) => {
+    const tenant = await marketerTenant(req);
+    res.json(await MP_PORTAL.setPasswordWithToken(tenant, req.body || {}));
+  }));
+// Quiet session probe for the portal page boot (no 401 console noise on
+// the sign-in screen): booleans only, no personal data.
+router.get('/api/orbit/marketer/session', wrap(async (req, res) => {
+  const { session } = await marketerSession(req);
+  res.json({ ok: true, authenticated: !!session });
+}));
+router.get('/api/orbit/marketer/me', marketerGuard(async (req, res) =>
+  res.json(await MP_PORTAL.overview(req.marketer))));
+router.get('/api/orbit/marketer/referrals', marketerGuard(async (req, res) =>
+  res.json({ ok: true, items: await MP_PORTAL.referrals(
+    req.marketer.tenant.id, req.marketer.profile.id) })));
+router.get('/api/orbit/marketer/commissions', marketerGuard(async (req, res) =>
+  res.json({ ok: true, items: await MP_PORTAL.commissions(
+    req.marketer.tenant.id, req.marketer.profile.id) })));
+router.get('/api/orbit/marketer/wallet', marketerGuard(async (req, res) =>
+  res.json({ ok: true, wallet: await require('../finance/service')
+    .portalWallet(req.marketer.profile.id, req.marketer.profile.status) })));
+router.put('/api/orbit/marketer/payout-details', marketerJson,
+  marketerGuard(async (req, res) =>
+    res.json(await MP_PORTAL.savePayoutDetails(req.marketer, req.body || {}))));
+router.post('/api/orbit/marketer/withdrawals', postLimit, marketerJson,
+  marketerGuard(async (req, res) =>
+    res.json(await MP_PORTAL.createWithdrawal(req.marketer, req.body || {}))));
+router.post('/api/orbit/marketer/withdrawals/:id/cancel', marketerJson,
+  marketerGuard(async (req, res) => res.json(
+    await MP_PORTAL.cancelWithdrawal(req.marketer, req.params.id))));
+router.post('/api/orbit/marketer/password', marketerAuthLimit, marketerJson,
+  marketerGuard(async (req, res) => res.json(await MP_PORTAL.changePassword(
+    req.marketer, req.body || {}, req.cookies && req.cookies[MP_PORTAL.COOKIE]))));
+router.get('/api/orbit/marketer/mfa', marketerGuard(async (req, res) =>
+  res.json(await MP_PORTAL.mfaStatus(req.marketer))));
+router.post('/api/orbit/marketer/mfa/setup', marketerJson,
+  marketerGuard(async (req, res) =>
+    res.json(await MP_PORTAL.mfaSetup(req.marketer))));
+router.post('/api/orbit/marketer/mfa/enable', marketerJson,
+  marketerGuard(async (req, res) =>
+    res.json(await MP_PORTAL.mfaEnable(req.marketer, req.body || {}))));
+router.post('/api/orbit/marketer/mfa/disable', marketerJson,
+  marketerGuard(async (req, res) =>
+    res.json(await MP_PORTAL.mfaDisable(req.marketer, req.body || {}))));
+router.post('/api/orbit/marketer/mfa/recovery-codes', marketerJson,
+  marketerGuard(async (req, res) => res.json(
+    await MP_PORTAL.mfaNewRecoveryCodes(req.marketer, req.body || {}))));
 router.post('/api/orbit/checkout', postLimit, express.json({ limit: '32kb' }),
   wrap(async (req, res) => { const { tenant, meta: m } = await tenantMeta(req);
     res.status(201).json(await O.checkout(req.body || {}, m, await clientFor(req, tenant))); }));

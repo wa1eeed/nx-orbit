@@ -39,6 +39,10 @@ codes, tracking-link codes, order/invoice references).
 | `saas_tenant_api_tokens` | Named assistant (MCP) tokens: hashed, scopes, expiry, last use, revoked stamp. |
 | `saas_tenant_social_accounts` | Tenant social accounts (platform, handle, URL, status). |
 | `saas_tenant_referrals` | Affiliate referrals: partner, code, order link, totals, commission snapshot, status (`pending`/`approved`/`paid`/`rejected`). |
+| `tenant_marketer_accounts` | Marketer portal sign-in per business (096): tenant + profile, email unique per tenant, bcrypt password hash (null until set), failed-login lockout, sealed TOTP secret + replay step. |
+| `tenant_marketer_sessions` | Portal sessions: hashed token, expiry, pending-MFA flag/attempts, idle tracking. Deleted on suspension/password reset/MFA reset. |
+| `tenant_marketer_recovery_codes` | Hashed single-use two-factor recovery codes per portal account. |
+| `tenant_marketer_tokens` | One-time set-password links (tenant-issued activation 7 days, forgot-password email 1 hour): hashed, single use. |
 | `saas_audit` | Tenant-scoped audit log (actor, action, detail, at). |
 | `tenant_designs` | Radical AI design per tenant: draft + published JSON spec, draft/published versions, hashed preview token + expiry (071); sealed client AI-key columns for the design chat (072). |
 | `tenant_design_versions` | Immutable published design versions for rollback: version, spec JSON, source (`panel`/`mcp`), actor, note (071). |

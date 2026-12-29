@@ -64,9 +64,9 @@ platform-wide; **gap** = known remaining difference, named honestly.
 | Campaigns | Campaigns | match | Admin list/detail/dialog with tenant page/product pickers (migration 080 `campaign_tenant_*`), slug fixed on edit, ROI funnel from real cost + collected store orders. Campaign visits match `utm_campaign` = slug. |
 | Analytics | Analytics | match | Admin six tabs in admin order, drill-down filters, CSV export, visitor journey, heatmap, funnel/breakdown. Money is collected store orders by `paid_at`; unattributable breakdown money is null, never estimated. Landing performance mirrors admin on tenant pages (zero-data pages shown honestly). |
 | Verification center | Verification | match | Admin center copied: intent templates, plan/cost preview (plan-only consumes nothing), watchlists, visual evidence cards. Free tools only, charged against the plan `verify_runs_month` quota before execution. Excluded super-admin: Monid key entry, catalog sync, platform quota allocation, agent/MCP card. |
-| Marketers | Marketers | match | Admin application/approval/suspension/closure workflow with mandatory reasons, code issued on activation, code change retires the old code to alias, alias retirement, groups, versioned terms. Named addition: manual marketer creation (tenant has no public application page). Finance balances only in detail; ledger/withdrawals belong to the finance pass. |
+| Marketers | Marketers | match | Admin application/approval/suspension/closure workflow with mandatory reasons, code issued on activation, code change retires the old code to alias, alias retirement, groups, versioned terms. Named addition: manual marketer creation with optional portal email. Finance balances only in detail; ledger/withdrawals belong to the finance pass. Marketer detail carries the portal account card (2026-12-30): state, one-time activation/reset link, end sessions, two-factor reset, unlock; suspension cuts portal access immediately. |
 | Referrals | Referrals | match | Admin review dialog with mandatory reason; richer review stage beside the money status (pending/approved/paid/rejected). Approval is payment-driven only — an unpaid referral cannot be approved or paid manually. Paid chip added. |
-| Affiliate program | Program | match | Admin program page: approval policy, public-page texts (ar/en), versioned terms + electronic contract (`tenant_affiliate_terms`, old versions never rewritten), marketer groups with tenant-scoped keys. Final sweep: tenant public program page at `/{username}/affiliate` (+en/terms) with versioned terms and application intake into that tenant only. Named difference: no marketer portal/login for tenants. |
+| Affiliate program | Program | match | Admin program page: approval policy, public-page texts (ar/en), versioned terms + electronic contract (`tenant_affiliate_terms`, old versions never rewritten), marketer groups with tenant-scoped keys. Final sweep: tenant public program page at `/{username}/affiliate` (+en/terms) with versioned terms and application intake into that tenant only. Marketer portal (2026-12-30, migration 096): the tenant's marketer signs in at `/{username}/affiliate/portal` (+en) to their own link, referrals, commissions and payout state only — the tenant twin of the admin/NX marketer portal, governed by the tenant's approval/suspension. |
 | Invoices & ledger | Invoices | match | Tabs الفواتير / القيود المحاسبية like admin, status chips, instant search, combined order+manual list, ledger from payment records, detail with payments/collected/outstanding + instalments. |
 | Payments | Payments | match | Near-verbatim admin copy: manual recording, confirm/fail, refund, reverse with reason, Tap payment links from the tenant's own keys (unconfigured = disabled button + explanation, server `409 tap_not_configured`; test captures never confirm, live webhook confirms). Order payments merge read-only. Tenant payment may confirm without an opportunity (no commission then); platform keeps the 422. |
 | Commissions | Commissions | match | Near-verbatim admin copy: approve, hold/release payout, adjust, reverse with reason, recalculate, frozen rule snapshot, append-only ledger, detail with payment/invoice links. Commission only on confirmed collected payment; no active rule = under review with no invented amount. Order commissions: every branch (scoped rule, group rate, program rate) now runs on the admin net (ex-VAT) base for commissions created from now on; existing ones stay frozen. Pending projected referral amounts no longer appear as commissions. |
@@ -124,8 +124,8 @@ refused by admin itself (`400 not_supported`) and by the tenant
 identically — enabling it needs an owner decision on both sides; From
 address is the platform verified address with tenant name/reply-to
 (tenant-domain From needs the tenant's domain verified with the mail
-provider; no such flow exists in admin either); no tenant marketer
-portal/login; no tenant-wide 2FA enforcement policy; bookings card
+provider; no such flow exists in admin either); no tenant-wide 2FA
+enforcement policy; bookings card
 hold/deposit/auto-refund/WhatsApp reminders/multi-branch deferred by
 owner decision; webhook event names Arabic at tenant vs raw English at
 admin (dialog shows both); finance summary and manual marketer/customer
@@ -317,3 +317,37 @@ Tests: `attribution-last-touch` 4/4 isolated PostgreSQL. Screenshots:
 `screenshots/last-touch-analytical-2026-12-30/` (admin vs tenant,
 overview/sources/visits, 1440 + 390, labelled demo data, zero
 horizontal overflow).
+
+## Tenant marketer portal (2026-12-30)
+
+The named gap "no marketer portal/login for tenants" is closed
+(migration 096, `modules/saas/marketer-portal.js`). The marketer of a
+tenant business signs in at `/{username}/affiliate/portal` (+ `/en`)
+with the password set on the application form (or a one-time
+activation/reset link the tenant issues from the marketer's page and
+copies to them), and sees their own referral link/code, clicks,
+referrals, commissions, wallet balances, payout details, withdrawal
+requests and tracking links — the tenant twin of the admin/NX marketer
+portal on the same design system. Referral rows carry reference,
+interest, stage and money only; customer name/phone/email/message
+never leave the tenant. Approval and suspension stay with the tenant:
+a pending/suspended/rejected/closed marketer cannot sign in, and
+leaving active deletes portal sessions in the same transaction.
+Security mirrors tenant accounts: bcrypt hash, hashed session tokens
+(httpOnly SameSite=Strict `orbit_marketer`), failed-login lockout
+under the tenant security policy, optional TOTP two-factor (sealed
+secret, replay protection, hashed single-use recovery codes,
+10-minute pending session). Isolation is structural — the account
+carries tenant + profile, every read is keyed by that pair, naming
+another business answers 404, foreign commission/withdrawal ids
+answer 404, and platform admin reads platform marketers only.
+Commission money is unchanged: confirmed collected payment only,
+through the finance engine. Named honest limits: forgot-password
+email uses the existing platform mailer as-is (tenant-domain sender
+is a separate item); when mail is unconfigured the tenant issues the
+link from its panel. Tests: `marketer-portal` 9/9 isolated
+PostgreSQL; related marketing/finance parity, final-sweep marketing
+and tenant separation 32/32. Screenshots:
+`screenshots/marketer-portal-2026-12-30/` (portal login/dashboard and
+tenant marketer detail, 1440 + 390, labelled demo data, zero console
+errors and zero horizontal overflow).

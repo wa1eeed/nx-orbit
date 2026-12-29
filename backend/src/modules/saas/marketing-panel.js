@@ -1261,6 +1261,8 @@ async function getAffiliateDetail(req, ref) {
   ]);
   const b = balances.rows[0];
   return { ...presentProfile(p), codes: codes.rows, history: history.rows,
+    portal: await require('./marketer-portal')
+      .portalState(req.tenant, { ...p, email: p.email }),
     stats: await tenantProfileStats(req, p.id),
     pages: pages.rows.map(x => ({ slug: x.path, title: x.path, clicks: x.clicks, leads: x.leads })),
     touch_outcomes: Object.fromEntries(touches.rows.map(t => [t.outcome, t.n])),
@@ -1316,6 +1318,11 @@ async function setAffiliateStatus(req, ref, status, reason) {
           WHERE profile_id=$1 AND status='active' AND locked_at IS NULL`,
         [p.id, `affiliate ${status}: attribution released`]);
     }
+    if (status !== 'active') {
+      // Marketer portal (096): leaving active ends every portal session
+      // in this same transaction — suspension cuts access immediately.
+      await require('./marketer-portal').killSessionsTx(db, p.id);
+    }
     await S.auditSaas(db, actorOf(req), tidOf(req), 'affiliate.status',
       { id: Number(p.id), from: p.status, to: status, reason: why });
   });
@@ -1359,18 +1366,38 @@ function mountAffiliates(app, A) {
     if (!name) S.fail(400, 'display_name is required');
     const status = AFF_STATUSES.includes(b.status) ? b.status : 'pending_approval';
     const accountType = ACC_TYPES.includes(b.account_type) ? b.account_type : 'individual';
+    // Portal account (096): an email creates the marketer's sign-in
+    // account; a password is optional (otherwise the tenant issues the
+    // one-time activation link from the marketer's page).
+    const email = b.email ? String(b.email).trim().toLowerCase() : null;
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      S.fail(400, 'enter a valid email');
+    }
+    let passwordHash = null;
+    if (b.password) {
+      const problem = require('../../core/security')
+        .passwordProblem(String(b.password), email || '');
+      if (problem) S.fail(400, problem, 'weak_password');
+      if (!email) S.fail(400, 'an email is required with a portal password');
+      passwordHash = await require('../../lib/auth').hashPassword(String(b.password));
+    }
     const id = await tx(async (db) => {
       const row = (await db.query(
         `INSERT INTO affiliate_profiles(tenant_id, display_name, status, account_type,
-           company_name, country, city, phone, website, channels, social_profiles, experience)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+           company_name, country, city, phone, website, channels, social_profiles, experience,
+           contact_email)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
         [tidOf(req), name, status, accountType, S.clean(b.company_name, 160),
          S.clean(b.country, 80), S.clean(b.city, 80), S.clean(b.phone, 40),
          S.clean(b.website, 300),
          Array.isArray(b.channels) ? b.channels.map(x => S.clean(x, 40)).filter(Boolean) : [],
          Array.isArray(b.social_profiles)
            ? b.social_profiles.map(x => S.clean(x, 300)).filter(Boolean) : [],
-         S.clean(b.experience, 2000)])).rows[0];
+         S.clean(b.experience, 2000), email])).rows[0];
+      if (email) {
+        await require('./marketer-portal')
+          .ensureAccount(db, tidOf(req), row.id, email, passwordHash);
+      }
       await db.query(
         `INSERT INTO affiliate_status_history(profile_id, from_status, to_status, reason, actor_label)
          VALUES ($1,NULL,$2,$3,$4)`,
@@ -1438,6 +1465,43 @@ function mountAffiliates(app, A) {
         { id: Number(p.id), code: r.rows[0].code });
     });
     return { ok: true, ...(await getAffiliateDetail(req, req.params.id)) };
+  }));
+
+  // Marketer portal account management (096): the tenant issues the
+  // one-time activation/reset link (shown once to copy), ends sessions,
+  // resets two-factor and unlocks — foreign marketer id answers 404.
+  const portalProfile = async (req) => profileRow({ query }, req, req.params.id);
+  app.get('/affiliates/:id/portal', A(async (req) => {
+    gate(req, 'affiliate');
+    const p = await portalProfile(req);
+    return { ok: true, ...(await require('./marketer-portal')
+      .portalState(req.tenant, p)) };
+  }));
+  app.post('/affiliates/:id/portal/link', A(async (req) => {
+    gate(req, 'affiliate'); manager(req);
+    const p = await portalProfile(req);
+    const email = (req.body || {}).email
+      ? String(req.body.email).trim().toLowerCase() : null;
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      S.fail(400, 'enter a valid email');
+    }
+    return require('./marketer-portal')
+      .issueLink(req.tenant, actorOf(req), p, email);
+  }));
+  app.post('/affiliates/:id/portal/sessions/end', A(async (req) => {
+    gate(req, 'affiliate'); manager(req);
+    const p = await portalProfile(req);
+    return require('./marketer-portal').endSessions(req.tenant, actorOf(req), p);
+  }));
+  app.post('/affiliates/:id/portal/mfa-reset', A(async (req) => {
+    gate(req, 'affiliate'); manager(req);
+    const p = await portalProfile(req);
+    return require('./marketer-portal').resetMfa(req.tenant, actorOf(req), p);
+  }));
+  app.post('/affiliates/:id/portal/unlock', A(async (req) => {
+    gate(req, 'affiliate'); manager(req);
+    const p = await portalProfile(req);
+    return require('./marketer-portal').unlock(req.tenant, actorOf(req), p);
   }));
 
   app.get('/referrals', A(async (req) => {
@@ -1721,9 +1785,9 @@ function mountProgram(app, A) {
  * plus every earlier version, never rewritten), and an application
  * form whose submissions land as pending marketers of THIS tenant
  * only. Commission/payout figures appear only in the texts the tenant
- * wrote (admin rule: no invented rates). There is no tenant marketer
- * portal/login, so applications wait for the tenant's approval in the
- * panel even in auto mode — named, not hidden. */
+ * wrote (admin rule: no invented rates). The applicant sets their portal
+ * password here (096); the account opens only after the tenant approves
+ * the application in its panel, even in auto mode. */
 const PUBLIC_CHANNELS = ['website', 'blog', 'social_media', 'youtube',
   'podcast', 'email', 'whatsapp', 'community', 'consulting', 'events',
   'paid_ads', 'other'];
@@ -1802,12 +1866,21 @@ ${prog.allow_account_types.map(x => `<option value="${escHtml(x)}">${escHtml({ i
 <div>${PUBLIC_CHANNELS.map(c => `<label class="ch"><input type="checkbox" name="channels" value="${c}"> ${escHtml(c)}</label>`).join('')}</div>
 <label>${en ? 'Website (https://)' : 'الموقع (https://)'}<input name="website" maxlength="300" dir="ltr" placeholder="https://"></label>
 <label>${en ? 'Experience' : 'خبرتك في التسويق'}<textarea name="experience" rows="3" maxlength="2000"></textarea></label>
+<label>${en ? 'Portal password (10+ characters)' : 'كلمة مرور بوابة المسوق (١٠ أحرف فأكثر)'}<input name="password" type="password" required minlength="10" maxlength="72" autocomplete="new-password" dir="ltr"></label>
+<p class="muted">${en
+    ? 'You will sign in to your marketer portal with this email and password once the business approves your application.'
+    : 'ستدخل بوابة المسوق بهذا البريد وكلمة المرور بعد اعتماد المنشأة لطلبك.'}</p>
 <label class="check"><input type="checkbox" name="accept_terms" value="1" required>
 <span>${en ? `I accept the program terms (version ${escHtml(current.version)})` : `أوافق على شروط البرنامج (الإصدار ${escHtml(current.version)})`}</span></label>
 <p><button type="submit">${en ? 'Send application' : 'إرسال الطلب'}</button></p>
 <p class="muted">${en ? 'Your application goes to this business only and waits for its approval.' : 'يصل طلبك إلى هذه المنشأة فقط وينتظر اعتمادها.'}</p>
-</form></section>`
-    : `<section class="card"><p>${en ? 'Applications are not open right now.' : 'التقديم غير مفتوح حاليًا.'}</p></section>`;
+</form>
+<p>${en ? 'Already a marketer here?' : 'مسوق معتمد لدى هذه المنشأة؟'}
+<a href="/${escHtml(tenant.slug)}/affiliate/portal${en ? '/en' : ''}">${en ? 'Sign in to the marketer portal' : 'ادخل بوابة المسوق'}</a></p>
+</section>`
+    : `<section class="card"><p>${en ? 'Applications are not open right now.' : 'التقديم غير مفتوح حاليًا.'}</p>
+<p>${en ? 'Already a marketer here?' : 'مسوق معتمد لدى هذه المنشأة؟'}
+<a href="/${escHtml(tenant.slug)}/affiliate/portal${en ? '/en' : ''}">${en ? 'Sign in to the marketer portal' : 'ادخل بوابة المسوق'}</a></p></section>`;
   const body = `<h1>${escHtml(headline)}</h1><p>${escHtml(sub)}</p>
 <p class="muted">${en ? `Attribution window: ${prog.cookie_days} days.` : `مدة الإسناد: ${prog.cookie_days} يومًا.`}</p>
 ${t.commission_text ? `<section class="card"><h2>${en ? 'Commission' : 'العمولة'}</h2><div class="pre">${escHtml(t.commission_text)}</div></section>` : ''}
@@ -1854,6 +1927,17 @@ async function applyPublicProgram(tenant, input = {}) {
   if (!channels.length) bad(en ? 'Choose at least one channel' : 'اختر قناة واحدة على الأقل');
   if (website && !/^https:\/\//.test(website)) bad(en ? 'Use a full https:// address' : 'استخدم رابطا كاملا يبدأ بـ https://');
   if (!yes(input.accept_terms)) bad(en ? 'Please accept the program terms' : 'يلزم قبول شروط البرنامج');
+  // Portal password (096): set at application, usable only after the
+  // tenant approves. Optional in the API for older clients; the public
+  // form requires it. Stored only as a bcrypt hash on the account row.
+  let passwordHash = null;
+  if (input.password) {
+    const problem = require('../../core/security')
+      .passwordProblem(String(input.password), email);
+    if (problem) bad(en ? problem : 'كلمة المرور: ١٠ أحرف فأكثر، وليست شائعة ولا تحتوي اسم بريدك');
+    passwordHash = await require('../../lib/auth')
+      .hashPassword(String(input.password));
+  }
   const out = await tx(async (db) => {
     await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',
       [`affiliate-apply:${tenant.id}:${email}`]);
@@ -1873,6 +1957,8 @@ async function applyPublicProgram(tenant, input = {}) {
       [tenant.id, company && type !== 'individual' ? company : name, email,
        type, company, cleanText(input.city, 80), phone, website, channels,
        cleanText(input.experience, 2000), lang, current.version])).rows[0];
+    await require('./marketer-portal')
+      .ensureAccount(db, tenant.id, row.id, email, passwordHash);
     await db.query(
       `INSERT INTO affiliate_status_history(profile_id, from_status, to_status, reason, actor_label)
        VALUES ($1,NULL,'pending_approval','public application','public:affiliate-apply')`,
