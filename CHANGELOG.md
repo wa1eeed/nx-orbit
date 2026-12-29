@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased] — 2026-12-29 (panel parity: client panel mirrors admin page by page, workflow and design, migration 073_panel_parity)
+
+- Every super-admin page now has a tenant equivalent in `/app` with the
+  same capabilities, workflow (statuses/approvals/scheduling/transitions)
+  and design (sidebar/header/cards/tables/spacing/typography/colours,
+  light+dark), tenant-scoped with entitlement locks visible + upgrade.
+  New pages: commands, notifications (+bell), emails, forms, referrals,
+  affiliate program, split finance (invoices/payments/commissions/
+  payouts), integrations (webhooks/pixels/Buffer), account/sessions,
+  page health, landing performance, and detail views (order/request,
+  lead, customer, affiliate, link, campaign, invoice, payment).
+  Enriched: calendar month/week/list + filters, analytics ranges +
+  devices + funnel, social publishing queue, media search/edit,
+  grouped settings like admin, audit search, overview attention strip.
+  Workflow transitions endpoint for content
+  (planned→review→approved→scheduled→published, 409 on illegal),
+  lead→customer conversion, request email reply, invoice instalments
+  (issued→partially_paid→paid), payout batch. Super-admin-only stays
+  out: SaaS tenant/plan administration and platform infrastructure
+  health (adapted to tenant page health + own billing/plan).
+  Checklist: `docs/PANEL-PARITY.md`. Screenshots:
+  `screenshots/panel-parity-2026-12-29/`.
+
 ## [Unreleased] — 2026-12-29 (AI design v2: full-page radical design + design chat, migration 072_tenant_design_v2)
 
 - Full-page radical design per tenant per page (home, services, products,

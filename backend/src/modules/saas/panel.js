@@ -831,6 +831,10 @@ function mount(app, A) {
     return { ok: true, items: rows.map(r => ({ id: Number(r.id), actor: r.actor,
       action: r.action, detail: r.detail, at: r.at })) };
   }));
+
+  // Parity surfaces: commands, emails, forms, referrals/program, split
+  // finance, notifications, integrations, account, health, details.
+  require('./panel-parity').mount(app, A);
 }
 
 function tenantVerifyActor(req) {

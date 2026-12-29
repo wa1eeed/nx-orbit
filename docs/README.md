@@ -11,6 +11,7 @@ the same batch as the code.
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | System shape, tenancy, entitlements, billing, security model, deployment, wildcard DNS |
 | [DATABASE.md](DATABASE.md) | Tables, tenant-isolation model, migrations |
+| [PANEL-PARITY.md](PANEL-PARITY.md) | Admin page → client page checklist: capabilities, workflow, design, exclusions |
 | [API.md](API.md) | Every endpoint: auth, examples, errors, `/api/v1` policy |
 | [openapi.json](openapi.json) | OpenAPI 3.0 spec (public + tenant + admin + MCP), ready for developer docs |
 | [DECISIONS.md](DECISIONS.md) | Architecture decision notes |

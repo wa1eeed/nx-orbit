@@ -62,6 +62,10 @@ const MODULES = {
   finance:            { name_ar: 'المالية والفواتير', name_en: 'Finance & invoices' },
   tracking:           { name_ar: 'روابط التتبع', name_en: 'Tracking links' },
   campaigns:          { name_ar: 'الحملات التسويقية', name_en: 'Marketing campaigns' },
+  emails:             { name_ar: 'المراسلات', name_en: 'Email center' },
+  forms:              { name_ar: 'النماذج', name_en: 'Forms' },
+  integrations:       { name_ar: 'التكاملات والبكسلات', name_en: 'Integrations & pixels' },
+  commands:           { name_ar: 'الأوامر', name_en: 'Commands' },
 };
 const MODULE_KEYS = Object.keys(MODULES);
 const LIMIT_KEYS = ['products', 'selling_plans', 'booking_services',

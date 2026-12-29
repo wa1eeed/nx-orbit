@@ -9,6 +9,9 @@ separated into its own project, database and domain (`orbit.nx.sa`); the
 NX website frontend was not copied and the original hub is untouched.
 The storefront and subscriber-panel frontends are new.
 
+Panel parity checklist (admin page → client page, workflow, design):
+[docs/PANEL-PARITY.md](docs/PANEL-PARITY.md).
+
 Documentation: [docs/](docs/README.md) — architecture, database, API
 reference, [OpenAPI spec](docs/openapi.json), decision notes. Docs update
 in the same batch as code.

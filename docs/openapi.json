@@ -2864,6 +2864,20 @@
             }
           }
         ]
+      },
+      "put": {
+        "summary": "Tenant panel parity: PUT /api/app/media/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
       }
     },
     "/api/app/customers": {
@@ -3171,6 +3185,20 @@
                 "additionalProperties": true
               }
             }
+          }
+        }
+      },
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/finance/invoices",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
           }
         }
       }
@@ -5372,6 +5400,842 @@
         "responses": {
           "200": {
             "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/app/commands": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/commands",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      },
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/commands",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/commands/{id}/cancel": {
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/commands/{id}/cancel",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/notifications": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/notifications",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/notifications/{id}/read": {
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/notifications/{id}/read",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/notifications/read-all": {
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/notifications/read-all",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/emails": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/emails",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      },
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/emails",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/emails/{id}": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/emails/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/forms": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/forms",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      },
+      "put": {
+        "summary": "Tenant panel parity: PUT /api/app/forms",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/forms/{id}/submissions": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/forms/{id}/submissions",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/forms/{id}/archive": {
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/forms/{id}/archive",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/{id}": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/requests/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/{id}/notes": {
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/requests/{id}/notes",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{id}": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/leads/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{id}/notes": {
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/leads/{id}/notes",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{id}/archive": {
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/leads/{id}/archive",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/customers/{id}": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/customers/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/referrals": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/referrals",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/affiliates/{id}": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/affiliates/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/affiliate-program": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/affiliate-program",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      },
+      "put": {
+        "summary": "Tenant panel parity: PUT /api/app/affiliate-program",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/finance/invoices/{id}": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/finance/invoices/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/finance/payments": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/finance/payments",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/finance/payments/{id}": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/finance/payments/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/finance/commissions": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/finance/commissions",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/finance/commissions/{id}": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/finance/commissions/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/finance/payouts": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/finance/payouts",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/finance/payouts/{profileId}/pay": {
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/finance/payouts/{profileId}/pay",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/links/{id}": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/links/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/campaigns/{id}": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/campaigns/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/calendar/{id}": {
+      "put": {
+        "summary": "Tenant panel parity: PUT /api/app/calendar/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/social/posts/{id}/duplicate": {
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/social/posts/{id}/duplicate",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/social/buffer": {
+      "put": {
+        "summary": "Tenant panel parity: PUT /api/app/social/buffer",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/integrations": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/integrations",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/integrations/webhooks": {
+      "put": {
+        "summary": "Tenant panel parity: PUT /api/app/integrations/webhooks",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/integrations/webhooks/{id}": {
+      "delete": {
+        "summary": "Tenant panel parity: DELETE /api/app/integrations/webhooks/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/integrations/webhooks/{id}/deliveries": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/integrations/webhooks/{id}/deliveries",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/integrations/pixels": {
+      "put": {
+        "summary": "Tenant panel parity: PUT /api/app/integrations/pixels",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/settings/grouped": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/settings/grouped",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      },
+      "put": {
+        "summary": "Tenant panel parity: PUT /api/app/settings/grouped",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/account": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/account",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      },
+      "put": {
+        "summary": "Tenant panel parity: PUT /api/app/account",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/account/sessions/{id}": {
+      "delete": {
+        "summary": "Tenant panel parity: DELETE /api/app/account/sessions/{id}",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/health": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/health",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/landing-performance": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/landing-performance",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/analytics/range": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/analytics/range",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/audit/filtered": {
+      "get": {
+        "summary": "Tenant panel parity: GET /api/app/audit/filtered",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/content/{id}/transition": {
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/content/{id}/transition",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/leads/{id}/convert": {
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/leads/{id}/convert",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/requests/{id}/reply": {
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/requests/{id}/reply",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
+          }
+        }
+      }
+    },
+    "/api/app/finance/invoices/{id}/payments": {
+      "post": {
+        "summary": "Tenant panel parity: POST /api/app/finance/invoices/{id}/payments",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "403": {
+            "description": "Upgrade required or forbidden role"
+          },
+          "404": {
+            "description": "Not found (including foreign tenant id)"
           }
         }
       }

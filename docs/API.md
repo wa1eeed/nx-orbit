@@ -100,7 +100,16 @@ Full list with summaries in [openapi.json](openapi.json):
   blog, calendar, content, social, media, customers, leads, requests,
   finance + manual invoices, affiliates + referrals, links, campaigns,
   verification, mcp tokens, billing, team, domain, settings + payments +
-  password, audit.
+  password, audit. Panel parity (2026-12-29, see
+  [PANEL-PARITY.md](PANEL-PARITY.md)) adds the admin-mirror surfaces:
+  commands, notifications, emails, forms, referrals, affiliate-program,
+  split finance (invoices/payments/commissions/payouts), integrations
+  (webhooks/pixels/Buffer), account/sessions, health, landing-performance,
+  analytics/range, grouped settings, detail views, and the workflow
+  transitions `POST /api/app/content/{id}/transition`,
+  `POST /api/app/leads/{id}/convert`, `POST /api/app/requests/{id}/reply`,
+  `POST /api/app/finance/invoices/{id}/payments`. All tenant-scoped
+  (foreign id = 404), module-gated (`403 upgrade_required`).
 - **Super admin** `/api/hub/saas/*` — tenants, suspend/activate, plan,
   overrides, plans, billing (+ run-cycle, mark-paid, void), audit. The
   wider hub API is generated in `docs/admin/reference/HTTP_ROUTES.md`.
