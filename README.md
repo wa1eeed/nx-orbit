@@ -226,4 +226,10 @@ Every subscriber can design their page radically with AI — by hand in
 `/app#/design` or by talking to their own assistant over MCP, including
 inspiration from a screenshot or link of a site they like (style only,
 never copied content). Design is stored as data and publishes instantly
-with preview and rollback; no deploy per client. See `docs/API.md`.
+with preview and rollback; no deploy per client. V2 adds full-page
+custom design per page (home/services/products/bookings/blog/inquiry/
+login) with live commerce placeholders, background and hero-media
+controls, a harmonized controllable header, a motion system, and an
+in-editor design chat using the client's own sealed AI key (OpenAI /
+Anthropic / OpenAI-compatible) alongside expanded tenant-MCP design
+tools. See `docs/API.md`.

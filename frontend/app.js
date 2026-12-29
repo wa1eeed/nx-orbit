@@ -1822,7 +1822,7 @@ function tdEnhance(main) {
             if (en.target.matches('.td-stat, [data-count]')) tdAnimateCounter(en.target);
             tdRevealIO.unobserve(en.target);
           });
-        }, { threshold: 0.05, rootMargin: '0px 0px -6% 0px' });
+        }, { threshold: 0.05, rootMargin: '0px 0px 45% 0px' });
       }
       watch.forEach(function (el) { tdRevealIO.observe(el); });
     } else {
