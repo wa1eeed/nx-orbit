@@ -73,7 +73,7 @@ test('integrations: admin table, row buttons in order, checkbox events', () => {
 
 test('AI page: admin tabs and MCP connections, no Claude API/storage rows', () => {
   const block = slice(sub, 'async function viewAi', 'const viewMcp');
-  inOrder(block, ['الحالة', 'اتصالات MCP', 'المدونة والسوشال ميديا']);
+  inOrder(block, ['الحالة', 'اتصالات MCP', 'السوشال ميديا']);
   assert.ok(sub.includes('async function aiMcp'), 'aiMcp copied');
   assert.ok(sub.includes('/api/app/mcp/catalog'), 'catalog contract');
   assert.ok(sub.includes('/api/app/mcp/actions'), 'recent actions contract');

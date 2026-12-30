@@ -52,7 +52,7 @@ test('lead detail: work in the main column, information in the side column, arch
 });
 
 test('AI settings: blog and social media tab, executor summary there, management with MCP (owner 6.96)', () => {
-  assert.match(SRC, /\['platforms', 'المدونة والسوشال ميديا'\]/, 'tab renamed, route key stable');
+  assert.match(SRC, /\['platforms', 'السوشال ميديا'\]/, 'tab renamed, route key stable');
   assert.doesNotMatch(SRC, /المدونة وBuffer/, 'old tab name gone from the panel');
   assert.match(SRC, /المساعد المنفّذ الحالي للمدونة والسوشال/, 'executor summary on the blog/social tab');
   assert.match(SRC, /إدارة المنفّذ والمرور في اتصالات MCP/, 'summary links back to MCP management');
@@ -607,4 +607,19 @@ test('site offers live in the landing pages section, not hub/categories (owner 6
   const section = SRC.slice(SRC.indexOf('async function siteOffersSection'), SRC.indexOf('async function viewHub()'));
   assert.doesNotMatch(section, /viewHub\(\)/, 'save/delete refresh stays in landing pages section');
   assert.match(section, /viewPages\(\)/, 'save/delete refresh returns to landing pages');
+});
+
+test('blog connector card in connectors tab (owner 2026-12-30): both panels, social tab Buffer-only, phone edit rows stack', () => {
+  const fs2 = require('fs'); const path2 = require('path');
+  const sub = fs2.readFileSync(path2.join(__dirname, '../../frontend/subscriber.js'), 'utf8');
+  const css = fs2.readFileSync(path2.join(__dirname, '../src/admin/public/admin.css'), 'utf8');
+  for (const src of [SRC, sub]) {
+    assert.match(src, /\['platforms', 'السوشال ميديا'\]/);
+    assert.match(src, /موصل المدونة/);
+    assert.doesNotMatch(src, /ctConnections\(main, \['blog', 'buffer'\]\)/);
+    assert.match(src, /!td\.hasAttribute\('colspan'\)/);
+  }
+  assert.match(SRC, /can\('content\.manage'\)\) await ctConnections\(main, \['blog'\]\)/);
+  assert.match(css, /table\.cards td\[colspan\]\{display:block;text-align:start\}/);
+  assert.match(css, /table\.cards td\[colspan\]>\*\{width:100%;min-width:0\}/);
 });

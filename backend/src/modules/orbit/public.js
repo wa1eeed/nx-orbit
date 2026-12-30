@@ -175,7 +175,7 @@ function renderMarketerPortal(tenant, lang) {
 <meta name="robots" content="noindex, nofollow">
 <link rel="stylesheet" href="/admin/_a/vendor/fonts.css?v=3">
 <link rel="stylesheet" href="/admin/_a/vendor/tabler.rtl.min.css?v=1.8.2">
-<link rel="stylesheet" href="/admin/_a/admin.css?v=50">
+<link rel="stylesheet" href="/admin/_a/admin.css?v=51">
 <link rel="stylesheet" href="/orbit-assets/identity.css?v=6">
 <link rel="stylesheet" href="/orbit-assets/marketer-portal.css?v=1">
 </head><body class="mp-body">

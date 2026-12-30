@@ -538,7 +538,7 @@
       t.classList.add('cards');
       const tb = t.querySelector('tbody');
       if (tb && !tb.children.length && !t.dataset.empty) { t.dataset.empty = '1'; tb.appendChild(h('tr', { class: 'empty-row' }, h('td', { colspan: heads.length }, h('div', { class: 'empty' }, icon('database'), h('span', null, 'لا توجد بيانات بعد'))))); }
-      t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (heads[i] && !td.hasAttribute('data-label')) td.setAttribute('data-label', heads[i]); }));
+      t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (heads[i] && !td.hasAttribute('colspan') && !td.hasAttribute('data-label')) td.setAttribute('data-label', heads[i]); }));
     });
   }
   let labelTimer;
@@ -7774,11 +7774,12 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     });
   }
 
-  // AI page in the admin order: الحالة | اتصالات MCP | المدونة والسوشال ميديا.
+  // AI page in the admin order: الحالة | اتصالات MCP (incl. موصل المدونة) | السوشال ميديا.
   // The super-admin-only tabs (مساعدك التقني، Claude API) and status rows
   // (storage, Claude API) are excluded; Buffer and the assistant live here.
   // ---------- AI & connections (admin viewAi / aiMcp copy) ----------
-  // Tabs الحالة / اتصالات MCP / المدونة والسوشال ميديا in admin order.
+  // Tabs الحالة / اتصالات MCP / السوشال ميديا in admin order; the blog
+  // connector card lives with the connectors (owner 2026-12-30).
   // Named super-admin exclusions: the storage and Claude API status rows
   // and their tabs (platform infrastructure / platform key). Tenant
   // contracts: status GET /api/app/content/status; tokens GET
@@ -7966,7 +7967,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
             : h('p', { class: 'muted' }, 'لا توجد اتصالات بعد.')),
         conn ? h('section', { class: 'card' }, h('h2', null, 'المنفّذ والمرور'),
           executorScope(),
-          h('p', { class: 'small muted' }, 'الإدارة هنا لأن المنفّذ اتصال MCP؛ وفي تبويب «المدونة والسوشال ميديا» ملخص فقط.'),
+          h('p', { class: 'small muted' }, 'الإدارة هنا لأن المنفّذ اتصال MCP؛ وفي تبويب «السوشال ميديا» ملخص فقط.'),
           fld('منفّذ العمل المجدول', workerSel, 'الاتصالات المؤهلة هي الفعّالة التي عندها صلاحية كتابة المحتوى.'),
           registry.length ? h('div', { class: 'table-responsive' }, h('table', { class: 'table' },
             h('thead', null, h('tr', null, ['المساعد', 'النوع', 'الوضع', 'الطريقة', 'مواعيد المرور', 'مواعيد الاحتياط', 'أمر المنصة', 'آخر فحص', 'آخر استلام'].map(x => h('th', null, x)))),
@@ -8000,6 +8001,9 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
           h('p', { class: 'small muted' }, st && st.worker && st.worker.last_pass_at ? ['آخر مرور: ', ctWhen(st.worker.last_pass_at)] : 'لم يُسجَّل مرور بعد.')) : null);
     };
     await paint();
+    main.appendChild(h('section', { class: 'card' },
+      h('div', { class: 'nx-row' }, h('h2', null, 'موصل المدونة'), h('span', { class: 'spacer' }), h('span', { class: 'ct-tag ok' }, 'داخل لوحتك')),
+      h('p', { class: 'small' }, 'مدونتك داخل لوحتك على صفحة منشأتك، فلا تحتاج مفتاح مدونة خارجياً ولا ربطاً إضافياً: اللوحة تفحص المقالات وتنشرها بنفسها، ومساعدوك يكتبون عبر اتصالات MCP بصلاحياتهم. مفاتيح اتصال المنصة في الأعلى هي وحدها ما يحتاجه مساعدوك.')));
     await ctConnections(main, ['claude']);
     await mcpCatalog(main);
     const acts = await assistantActionsCard(); if (acts) main.appendChild(acts);
@@ -8010,15 +8014,11 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     const p = new URLSearchParams(location.hash.split('?')[1] || ''); const tab = p.get('tab') || '';
     const st = await api('GET', '/api/app/content/status').catch(() => ({}));
     const main = shell('الذكاء الاصطناعي والربط', null, null); main.classList.add('ct-page');
-    main.appendChild(ctTabs('#/mcp', [['', 'الحالة'], ['mcp', 'اتصالات MCP'], ['platforms', 'المدونة والسوشال ميديا']], ['claude', 'other'].includes(tab) ? 'mcp' : tab));
+    main.appendChild(ctTabs('#/mcp', [['', 'الحالة'], ['mcp', 'اتصالات MCP'], ['platforms', 'السوشال ميديا']], ['claude', 'other'].includes(tab) ? 'mcp' : tab));
     if (['mcp', 'claude', 'other'].includes(tab)) return aiMcp(main, st);
     if (tab === 'platforms') {
-      main.appendChild(h('p', { class: 'small muted' }, 'هذا تبويب المدونة والسوشال ميديا: اللوحة هي التي تنشر المقالات والمنشورات، لذلك تحتاج إلى مفتاح Buffer، وBuffer هنا أداة النشر في قنوات السوشال لا قسم مستقل. مفتاح Buffer واحد للنشر. الصق المفتاح واحفظ ثم اضغط «اختبار».'));
-      // Admin card order: Buffer first, the blog card after it.
+      main.appendChild(h('p', { class: 'small muted' }, 'هذا تبويب السوشال ميديا: Buffer أداة النشر في قنوات السوشال، ومفتاحه واحد للنشر. بطاقة «موصل المدونة» في تبويب «اتصالات MCP» مع بقية الموصلات. الصق مفتاح Buffer واحفظ ثم اضغط «اختبار».'));
       await ctConnections(main, ['buffer']);
-      main.appendChild(h('section', { class: 'card' },
-        h('div', { class: 'nx-row' }, h('h2', null, 'المدونة'), h('span', { class: 'spacer' }), h('span', { class: 'ct-tag ok' }, 'داخل لوحتك')),
-        h('p', { class: 'small' }, 'مدونتك داخل لوحتك على صفحة منشأتك، فلا تحتاج مفتاح مدونة خارجياً ولا ربطاً إضافياً: اللوحة تفحص المقالات وتنشرها بنفسها، ومساعدوك يكتبون عبر اتصالات MCP بصلاحياتهم.')));
       return;
     }
     // Status: one sentence that says if anything needs the person, then every link with its own fix.
@@ -8034,7 +8034,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     const rows = [
       ['key', 'key', 'اتصالات MCP', key.active ? (key.last_used_at ? [`${num(key.active)} اتصال فعّال، آخر استخدام: `, ctWhen(key.last_used_at)] : 'أُنشئ اتصال ولم يُستخدم بعد. أضف رابطه في المساعد.') : 'بدون اتصال لا يصل أي مساعد إلى اللوحة.', 'mcp', 'إدارة الاتصالات'],
       ['worker', 'clock', 'مرور منفّذ العمل المجدول', w.state === 'warn' ? ['لم يمر في موعده أو منفّذه غير مؤهل. آخر مرور: ', ctWhen(w.last_pass_at), '. تأكد من اختيار المنفّذ ومهمته المجدولة.'] : w.last_pass_at ? ['آخر مرور: ', ctWhen(w.last_pass_at), ' · القادم: ', ctWhen(w.next_pass)] : ['يُسجَّل عند المرور القادم: ', ctWhen(w.next_pass)], 'mcp', 'المنفّذ والمرور'],
-      ['blog', 'book', 'المدونة', 'مدونتك داخل لوحتك: تفحص اللوحة المقالات وتنشرها دون مفتاح مدونة خارجي.', 'platforms', 'الإعداد'],
+      ['blog', 'book', 'موصل المدونة', 'مدونتك داخل لوحتك: تفحص اللوحة المقالات وتنشرها دون مفتاح مدونة خارجي.', 'mcp', 'موصل المدونة'],
       ['buffer', 'device-mobile', 'Buffer وقنوات السوشال', (buffer.channels || []).length ? buffer.channels.map(c => h('span', { class: 'ai-ch' }, ctChan(c.service), c.disconnected ? h('span', { class: 'ct-err' }, ' مفصولة في Buffer') : null)) : 'أضف مفتاح Buffer واختر القنوات.', 'platforms', 'الإعداد', 'buffer'],
       ['guides', 'clipboard-list', 'التعليمات المعتمدة', `${num(guides.live)} من ${num(guides.total)} معتمدة${guides.waiting ? `، وتعديلات تنتظر اعتمادك: ${num(guides.waiting)}` : ''}`, '#/blog?tab=guides', 'فتح التعليمات']];
     const need = rows.filter(([k]) => ['todo', 'warn'].includes(states[k])).length; const wait = w.state === 'wait'; const bad = need || sync.error;

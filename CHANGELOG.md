@@ -1,5 +1,20 @@
 # Changelog
 
+## [Unreleased] — 2026-12-30 (blog connector card moves to the connectors tab)
+
+- Owner 2026-12-30: the blog connector card («موصل المدونة») now lives in
+  the «اتصالات MCP» tab with the other connectors in both the platform
+  admin panel and every tenant panel, instead of the blog/social tab, so
+  platform connection keys and blog connector keys (`nxb_…`) are never
+  confused. The old tab is now «السوشال ميديا» (Buffer only, route key
+  `platforms` unchanged); the status row links to the connectors tab. In
+  tenant panels the card stays informational (the blog is internal, no
+  external key). Same batch ports the NX phone fix: expanded key-edit
+  rows in card tables stack full-width instead of squeezing fields into
+  side-by-side columns with vertical Arabic text, and no longer inherit
+  the first column label. Assets: admin.js v71, admin.css v51,
+  subscriber.js v23.
+
 ## [Unreleased] — 2026-12-30 (booking completion: branches, card hold, deposit, auto-refund, WhatsApp reminders)
 
 - Bookings are complete and identical in the platform admin panel and
