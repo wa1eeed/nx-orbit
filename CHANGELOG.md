@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased] — 2026-12-30 (blog connector real test + Cloudflare 1010 fix)
+
+- Owner 2026-12-30: the blog connector key «اختبار» is now a real test: the
+  Hub actually calls the blog app (`blog_status`) with the key and reports
+  the true failure reason, instead of only checking the key row is active
+  in the database (which reported success while connections were refused).
+  Cloudflare in front of the blog app blocks default library User-Agents
+  with error 1010, whose 403 looks exactly like a rejected key, so every
+  outbound Hub call now carries `User-Agent: NX-Orbit-Hub/1.0` and the blog
+  app carries `NX-Orbit-Blog/1.0` on its Hub calls. The blog app also
+  accepts the full connector URL pasted as the key, accepts the `nxb_…`
+  keys the Hub actually issues (it previously expected `orb_…`), logs
+  verification failures, and `/healthz` reports `hubVerify` status (dummy
+  key, no secrets). Tenant panels keep the informational card (internal
+  blog, no external key). admin.js v72.
+
 ## [Unreleased] — 2026-12-30 (blog connector card moves to the connectors tab)
 
 - Owner 2026-12-30: the blog connector card («موصل المدونة») now lives in

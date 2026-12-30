@@ -61,30 +61,32 @@ function readBody(req, limit = 12 * 1024 * 1024) {
 // accepted directly below and never depends on the Hub.
 const keyCache = new Map(); // sha256(token) -> { until, name, clientType }
 async function assistantKey(token) {
-  if (!/^orb_[A-Za-z0-9_-]{16,200}$/.test(token)) return null;
+  if (!/^nxb_[A-Za-z0-9_-]{16,200}$/.test(token)) return null; // keys are issued nxb_ by the Hub
   const hash = crypto.createHash('sha256').update(token).digest('hex');
   const hit = keyCache.get(hash);
   if (hit && hit.until > Date.now()) return hit;
   try {
     const r = await fetch(`${config.siteUrl}/api/hub/content/blog-key/verify`, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(6000),
-      headers: { authorization: `Bearer ${config.mcpToken}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${config.mcpToken}`, 'content-type': 'application/json', 'user-agent': 'NX-Orbit-Blog/1.0' },
       body: JSON.stringify({ token }),
     });
-    if (!r.ok) return null;
+    if (!r.ok) { console.error('[blog-key] hub verify HTTP', r.status); return null; }
     const b = await r.json();
-    if (!b || b.ok !== true) return null;
+    if (!b || b.ok !== true) { console.error('[blog-key] hub verify not ok'); return null; }
     const entry = { until: Date.now() + 60_000, name: b.name || '', clientType: b.client_type || 'custom' };
     if (keyCache.size > 200) keyCache.clear();
     keyCache.set(hash, entry);
     return entry;
-  } catch { return null; }
+  } catch (e) { console.error('[blog-key] hub verify error', e && e.message); return null; }
 }
 
 async function mcp(req, res, token) {
   // 403 without WWW-Authenticate so clients do not start an OAuth flow.
   let presented = '';
   try { presented = decodeURIComponent(token || ''); } catch { presented = ''; }
+  // Accept the full connector URL pasted as the key (owner 2026-12-30).
+  presented = presented.trim().replace(/^https:\/\/blog\.(orbit\.)?nx\.sa\/mcp\//, '').replace(/\/$/, '');
   if (!config.mcpToken || (!safeEqual(presented, config.mcpToken) && !(await assistantKey(presented)))) {
     return json(res, 403, { jsonrpc: '2.0', id: null, error: { code: -32001, message: 'Forbidden' } });
   }
@@ -129,7 +131,7 @@ async function goneRedirect(pathname) {
   let value = null;
   try {
     const r = await fetch(`${config.siteUrl}/api/hub/redirects/lookup?path=${encodeURIComponent(pathname)}`, {
-      redirect: 'error', signal: AbortSignal.timeout(4000), headers: { authorization: `Bearer ${config.mcpToken}` } });
+      redirect: 'error', signal: AbortSignal.timeout(4000), headers: { authorization: `Bearer ${config.mcpToken}`, 'user-agent': 'NX-Orbit-Blog/1.0' } });
     if (r.ok) { const b = await r.json(); if (b && b.found) value = { to_path: b.to_path || null }; }
   } catch { /* Hub unreachable: fall through to the plain 404 */ }
   if (redirectCache.size > 500) redirectCache.clear();
@@ -187,7 +189,20 @@ const server = http.createServer(async (req, res) => {
     const { pathname } = url;
     const host = String(req.headers.host || '').split(':')[0].toLowerCase();
 
-    if (pathname === '/healthz') return json(res, 200, { ok: true, lastBuild: lastBuild.at });
+    if (pathname === '/healthz') {
+      // Hub verification diagnostic (owner 2026-12-30): status only, dummy
+      // presented key, no secrets. 200 = Hub accepts this app's env token.
+      let hubVerify = 'unknown';
+      try {
+        const r = await fetch(`${config.siteUrl}/api/hub/content/blog-key/verify`, {
+          method: 'POST', redirect: 'error', signal: AbortSignal.timeout(6000),
+          headers: { authorization: `Bearer ${config.mcpToken}`, 'content-type': 'application/json', 'user-agent': 'NX-Orbit-Blog/1.0' },
+          body: JSON.stringify({ token: 'nxb_diagnosticdummykey0000' }),
+        });
+        hubVerify = r.status;
+      } catch (e) { hubVerify = String(e && e.message || e).slice(0, 120); }
+      return json(res, 200, { ok: true, lastBuild: lastBuild.at, hubVerify });
+    }
     // Coolify's health check calls http://localhost:<port>/ from inside the container.
     if (pathname === '/' && host !== config.appHost && !req.headers[config.proxyHeader] && !config.dev) {
       return send(res, 200, 'NX Orbit Blog OK', { 'content-type': 'text/plain' });

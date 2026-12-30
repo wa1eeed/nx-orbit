@@ -236,7 +236,11 @@ async function takeOrder(tokenId, tenantId = null) {
 
 async function http(url, opts, { timeout = 20000 } = {}) {
   let r;
-  try { r = await fetch(url, { redirect: 'error', ...opts, signal: AbortSignal.timeout(timeout) }); } catch (e) {
+  // Explicit User-Agent on every outbound call (owner 2026-12-30): Cloudflare
+  // in front of blog.orbit.nx.sa blocks default library signatures with
+  // error 1010, whose 403 looks exactly like a rejected key.
+  const headers = { 'user-agent': 'NX-Orbit-Hub/1.0', ...(opts.headers || {}) };
+  try { r = await fetch(url, { redirect: 'error', ...opts, headers, signal: AbortSignal.timeout(timeout) }); } catch (e) {
     const err = new Error(e.name === 'TimeoutError' ? 'timed out' : 'could not connect'); err.ambiguous = true; throw err; // the other side may have received it
   }
   const text = await r.text(); let json = null; try { json = JSON.parse(text); } catch (_) { /* not JSON */ }
@@ -438,7 +442,26 @@ async function testBlogKey(actor, id) {
   if (!rows[0]) throw new HttpError(404, 'blog key not found', 'not_found');
   const item = presentBlogKey(rows[0]);
   const status = rows[0].revoked_at ? 'revoked' : item.active ? 'active' : 'expired';
-  return { ok: item.active, status, ...item };
+  if (!item.active) return { ok: false, status, error: status === 'revoked' ? 'المفتاح ملغى' : 'المفتاح منتهي', ...item };
+  // Real test (owner 2026-12-30): actually call the blog app with this key.
+  // The old test only checked the row was active, so it reported success
+  // while every real connection was being refused.
+  const token = open(rows[0].sealed_value);
+  if (!token) return { ok: false, status, error: 'لا قيمة محفوظة لهذا المفتاح بعد: الصق قيمته الحالية مرة واحدة في صف التعديل', ...item };
+  try {
+    const r = await http(`${at('https://blog.orbit.nx.sa/mcp', 'blog')}`, { method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'blog_status', arguments: {} } }) }, { timeout: 20000 });
+    if (r.status === 403 && /1010|cloudflare/i.test(r.text || ''))
+      return { ok: false, status, error: 'Cloudflare يحجب طلب الاختبار قبل وصوله المدونة (خطأ 1010)، وليس رفضًا للمفتاح', ...item };
+    if (r.status === 403) return { ok: false, status, error: 'المدونة رفضت المفتاح (403): تحقق أن قيمته المحفوظة هي الصادرة نفسها', ...item };
+    const res = r.json && r.json.result;
+    if (!res || res.isError) return { ok: false, status, error: `المدونة أجابت ${r.status} دون نتيجة صالحة`, ...item };
+    await audit({ query }, actor, 'blog_key.test', { entityType: 'blog_key', entityId: item.id, after: { ok: true } });
+    return { ok: true, status, ...item };
+  } catch (e) {
+    return { ok: false, status, error: `تعذر الاتصال بالمدونة: ${e.message}`, ...item };
+  }
 }
 async function updateBlogKey(actor, id, { name, expires_days, token, value } = {}) {
   blogKeyPerson(actor);
@@ -459,7 +482,7 @@ async function updateBlogKey(actor, id, { name, expires_days, token, value } = {
   let newValue;
   const pasted = token !== undefined ? token : value;
   if (pasted !== undefined && String(pasted).trim() !== '') {
-    newValue = String(pasted).trim().replace(/^https:\/\/blog\.nx\.sa\/mcp\//, '').replace(/\/$/, '');
+    newValue = String(pasted).trim().replace(/^https:\/\/blog\.(orbit\.)?nx\.sa\/mcp\//, '').replace(/\/$/, '');
     try { newValue = decodeURIComponent(newValue); } catch (_) { /* keep as pasted */ }
     if (!/^nxb_[A-Za-z0-9_-]{16,200}$/.test(newValue))
       throw bad('paste the blog key (nxb_…) or its https://blog.orbit.nx.sa/mcp/… connector link');
@@ -812,7 +835,7 @@ async function save(actor, b = {}) {
   }
   if (b.blog) {
     if (b.blog.clear) { next.blog = {}; changed.push('blog.clear'); } else if (b.blog.token) {
-      const t = String(b.blog.token).trim().replace(/^https:\/\/blog\.nx\.sa\/mcp\//, '').replace(/\/$/, '');
+      const t = String(b.blog.token).trim().replace(/^https:\/\/blog\.(orbit\.)?nx\.sa\/mcp\//, '').replace(/\/$/, '');
       if (!/^[A-Za-z0-9_\-.~%]{12,200}$/.test(t)) throw bad('paste the blog connector link or its key');
       next.blog = { token: seal(decodeURIComponent(t)) }; changed.push('blog.token');
     }

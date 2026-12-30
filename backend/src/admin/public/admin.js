@@ -8500,7 +8500,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
                 h('td', { class: 'small' }, t.expires_at ? fmtDate(t.expires_at) : 'بدون انتهاء'),
                 h('td', null, h('div', { class: 'row' },
                   h('button', { class: 'btn sm', type: 'button', onclick: async () => { const r = await act(() => api('POST', `/content/blog-keys/${t.id}/test`), null, out);
-                    if (r) toast(r.ok ? 'المفتاح فعّال ويعمل' : (r.status === 'revoked' ? 'المفتاح ملغى' : 'المفتاح منتهي'), !r.ok); } }, icon('refresh'), 'اختبار'),
+                    if (r) toast(r.ok ? 'الاتصال بالمدونة يعمل بهذا المفتاح' : (r.error || 'فشل اختبار المفتاح'), !r.ok); } }, icon('refresh'), 'اختبار'),
                   h('button', { class: 'btn sm', type: 'button', onclick: () => { edit.hidden = !edit.hidden; } }, 'تعديل'),
                   t.active ? h('button', { class: 'btn sm danger', type: 'button', onclick: async () => { if (confirm(`إلغاء مفتاح مدونة «${t.name}»؟ سيتوقف وحده دون غيره.`) && await act(() => api('POST', `/content/blog-keys/${t.id}/revoke`), 'أُلغي المفتاح', out)) paintBlog(); } }, 'إلغاء') : null)));
               return [row, edit];
