@@ -150,8 +150,13 @@ media / mcp by surface; knowledge needs any content module).
 Full list with summaries in [openapi.json](openapi.json):
 
 - **Storefront** `/api/orbit/*` — config, catalog, products, plans,
-  booking services + slots, tenant blog, inquiries, checkout, subscribe,
-  bookings, visit beacon, order status/pay, Tap webhook.
+  booking services + branches + slots (`branch_id` picks the branch;
+  slots/capacity are per branch), tenant blog, inquiries, checkout,
+  subscribe, bookings (`branch_id` required when branches exist;
+  deposit/full/card-hold return a Tap `payment_url`, unconfigured Tap
+  refuses 503 with an Arabic explanation), visit beacon, order
+  status/pay, Tap webhook (charges and `auth_…` card-hold authorizes,
+  signature-verified and re-read).
 - **Client** `/api/orbit/auth/*`, `/api/orbit/account`.
 - **Marketer portal** `/api/orbit/marketer/*?tenant={username}` (page at
   `/{username}/affiliate/portal`, + `/en`): login (+ `mfa` second step),
@@ -170,6 +175,11 @@ Full list with summaries in [openapi.json](openapi.json):
   resolve, billing webhook.
 - **Tenant panel** `/api/app/*` — dashboard/overview, analytics,
   entitlements, products, plans, booking-services, orders, bookings,
+  booking-page/booking-branches/booking-settings + booking actions
+  (`capture-hold|void-hold|refund|remind`, admin twins under
+  `/api/hub/orbit/…`; money runs on the business's own Tap keys,
+  WhatsApp reminders on its own Cloud API integration, foreign
+  branch/booking ids 404),
   blog, calendar, content, social, media, customers, leads, requests,
   finance + manual invoices, affiliates + referrals, links, campaigns,
   verification, mcp tokens, billing, team, domain, settings + payments +

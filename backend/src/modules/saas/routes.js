@@ -354,115 +354,120 @@ app.get('/orders/:id', A(async (req) => {
   if (!item) notFound('order');
   return { ok: true, item };
 }));
-const bookingSelect = `SELECT b.id, b.service_id, bs.name_ar AS service_ar, bs.name_en AS service_en,
-    b.starts_at, b.ends_at, b.status, b.customer_name, b.customer_email, b.customer_phone,
-    b.notes, b.price_amount::float AS price_amount, s.ref_code, b.created_at
-  FROM orbit_bookings b JOIN orbit_booking_services bs ON bs.id=b.service_id
-  LEFT JOIN form_submissions s ON s.id=b.submission_id`;
-const BOOKING_STATUS_AR = { confirmed: 'مؤكد', cancelled: 'ملغي',
-  attended: 'تم الحضور', no_show: 'لم يحضر' };
-const presentBooking = (x) => ({ ...x, id: Number(x.id),
-  service_id: Number(x.service_id), ref: x.ref_code || null,
-  status_label: BOOKING_STATUS_AR[x.status] || x.status });
+// Bookings (097 completion): the tenant twin of the admin booking page —
+// same shared core (modules/orbit/service), same payload shape, tenant
+// data only. Foreign branch/booking/service ids answer 404 before the
+// module gate; money actions need owner/admin and the tenant's own Tap.
+const ORB = require('../orbit/service');
+const bookingManager = (req) => {
+  if (!['owner', 'admin'].includes(req.tenantUser.role)) {
+    S.fail(403, 'this section is for the business owner and admins', 'forbidden_role');
+  }
+};
+const auditBooking = (req, action, entityId, detail = {}) =>
+  S.auditSaas({ query }, `tenant:${req.tenantUser.email}`, req.tenant.id, action,
+    { ...detail, entity_type: 'booking', entity_id: entityId });
+app.get('/booking-page', A(async (req) => {
+  S.assertModule(req.ent, 'bookings');
+  return ORB.bookingPageFor(req.tenant.id, req.query || {});
+}));
 app.get('/bookings', A(async (req) => {
   S.assertModule(req.ent, 'bookings');
-  const status = ['confirmed', 'cancelled', 'attended', 'no_show']
-    .includes(req.query.status) ? req.query.status : null;
-  const items = (await query(
-    `${bookingSelect} WHERE b.tenant_id=$1 ${status ? 'AND b.status=$2' : ''}
-      ORDER BY b.starts_at DESC LIMIT 200`,
-    status ? [req.tenant.id, status] : [req.tenant.id])).rows;
-  return { ok: true, items: items.map(presentBooking) };
+  return { ok: true, ...(await ORB.listBookingsFor(req.tenant.id, req.query || {})) };
 }));
 app.get('/bookings/:id', A(async (req) => {
-  // Foreign id answers 404 before the module gate (isolation rule).
-  const id = idOf(req.params.id);
-  const item = id && (await query(
-    `${bookingSelect} WHERE b.tenant_id=$1 AND b.id=$2`, [req.tenant.id, id])).rows[0];
-  if (!item) notFound('booking');
+  const item = await ORB.bookingDetailFor(req.tenant.id, req.params.id);
   S.assertModule(req.ent, 'bookings');
-  return { ok: true, item: presentBooking(item) };
+  return item;
 }));
-
-// Booking services (bookings module)
-const presentBookingService = (b) => ({ id: Number(b.id), slug: b.slug, name_ar: b.name_ar,
-  name_en: b.name_en, description_ar: b.description_ar, description_en: b.description_en,
-  duration_min: b.duration_min, slot_interval_min: b.slot_interval_min, buffer_min: b.buffer_min,
-  capacity: b.capacity, working_days: b.working_days, start_time: b.start_time, end_time: b.end_time,
-  blackout_dates: b.blackout_dates, price_amount: Number(b.price_amount), currency: 'SAR',
-  vat_included: !!b.vat_included, cancel_free_hours: b.cancel_free_hours, status: b.status,
-  sort: b.sort, created_at: b.created_at, updated_at: b.updated_at });
+app.patch('/bookings/:id', A(async (req) => {
+  // Foreign id 404s inside the shared core before any state change.
+  await ORB.bookingDetailFor(req.tenant.id, req.params.id);
+  S.assertModule(req.ent, 'bookings');
+  const out = await ORB.updateBookingStatusFor(req.tenant.id, req.params.id,
+    (req.body || {}).status, `tenant:${req.tenantUser.email}`);
+  await auditBooking(req, 'booking.status', req.params.id, { status: out.status });
+  return out;
+}));
+for (const [path, fn] of [['/bookings/:id/capture-hold', 'captureHoldFor'],
+  ['/bookings/:id/void-hold', 'voidHoldFor'],
+  ['/bookings/:id/refund', 'refundBookingFor'],
+  ['/bookings/:id/remind', 'remindBookingNowFor']]) {
+  app.post(path, A(async (req) => {
+    await ORB.bookingDetailFor(req.tenant.id, req.params.id);
+    S.assertModule(req.ent, 'bookings');
+    bookingManager(req);
+    const label = `tenant:${req.tenantUser.email}`;
+    const out = fn === 'captureHoldFor'
+      ? await ORB.captureHoldFor(req.tenant.id, req.params.id, req.body || {}, label)
+      : fn === 'refundBookingFor'
+        ? await ORB.refundBookingFor(req.tenant.id, req.params.id, label, { manual: true })
+        : await ORB[fn](req.tenant.id, req.params.id, label);
+    await auditBooking(req, `booking.${fn}`, req.params.id,
+      { message_ar: out.message_ar || null });
+    return out;
+  }));
+}
+app.get('/booking-branches', A(async (req) => {
+  S.assertModule(req.ent, 'bookings');
+  return { ok: true, ...(await ORB.listBranchesFor(req.tenant.id)) };
+}));
+app.put('/booking-branches', A(async (req) => {
+  S.assertModule(req.ent, 'bookings');
+  bookingManager(req);
+  const item = await ORB.saveBranchFor(req.tenant.id, req.body || {},
+    `tenant:${req.tenantUser.email}`);
+  await auditBooking(req, 'booking_branch.save', item.id, { slug: item.slug, status: item.status });
+  return { ok: true, item };
+}));
+app.get('/booking-settings', A(async (req) => {
+  S.assertModule(req.ent, 'bookings');
+  return { ok: true, settings: await ORB.bookingSettingsFor(req.tenant.id) };
+}));
+app.put('/booking-settings', A(async (req) => {
+  S.assertModule(req.ent, 'bookings');
+  bookingManager(req);
+  const settings = await ORB.saveBookingSettingsFor(req.tenant.id, req.body || {},
+    `tenant:${req.tenantUser.email}`);
+  await auditBooking(req, 'booking_settings.save', 'orbit_booking_settings',
+    { refund_deadline_hours: settings.refund_deadline_hours,
+      refund_percent: settings.refund_percent, whatsapp_enabled: settings.whatsapp_enabled });
+  return { ok: true, settings };
+}));
 app.get('/booking-services', A(async (req) => {
   S.assertModule(req.ent, 'bookings');
-  const rows = (await query(
-    'SELECT * FROM orbit_booking_services WHERE tenant_id=$1 ORDER BY sort, id',
-    [req.tenant.id])).rows;
-  return { ok: true, items: rows.map(presentBookingService) };
+  return { ok: true, ...(await ORB.listBookingServicesFor(req.tenant.id)) };
 }));
 app.get('/booking-services/:id', A(async (req) => {
-  // Foreign id answers 404 before the module gate (isolation rule).
   const id = idOf(req.params.id);
   const row = id && (await query(
-    'SELECT * FROM orbit_booking_services WHERE tenant_id=$1 AND id=$2',
+    'SELECT id FROM orbit_booking_services WHERE tenant_id=$1 AND id=$2',
     [req.tenant.id, id])).rows[0];
   if (!row) notFound('booking service');
   S.assertModule(req.ent, 'bookings');
-  return { ok: true, item: presentBookingService(row) };
+  const { items } = await ORB.listBookingServicesFor(req.tenant.id);
+  return { ok: true, item: items.find(x => x.id === Number(id)) };
 }));
 app.put('/booking-services', A(async (req) => {
   S.assertModule(req.ent, 'bookings');
   const b = req.body || {};
   const slug = slugOf(b.slug);
-  const nameAr = S.clean(b.name_ar, 160);
-  if (!nameAr) S.fail(400, 'name_ar is required');
-  const duration = Math.min(1440, Math.max(5, parseInt(b.duration_min, 10) || 30));
-  const interval = Math.min(1440, Math.max(5, parseInt(b.slot_interval_min, 10) || duration));
-  const buffer = Math.min(720, Math.max(0, parseInt(b.buffer_min, 10) || 0));
-  const capacity = Math.min(500, Math.max(1, parseInt(b.capacity, 10) || 1));
-  const days = [...new Set((Array.isArray(b.working_days) ? b.working_days : [0, 1, 2, 3, 4])
-    .map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
-  if (!days.length) S.fail(400, 'working_days must include at least one day');
-  const hhmm = (v, d) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')) ? String(v) : d);
-  const start = hhmm(b.start_time, '09:00'); const end = hhmm(b.end_time, '17:00');
-  if (end <= start) S.fail(400, 'end_time must be after start_time');
-  const blackouts = [...new Set((Array.isArray(b.blackout_dates) ? b.blackout_dates : [])
-    .map(x => S.clean(x, 10)).filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x)))].sort();
-  const status = ['draft', 'published', 'archived'].includes(b.status) ? b.status : 'draft';
-  const wantedId = b.id == null ? null : idOf(b.id);
-  if (b.id != null && !wantedId) notFound('booking service');
-  const usage = await S.usageFor(req.tenant.id);
-  return tx(async (db) => {
-    const existing = wantedId
-      ? (await db.query('SELECT * FROM orbit_booking_services WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
-          [req.tenant.id, wantedId])).rows[0]
-      : (await db.query('SELECT * FROM orbit_booking_services WHERE tenant_id=$1 AND slug=$2 FOR UPDATE',
-          [req.tenant.id, slug])).rows[0];
-    if (wantedId && !existing) notFound('booking service');
-    if (!existing) S.assertLimit(req.ent, usage, 'booking_services');
-    const row = (await db.query(
-      `INSERT INTO orbit_booking_services(tenant_id, slug, name_ar, name_en, description_ar,
-         description_en, duration_min, slot_interval_min, buffer_min, capacity, working_days,
-         start_time, end_time, blackout_dates, price_amount, vat_included, cancel_free_hours,
-         status, sort, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
-       ON CONFLICT (tenant_id, slug) DO UPDATE SET name_ar=$3, name_en=$4, description_ar=$5,
-         description_en=$6, duration_min=$7, slot_interval_min=$8, buffer_min=$9, capacity=$10,
-         working_days=$11, start_time=$12, end_time=$13, blackout_dates=$14, price_amount=$15,
-         vat_included=$16, cancel_free_hours=$17, status=$18, sort=$19, updated_at=now()
-       RETURNING *`,
-      [req.tenant.id, slug, nameAr, S.clean(b.name_en, 160), S.clean(b.description_ar, 4000),
-       S.clean(b.description_en, 4000), duration, interval, buffer, capacity,
-       JSON.stringify(days), start, end, JSON.stringify(blackouts),
-       Math.max(0, S.money(b.price_amount)), b.vat_included !== false,
-       Math.max(0, parseInt(b.cancel_free_hours, 10) || 0), status,
-       Number.isInteger(b.sort) ? b.sort : 0, `tenant:${req.tenantUser.email}`])).rows[0];
-    if (existing && Number(existing.id) !== Number(row.id)) notFound('booking service');
-    await S.auditSaas(db, `tenant:${req.tenantUser.email}`, req.tenant.id,
-      existing ? 'booking_service.update' : 'booking_service.create',
-      { entity_type: 'booking_service', entity_id: row.id,
-        after: { slug: row.slug, status: row.status } });
-    return { ok: true, item: presentBookingService(row) };
-  });
+  if (b.id != null && !idOf(b.id)) notFound('booking service');
+  const existing = b.id != null
+    ? (await query('SELECT id FROM orbit_booking_services WHERE tenant_id=$1 AND id=$2',
+        [req.tenant.id, idOf(b.id)])).rows[0]
+    : (await query('SELECT id FROM orbit_booking_services WHERE tenant_id=$1 AND slug=$2',
+        [req.tenant.id, slug])).rows[0];
+  if (b.id != null && !existing) notFound('booking service');
+  if (!existing) {
+    const usage = await S.usageFor(req.tenant.id);
+    S.assertLimit(req.ent, usage, 'booking_services');
+  }
+  const item = await ORB.saveBookingServiceFor(req.tenant.id, { ...b, slug },
+    `tenant:${req.tenantUser.email}`);
+  await auditBooking(req, existing ? 'booking_service.update' : 'booking_service.create',
+    item.id, { slug: item.slug, status: item.status });
+  return { ok: true, item };
 }));
 
 // Selling plans (subscriptions module): the tenant's own orbit_plans.

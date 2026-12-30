@@ -835,6 +835,9 @@ async function applyCharge(payRow, ch) {
       await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data) VALUES ($1,'webhook:tap','payment',$2,$3)`,
         [payRow.submission_id, `تم الدفع عبر Tap (${payRow.charge_id}) وأصبح الطلب قيد التنفيذ.`, { charge_id: payRow.charge_id, amount: Number(o.total), invoice_ref: invoiceRef }]);
       await db.query(`UPDATE form_submissions SET status=CASE WHEN status='new' THEN 'in_progress' ELSE status END, updated_at=now() WHERE id=$1`, [payRow.submission_id]);
+      await db.query(`UPDATE orbit_bookings SET paid_amount=$2, updated_at=now()
+        WHERE submission_id=$1 AND payment_mode IN ('full','deposit')`,
+        [payRow.submission_id, Number(o.total)]);
       await decrementStock(db, payRow.submission_id);
       await activateSubscription(db, payRow.submission_id);
       await db.query(`UPDATE saas_tenant_referrals
@@ -973,29 +976,231 @@ async function updateOrder(actor, ref, input = {}) {
 
 // ---------- bookings / appointments ----------
 // Asia/Riyadh is UTC+3 year-round; slots are Riyadh wall time.
+// Completion (097): branches with their own hours/services, card hold
+// (Tap authorize), deposit, policy-driven automatic refund on cancel and
+// WhatsApp reminders — one shared core for the platform admin panel and
+// every tenant panel, so both surfaces behave identically and only the
+// business data / plan permissions differ. Money honesty: deposit, hold,
+// capture, void and refund run only on the business's own Tap keys (the
+// platform tenant uses the platform keys); unconfigured refuses with an
+// Arabic explanation and claims nothing. WhatsApp runs only on the
+// business's own Cloud API credentials; unconfigured falls back to the
+// existing email sender and a panel notification, stated honestly.
 const RIYADH_OFFSET_MIN = 180;
+const PAYMENT_MODES = ['none', 'full', 'deposit', 'card_hold'];
+const PAYMENT_MODE_AR = { none: 'بدون دفع إلكتروني', full: 'دفع كامل', deposit: 'عربون', card_hold: 'حجز بطاقة' };
+const HOLD_AR = { none: 'لا حجز بطاقة', pending: 'بانتظار إتمام حجز البطاقة', authorized: 'البطاقة محجوزة',
+  test_authorized: 'حجز بطاقة تجريبي (لا يحجز فعليًا)', failed: 'فشل حجز البطاقة',
+  captured: 'تم تحصيل مبلغ الحجز', voided: 'أُلغي حجز البطاقة وحُرّر المبلغ', not_configured: 'حجز البطاقة غير مهيأ' };
+const REFUND_AR = { none: 'لا استرداد', refunded: 'تم الاسترداد', refund_pending: 'الاسترداد قيد التنفيذ عند Tap',
+  not_eligible: 'لا استرداد حسب السياسة', failed: 'فشل الاسترداد', failed_not_configured: 'لم يتم الاسترداد: Tap غير مهيأ' };
+const REMINDER_AR = { none: 'لا تذكير', scheduled: 'تذكير مجدول', sending: 'جارٍ إرسال التذكير',
+  sent: 'أُرسل التذكير', panel_only: 'تنبيه داخل اللوحة فقط', skipped_not_configured: 'لم يُرسل: واتساب والبريد غير مهيأين',
+  failed: 'فشل إرسال التذكير', cancelled: 'أُلغي التذكير' };
+const bookingServiceSelect = `SELECT s.*,
+    COALESCE((SELECT array_agg(sb.branch_id ORDER BY sb.branch_id)
+      FROM orbit_booking_service_branches sb WHERE sb.service_id=s.id), '{}') AS branch_ids
+  FROM orbit_booking_services s`;
 const presentBookingService = (b) => ({ id: Number(b.id), slug: b.slug, name_ar: b.name_ar, name_en: b.name_en,
   description_ar: b.description_ar, description_en: b.description_en,
   duration_min: b.duration_min, slot_interval_min: b.slot_interval_min, buffer_min: b.buffer_min,
-  capacity: b.capacity, working_days: b.working_days, start_time: b.start_time, end_time: b.end_time,
+  capacity: b.capacity, working_days: b.working_days, start_time: String(b.start_time || '').slice(0, 5),
+  end_time: String(b.end_time || '').slice(0, 5),
   blackout_dates: b.blackout_dates, price_amount: Number(b.price_amount), currency: 'SAR',
   vat_included: !!b.vat_included, cancel_free_hours: b.cancel_free_hours,
+  payment_mode: b.payment_mode || (Number(b.price_amount) > 0 ? 'full' : 'none'),
+  payment_mode_label: PAYMENT_MODE_AR[b.payment_mode] || b.payment_mode,
+  deposit_percent: b.deposit_percent == null ? 30 : Number(b.deposit_percent),
+  deposit_amount: b.deposit_amount == null ? null : Number(b.deposit_amount),
+  hold_amount: b.hold_amount == null ? null : Number(b.hold_amount),
+  branch_ids: (b.branch_ids || []).map(Number),
   status: b.status, sort: b.sort, created_at: b.created_at, updated_at: b.updated_at });
+const presentBranch = (b) => ({ id: Number(b.id), slug: b.slug, name_ar: b.name_ar, name_en: b.name_en,
+  address_ar: b.address_ar, address_en: b.address_en, phone: b.phone,
+  working_days: b.working_days, start_time: String(b.start_time || '').slice(0, 5),
+  end_time: String(b.end_time || '').slice(0, 5), blackout_dates: b.blackout_dates,
+  status: b.status, sort: b.sort, created_at: b.created_at, updated_at: b.updated_at });
+const BOOKING_SETTINGS_DEFAULTS = { refund_deadline_hours: 24, refund_percent: 100,
+  late_refund_percent: 0, reminder_hours_before: 24, reminder_enabled: true,
+  whatsapp_enabled: false, whatsapp_phone_number_id: '', whatsapp_template: '',
+  whatsapp_language: 'ar' };
+async function rawBookingSettings(tid) {
+  const row = (await query('SELECT * FROM orbit_booking_settings WHERE tenant_id=$1', [tid])).rows[0];
+  return row || { tenant_id: tid, ...BOOKING_SETTINGS_DEFAULTS, whatsapp_token_sealed: null };
+}
+function whatsappConfiguredOf(s) {
+  const { open } = require('../../core/secrets');
+  return !!(s && s.whatsapp_enabled && s.whatsapp_phone_number_id &&
+    s.whatsapp_template && open(s.whatsapp_token_sealed));
+}
+async function bookingIntegrationState(tid) {
+  const t = await tapState(await tenantRowById(tid)).catch(() => ({ enabled: false, secret: null, mode: 'test', source: 'tenant' }));
+  const s = await rawBookingSettings(tid);
+  let mailConfigured = false;
+  try {
+    const mailer = require('../../services/mailer');
+    await mailer.effective().catch(() => null);
+    mailConfigured = !!mailer.status().configured;
+  } catch (_) { /* honest false */ }
+  return { tap: { configured: !!(t.enabled && t.secret), mode: t.mode, source: t.source || 'tenant',
+      explanation_ar: t.enabled && t.secret ? null
+        : 'الدفع والعربون وحجز البطاقة والاسترداد معطلة لأن مفاتيح Tap الخاصة بالمنشأة غير مهيأة. أضف مفاتيحك من الإعدادات ثم الدفع، ولا تُستخدم مفاتيح المنصة لعملاء المنشأة.' },
+    whatsapp: { configured: whatsappConfiguredOf(s),
+      explanation_ar: whatsappConfiguredOf(s) ? null
+        : 'تذكير واتساب معطل لأن تكامل واتساب الخاص بالمنشأة غير مهيأ (رقم الهاتف التعريفي والتوكن وقالب الرسالة). البديل الحالي: البريد إن كان مهيأ، وتنبيه داخل اللوحة، ولا يُرسل شيء من رقم المنصة.' },
+    mail: { configured: mailConfigured } };
+}
+function presentBookingSettings(s, integration) {
+  const { describe } = require('../../core/secrets');
+  return { refund_deadline_hours: Number(s.refund_deadline_hours),
+    refund_percent: Number(s.refund_percent), late_refund_percent: Number(s.late_refund_percent),
+    reminder_hours_before: Number(s.reminder_hours_before), reminder_enabled: !!s.reminder_enabled,
+    whatsapp_enabled: !!s.whatsapp_enabled,
+    whatsapp_phone_number_id: s.whatsapp_phone_number_id || '',
+    whatsapp_template: s.whatsapp_template || '', whatsapp_language: s.whatsapp_language || 'ar',
+    whatsapp_token: describe(s.whatsapp_token_sealed),
+    integration: integration || null, updated_at: s.updated_at || null };
+}
+async function bookingSettingsFor(tid) {
+  return presentBookingSettings(await rawBookingSettings(tid), await bookingIntegrationState(tid));
+}
+async function saveBookingSettingsFor(tid, input = {}, label) {
+  const cur = await rawBookingSettings(tid);
+  const intIn = (v, curV, min, max) => v === undefined ? curV
+    : Math.min(max, Math.max(min, parseInt(v, 10) || 0));
+  const next = { ...cur,
+    refund_deadline_hours: intIn(input.refund_deadline_hours, cur.refund_deadline_hours, 0, 8760),
+    refund_percent: intIn(input.refund_percent, cur.refund_percent, 0, 100),
+    late_refund_percent: intIn(input.late_refund_percent, cur.late_refund_percent, 0, 100),
+    reminder_hours_before: intIn(input.reminder_hours_before, cur.reminder_hours_before, 0, 720),
+    reminder_enabled: input.reminder_enabled === undefined ? !!cur.reminder_enabled : !!input.reminder_enabled,
+    whatsapp_enabled: input.whatsapp_enabled === undefined ? !!cur.whatsapp_enabled : !!input.whatsapp_enabled,
+    whatsapp_phone_number_id: input.whatsapp_phone_number_id === undefined
+      ? (cur.whatsapp_phone_number_id || '') : (clean(input.whatsapp_phone_number_id, 40) || ''),
+    whatsapp_template: input.whatsapp_template === undefined
+      ? (cur.whatsapp_template || '') : (clean(input.whatsapp_template, 120) || ''),
+    whatsapp_language: input.whatsapp_language === undefined
+      ? (cur.whatsapp_language || 'ar') : (clean(input.whatsapp_language, 10) || 'ar'),
+    whatsapp_token_sealed: cur.whatsapp_token_sealed || null };
+  if (next.whatsapp_phone_number_id && !/^\d{5,30}$/.test(next.whatsapp_phone_number_id)) {
+    fail(400, 'whatsapp_phone_number_id must be digits (Meta phone number ID)');
+  }
+  if (input.whatsapp_token) {
+    next.whatsapp_token_sealed = require('../../core/secrets').seal(String(input.whatsapp_token).trim());
+  }
+  if (input.clear_whatsapp_token) next.whatsapp_token_sealed = null;
+  if (next.whatsapp_enabled && !whatsappConfiguredOf(next)) {
+    fail(400, 'لتفعيل تذكير واتساب أضف رقم الهاتف التعريفي والتوكن واسم قالب الرسالة المعتمد عند Meta أولًا', 'whatsapp_not_configured');
+  }
+  const row = (await query(`INSERT INTO orbit_booking_settings(tenant_id, refund_deadline_hours,
+      refund_percent, late_refund_percent, reminder_hours_before, reminder_enabled,
+      whatsapp_enabled, whatsapp_phone_number_id, whatsapp_token_sealed, whatsapp_template,
+      whatsapp_language, updated_by)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+    ON CONFLICT (tenant_id) DO UPDATE SET refund_deadline_hours=$2, refund_percent=$3,
+      late_refund_percent=$4, reminder_hours_before=$5, reminder_enabled=$6,
+      whatsapp_enabled=$7, whatsapp_phone_number_id=$8, whatsapp_token_sealed=$9,
+      whatsapp_template=$10, whatsapp_language=$11, updated_by=$12, updated_at=now()
+    RETURNING *`,
+  [tid, next.refund_deadline_hours, next.refund_percent, next.late_refund_percent,
+    next.reminder_hours_before, next.reminder_enabled, next.whatsapp_enabled,
+    next.whatsapp_phone_number_id || null, next.whatsapp_token_sealed,
+    next.whatsapp_template || null, next.whatsapp_language, label])).rows[0];
+  return presentBookingSettings(row, await bookingIntegrationState(tid));
+}
+// ---------- branches ----------
+async function listBranchesFor(tid, { publishedOnly = false } = {}) {
+  const rows = (await query(`SELECT * FROM orbit_booking_branches WHERE tenant_id=$1
+    ${publishedOnly ? "AND status='published'" : ''} ORDER BY sort, id`, [tid])).rows;
+  return { items: rows.map(presentBranch) };
+}
+async function saveBranchFor(tid, input = {}, label) {
+  const slug = clean(input.slug, 80);
+  if (!slug || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) fail(400, 'slug must be lowercase-hyphenated');
+  const nameAr = clean(input.name_ar, 160);
+  if (!nameAr) fail(400, 'name_ar is required');
+  const days = [...new Set((Array.isArray(input.working_days) ? input.working_days : [0, 1, 2, 3, 4])
+    .map(Number).filter(d => Number.isInteger(d) && d >= 0 && d <= 6))].sort();
+  if (!days.length) fail(400, 'working_days must include at least one day');
+  const start = hhmm(input.start_time, '09:00'); const end = hhmm(input.end_time, '17:00');
+  if (toMin(end) <= toMin(start)) fail(400, 'end_time must be after start_time');
+  const blackouts = [...new Set((Array.isArray(input.blackout_dates) ? input.blackout_dates : [])
+    .map(x => clean(x, 10)).filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x)))].sort();
+  const status = ['draft', 'published', 'archived'].includes(input.status) ? input.status : 'published';
+  const wantedId = input.id == null ? null : (Number.isInteger(Number(input.id)) && Number(input.id) > 0 ? Number(input.id) : 0);
+  if (input.id != null && !wantedId) fail(404, 'branch not found', 'not_found');
+  return tx(async (db) => {
+    const existing = wantedId
+      ? (await db.query('SELECT * FROM orbit_booking_branches WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [tid, wantedId])).rows[0]
+      : (await db.query('SELECT * FROM orbit_booking_branches WHERE tenant_id=$1 AND slug=$2 FOR UPDATE', [tid, slug])).rows[0];
+    if (wantedId && !existing) fail(404, 'branch not found', 'not_found');
+    const row = (await db.query(`INSERT INTO orbit_booking_branches(tenant_id, slug, name_ar, name_en,
+        address_ar, address_en, phone, working_days, start_time, end_time, blackout_dates,
+        status, sort, created_by)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+      ON CONFLICT (tenant_id, slug) DO UPDATE SET name_ar=$3, name_en=$4, address_ar=$5,
+        address_en=$6, phone=$7, working_days=$8, start_time=$9, end_time=$10,
+        blackout_dates=$11, status=$12, sort=$13, updated_at=now()
+      RETURNING *`,
+    [tid, slug, nameAr, clean(input.name_en, 160), clean(input.address_ar, 400),
+      clean(input.address_en, 400), clean(input.phone, 40), JSON.stringify(days), start, end,
+      JSON.stringify(blackouts), status, Number.isInteger(input.sort) ? input.sort : 0, label])).rows[0];
+    if (existing && Number(existing.id) !== Number(row.id)) fail(404, 'branch not found', 'not_found');
+    return presentBranch(row);
+  });
+}
+/** Branches a service can be booked at: its assigned branches, or every
+ *  published branch when it has no assignments. */
+async function branchesForService(tid, svc) {
+  const assigned = (svc.branch_ids || []).map(Number);
+  const rows = (await query(`SELECT * FROM orbit_booking_branches
+    WHERE tenant_id=$1 AND status='published' ${assigned.length ? 'AND id = ANY($2::bigint[])' : ''}
+    ORDER BY sort, id`, assigned.length ? [tid, assigned] : [tid])).rows;
+  return rows;
+}
+async function resolveBranch(tid, svc, ref) {
+  const available = await branchesForService(tid, svc);
+  if (ref == null || ref === '') return { branch: null, available };
+  const row = /^\d+$/.test(String(ref))
+    ? (await query('SELECT * FROM orbit_booking_branches WHERE tenant_id=$1 AND id=$2', [tid, Number(ref)])).rows[0]
+    : (await query('SELECT * FROM orbit_booking_branches WHERE tenant_id=$1 AND slug=$2', [tid, String(ref)])).rows[0];
+  // A branch of another business, an unpublished branch, or a branch this
+  // service is not offered at all answer 404 (isolation rule).
+  if (!row || !available.some(b => Number(b.id) === Number(row.id))) {
+    fail(404, 'branch not found', 'not_found');
+  }
+  return { branch: row, available };
+}
 async function publicBookingServices(tenant) {
   const tid = await tenantIdOf(tenant);
-  const rows = (await query(`SELECT * FROM orbit_booking_services WHERE tenant_id=$1 AND status='published' ORDER BY sort, id`, [tid])).rows;
+  const rows = (await query(`${bookingServiceSelect} WHERE s.tenant_id=$1 AND s.status='published' ORDER BY s.sort, s.id`, [tid])).rows;
+  const branches = await listBranchesFor(tid, { publishedOnly: true });
+  const settings = await rawBookingSettings(tid);
+  const integration = await bookingIntegrationState(tid);
+  return { items: rows.map(r => ({ ...presentBookingService(r),
+      payment_configured: integration.tap.configured })),
+    branches: branches.items,
+    policy: { refund_deadline_hours: Number(settings.refund_deadline_hours),
+      refund_percent: Number(settings.refund_percent),
+      late_refund_percent: Number(settings.late_refund_percent),
+      reminder_hours_before: Number(settings.reminder_hours_before),
+      reminder_enabled: !!settings.reminder_enabled },
+    payment_configured: integration.tap.configured,
+    whatsapp_configured: integration.whatsapp.configured,
+    mail_configured: integration.mail.configured };
+}
+async function listBookingServicesFor(tid) {
+  const rows = (await query(`${bookingServiceSelect} WHERE s.tenant_id=$1 ORDER BY s.sort, s.id`, [tid])).rows;
   return { items: rows.map(presentBookingService) };
 }
 async function listBookingServices(actor) {
   requirePerm(actor, 'pricing.read');
-  const rows = (await query('SELECT * FROM orbit_booking_services WHERE tenant_id=$1 ORDER BY sort, id', [await platformTenantId()])).rows;
-  return { items: rows.map(presentBookingService) };
+  return listBookingServicesFor(await platformTenantId());
 }
 const hhmm = (v, dflt) => (/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || '')) ? String(v) : dflt);
 const toMin = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
 const toHHMM = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
-async function saveBookingService(actor, input = {}) {
-  requirePerm(actor, 'pricing.write');
+async function saveBookingServiceFor(tid, input = {}, label) {
   const slug = clean(input.slug, 80);
   if (!slug || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) fail(400, 'slug must be lowercase-hyphenated');
   const nameAr = clean(input.name_ar, 160);
@@ -1013,38 +1218,90 @@ async function saveBookingService(actor, input = {}) {
     .map(x => clean(x, 10)).filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x)))].sort();
   const price = Math.max(0, money(input.price_amount));
   const status = ['draft', 'published', 'archived'].includes(input.status) ? input.status : 'draft';
-  const tid = await platformTenantId();
+  let paymentMode = PAYMENT_MODES.includes(input.payment_mode) ? input.payment_mode
+    : (price > 0 ? 'full' : 'none');
+  if (price <= 0) paymentMode = 'none';
+  const depositPercent = Math.min(100, Math.max(1, parseInt(input.deposit_percent, 10) || 30));
+  const depositAmount = input.deposit_amount === null || input.deposit_amount === undefined || input.deposit_amount === ''
+    ? null : Math.max(0, money(input.deposit_amount));
+  const holdAmount = input.hold_amount === null || input.hold_amount === undefined || input.hold_amount === ''
+    ? null : Math.max(0, money(input.hold_amount));
+  if (paymentMode === 'deposit' && depositAmount !== null && depositAmount <= 0) {
+    fail(400, 'deposit_amount must be above zero');
+  }
+  if (paymentMode === 'card_hold' && holdAmount !== null && holdAmount <= 0) {
+    fail(400, 'hold_amount must be above zero');
+  }
+  const branchIds = [...new Set((Array.isArray(input.branch_ids) ? input.branch_ids : [])
+    .map(Number).filter(n => Number.isInteger(n) && n > 0))];
+  if (branchIds.length) {
+    const found = (await query('SELECT id FROM orbit_booking_branches WHERE tenant_id=$1 AND id = ANY($2::bigint[])',
+      [tid, branchIds])).rows;
+    if (found.length !== branchIds.length) fail(404, 'branch not found', 'not_found');
+  }
+  const wantedId = input.id == null ? null : (Number.isInteger(Number(input.id)) && Number(input.id) > 0 ? Number(input.id) : 0);
+  if (input.id != null && !wantedId) fail(404, 'booking service not found', 'not_found');
   return tx(async (db) => {
-    const before = (await db.query('SELECT * FROM orbit_booking_services WHERE tenant_id=$1 AND slug=$2 FOR UPDATE', [tid, slug])).rows[0];
+    const before = wantedId
+      ? (await db.query('SELECT * FROM orbit_booking_services WHERE tenant_id=$1 AND id=$2 FOR UPDATE', [tid, wantedId])).rows[0]
+      : (await db.query('SELECT * FROM orbit_booking_services WHERE tenant_id=$1 AND slug=$2 FOR UPDATE', [tid, slug])).rows[0];
+    if (wantedId && !before) fail(404, 'booking service not found', 'not_found');
     const b = (await db.query(`INSERT INTO orbit_booking_services(tenant_id, slug, name_ar, name_en, description_ar, description_en,
         duration_min, slot_interval_min, buffer_min, capacity, working_days, start_time, end_time,
-        blackout_dates, price_amount, vat_included, cancel_free_hours, status, sort, created_by)
-      VALUES ($20,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
-      ON CONFLICT (tenant_id, slug) DO UPDATE SET name_ar=$2, name_en=$3, description_ar=$4, description_en=$5,
-        duration_min=$6, slot_interval_min=$7, buffer_min=$8, capacity=$9, working_days=$10,
-        start_time=$11, end_time=$12, blackout_dates=$13, price_amount=$14, vat_included=$15,
-        cancel_free_hours=$16, status=$17, sort=$18, updated_at=now()
+        blackout_dates, price_amount, vat_included, cancel_free_hours, status, sort, created_by,
+        payment_mode, deposit_percent, deposit_amount, hold_amount)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+      ON CONFLICT (tenant_id, slug) DO UPDATE SET name_ar=$3, name_en=$4, description_ar=$5,
+        description_en=$6, duration_min=$7, slot_interval_min=$8, buffer_min=$9, capacity=$10,
+        working_days=$11, start_time=$12, end_time=$13, blackout_dates=$14, price_amount=$15,
+        vat_included=$16, cancel_free_hours=$17, status=$18, sort=$19, payment_mode=$21,
+        deposit_percent=$22, deposit_amount=$23, hold_amount=$24, updated_at=now()
       RETURNING *`,
-    [slug, nameAr, clean(input.name_en, 160), clean(input.description_ar, 4000), clean(input.description_en, 4000),
+    [tid, slug, nameAr, clean(input.name_en, 160), clean(input.description_ar, 4000), clean(input.description_en, 4000),
       duration, interval, buffer, capacity, JSON.stringify(days), start, end,
       JSON.stringify(blackouts), price, input.vat_included !== false,
       Math.max(0, parseInt(input.cancel_free_hours, 10) || 0), status,
-      Number.isInteger(input.sort) ? input.sort : 0, actor.label, tid])).rows[0];
-    await audit(db, actor, before ? 'orbit.booking_service_update' : 'orbit.booking_service_create',
-      { entityType: 'orbit_booking_service', entityId: b.id, after: { slug, status, capacity } });
-    return presentBookingService(b);
+      Number.isInteger(input.sort) ? input.sort : 0, label,
+      paymentMode, depositPercent, depositAmount, holdAmount])).rows[0];
+    if (before && Number(before.id) !== Number(b.id)) fail(404, 'booking service not found', 'not_found');
+    if (input.branch_ids !== undefined) {
+      await db.query('DELETE FROM orbit_booking_service_branches WHERE service_id=$1', [b.id]);
+      for (const branchId of branchIds) {
+        await db.query('INSERT INTO orbit_booking_service_branches(service_id, branch_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',
+          [b.id, branchId]);
+      }
+    }
+    const full = (await db.query(`${bookingServiceSelect} WHERE s.id=$1`, [b.id])).rows[0];
+    return presentBookingService(full);
   });
+}
+async function saveBookingService(actor, input = {}) {
+  requirePerm(actor, 'pricing.write');
+  const tid = await platformTenantId();
+  const out = await saveBookingServiceFor(tid, input, actor.label);
+  await audit({ query }, actor, 'orbit.booking_service_save',
+    { entityType: 'orbit_booking_service', entityId: out.id, after: { slug: out.slug, status: out.status } })
+    .catch(() => null);
+  return out;
 }
 function riyadhToday() {
   return new Date(Date.now() + RIYADH_OFFSET_MIN * 60e3).toISOString().slice(0, 10);
 }
-function slotStarts(svc, dateStr) {
-  // dateStr is a Riyadh calendar date; weekday from the UTC date is the same.
+/** Effective schedule: the branch's own days/hours/blackouts when a branch
+ *  is chosen, else the service's (the pre-branch behaviour). */
+function scheduleOf(svc, branch) {
+  return branch ? { working_days: branch.working_days, start_time: String(branch.start_time).slice(0, 5),
+      end_time: String(branch.end_time).slice(0, 5), blackout_dates: branch.blackout_dates }
+    : { working_days: svc.working_days, start_time: String(svc.start_time).slice(0, 5),
+      end_time: String(svc.end_time).slice(0, 5), blackout_dates: svc.blackout_dates };
+}
+function slotStarts(svc, dateStr, branch) {
+  const sch = scheduleOf(svc, branch);
   const day = new Date(`${dateStr}T00:00:00Z`).getUTCDay();
-  if (!(svc.working_days || []).includes(day)) return [];
-  if ((svc.blackout_dates || []).includes(dateStr)) return [];
+  if (!(sch.working_days || []).includes(day)) return [];
+  if ((sch.blackout_dates || []).includes(dateStr)) return [];
   const out = [];
-  for (let t = toMin(svc.start_time); t + svc.duration_min <= toMin(svc.end_time); t += svc.slot_interval_min) {
+  for (let t = toMin(sch.start_time); t + svc.duration_min <= toMin(sch.end_time); t += svc.slot_interval_min) {
     out.push(t);
   }
   return out;
@@ -1053,22 +1310,33 @@ const slotInstant = (dateStr, startMin) =>
   new Date(Date.parse(`${dateStr}T00:00:00Z`) + (startMin - RIYADH_OFFSET_MIN) * 60e3);
 async function bookingServiceBySlug(slug, publishedOnly = true, tenant) {
   const tid = await tenantIdOf(tenant);
-  const b = (await query(`SELECT * FROM orbit_booking_services WHERE tenant_id=$1 AND slug=$2 ${publishedOnly ? "AND status='published'" : ''}`,
+  const b = (await query(`${bookingServiceSelect} WHERE s.tenant_id=$1 AND s.slug=$2 ${publishedOnly ? "AND s.status='published'" : ''}`,
     [tid, String(slug || '')])).rows[0];
   if (!b) fail(404, 'booking service not found', 'not_found');
   return b;
 }
-/** Server-computed availability for one Riyadh date: every slot with its
- *  remaining capacity; full and past slots are returned disabled. */
-async function bookingSlots(slug, dateStr, tenant) {
-  const svc = await bookingServiceBySlug(slug, true, tenant);
+/** Server-computed availability for one Riyadh date at one branch: every
+ *  slot with its remaining capacity at that branch; full and past slots
+ *  are returned disabled. Bookings at another branch never consume this
+ *  branch's capacity; legacy branch-less bookings count everywhere. */
+async function bookingSlots(slug, dateStr, tenant, branchRef) {
+  const tid = await tenantIdOf(tenant);
+  const svc = await bookingServiceBySlug(slug, true, { tenant_id: tid });
+  const { branch, available } = await resolveBranch(tid, svc, branchRef);
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) ? String(dateStr) : riyadhToday();
-  if (date < riyadhToday()) return { date, service: presentBookingService(svc), slots: [], closed: true };
-  const starts = slotStarts(svc, date);
+  const branches = available.map(presentBranch);
+  if (available.length && !branch) {
+    return { date, service: presentBookingService(svc), branches, branch: null,
+      needs_branch: true, slots: [], closed: false };
+  }
+  if (date < riyadhToday()) return { date, service: presentBookingService(svc), branches,
+    branch: branch ? presentBranch(branch) : null, slots: [], closed: true };
+  const starts = slotStarts(svc, date, branch);
   const dayStart = slotInstant(date, 0); const dayEnd = slotInstant(date, 1440);
   const taken = starts.length ? (await query(`SELECT starts_at, ends_at FROM orbit_bookings
-    WHERE service_id=$1 AND status='confirmed' AND starts_at < $3 AND ends_at > $2`,
-  [svc.id, dayStart, dayEnd])).rows : [];
+    WHERE service_id=$1 AND status='confirmed' AND starts_at < $3 AND ends_at > $2
+      AND ($4::bigint IS NULL OR branch_id IS NULL OR branch_id=$4)`,
+  [svc.id, dayStart, dayEnd, branch ? branch.id : null])).rows : [];
   const now = Date.now();
   const slots = starts.map((t) => {
     const start = slotInstant(date, t);
@@ -1081,120 +1349,683 @@ async function bookingSlots(slug, dateStr, tenant) {
       capacity: svc.capacity, remaining,
       past: start.getTime() <= now, available: remaining > 0 && start.getTime() > now };
   });
-  return { date, service: presentBookingService(svc), slots, closed: starts.length === 0 };
+  return { date, service: presentBookingService(svc), branches,
+    branch: branch ? presentBranch(branch) : null, slots, closed: starts.length === 0 };
+}
+/** Amount due now for a service, as a final SAR figure (VAT included in
+ *  the figure): full price, the deposit (fixed or percent of the final
+ *  price), or the card-hold amount (fixed or the final price). */
+function dueForService(svc) {
+  const price = money(svc.price_amount);
+  const mode = price > 0 ? (svc.payment_mode || 'full') : 'none';
+  const finalPrice = totalsFor([{ line_total: price }], !!svc.vat_included).total;
+  if (mode === 'none') return { mode, due: 0, finalPrice };
+  if (mode === 'deposit') {
+    const due = svc.deposit_amount != null ? money(svc.deposit_amount)
+      : money(finalPrice * (Number(svc.deposit_percent) || 30) / 100);
+    return { mode, due: Math.min(due, finalPrice), finalPrice };
+  }
+  if (mode === 'card_hold') {
+    return { mode, due: svc.hold_amount != null ? money(svc.hold_amount) : finalPrice, finalPrice };
+  }
+  return { mode: 'full', due: finalPrice, finalPrice };
 }
 /** Confirm a booking: inbox record + booking row, capacity re-counted
- *  atomically under an advisory lock so concurrent confirms cannot
- *  double-book past capacity. A priced booking also gets the order module
- *  (snapshot + Tap attempt); a free booking is simply confirmed. */
+ *  atomically under an advisory lock per service+branch+slot. A deposit /
+ *  full payment rides the order module + Tap charge; a card hold rides a
+ *  Tap authorize. When the business's Tap is unconfigured the server
+ *  refuses (503, Arabic) instead of confirming an unpaid promise. */
 async function createBooking(input = {}, meta = {}, client = null) {
   const c = contactOf(input); requireContact(c);
   const tid = await tenantIdOf(meta);
   const svc = await bookingServiceBySlug(input.slug, true, { tenant_id: tid });
+  const { branch, available } = await resolveBranch(tid, svc, input.branch_id ?? input.branch);
+  if (available.length && !branch) {
+    fail(400, 'اختر الفرع أولًا حتى تظهر مواعيد هذا الفرع وخدماته', 'branch_required');
+  }
   const date = String(input.date || '');
   const time = hhmm(input.time, '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !time) fail(400, 'date and time are required');
   if (date < riyadhToday()) fail(400, 'that date has passed');
-  if (!slotStarts(svc, date).includes(toMin(time))) fail(400, 'that time is not an available slot', 'bad_slot');
+  if (!slotStarts(svc, date, branch).includes(toMin(time))) fail(400, 'that time is not an available slot', 'bad_slot');
   const start = slotInstant(date, toMin(time));
   if (start.getTime() <= Date.now()) fail(400, 'that time has passed', 'bad_slot');
   const end = new Date(start.getTime() + svc.duration_min * 60e3);
+  const { mode, due, finalPrice } = dueForService(svc);
+  if (mode !== 'none') {
+    if (!(due > 0)) fail(400, 'مبلغ الدفع أو العربون أو حجز البطاقة غير مضبوط لهذه الخدمة', 'amount_not_configured');
+    const integration = await bookingIntegrationState(tid);
+    if (!integration.tap.configured) {
+      fail(503, integration.tap.explanation_ar, 'payment_not_configured');
+    }
+  }
+  const settings = await rawBookingSettings(tid);
+  const policy = { refund_deadline_hours: Number(settings.refund_deadline_hours),
+    refund_percent: Number(settings.refund_percent),
+    late_refund_percent: Number(settings.late_refund_percent),
+    reminder_hours_before: Number(settings.reminder_hours_before) };
+  const reminderAt = settings.reminder_enabled
+    ? new Date(Math.max(Date.now() + 60e3, start.getTime() - policy.reminder_hours_before * 3600e3))
+    : null;
   const notes = clean(input.notes, 2000);
-  const whenAr = `${date} الساعة ${time} (بتوقيت الرياض)`;
+  const whenAr = `${date} الساعة ${time} (بتوقيت الرياض)${branch ? ` — فرع ${branch.name_ar}` : ''}`;
   const sub = await submitToInbox('orbit-booking',
     { ...c, interest: `حجز: ${svc.name_ar}`,
-      message: [`موعد الحجز: ${svc.name_ar} — ${whenAr}، المدة ${svc.duration_min} دقيقة.`, notes].filter(Boolean).join('\n') },
+      message: [`موعد الحجز: ${svc.name_ar} — ${whenAr}، المدة ${svc.duration_min} دقيقة.`,
+        mode === 'deposit' ? `العربون المستحق الآن: ${due} ر.س من إجمالي ${finalPrice} ر.س.`
+          : mode === 'card_hold' ? `حجز بطاقة بمبلغ ${due} ر.س (تفويض فقط، لا خصم الآن).`
+          : mode === 'full' ? `المبلغ المستحق: ${due} ر.س.` : null,
+        notes].filter(Boolean).join('\n') },
     meta, `/booking/${svc.slug}`);
   const price = money(svc.price_amount);
   let booking;
   try {
     booking = await tx(async (db) => {
-      await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`orbit-booking:${svc.id}:${start.toISOString()}`]);
+      await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',
+        [`orbit-booking:${svc.id}:${branch ? branch.id : 0}:${start.toISOString()}`]);
       const occupyEnd = new Date(end.getTime() + svc.buffer_min * 60e3);
       const used = Number((await db.query(`SELECT count(*) AS n FROM orbit_bookings
         WHERE service_id=$1 AND status='confirmed' AND starts_at < $3
-          AND ends_at + ($4 || ' minutes')::interval > $2`,
-      [svc.id, start, occupyEnd, String(svc.buffer_min)])).rows[0].n);
+          AND ends_at + ($4 || ' minutes')::interval > $2
+          AND ($5::bigint IS NULL OR branch_id IS NULL OR branch_id=$5)`,
+      [svc.id, start, occupyEnd, String(svc.buffer_min), branch ? branch.id : null])).rows[0].n);
       if (used >= svc.capacity) fail(409, 'this slot just filled up; please pick another time', 'slot_full');
       const b = (await db.query(`INSERT INTO orbit_bookings(tenant_id, submission_id, service_id, client_id,
-          starts_at, ends_at, customer_name, customer_email, customer_phone, notes, price_amount)
-        VALUES ($11,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [sub.id, svc.id, client ? client.id : null, start, end, c.name, c.email, c.phone, notes, price, tid])).rows[0];
+          branch_id, starts_at, ends_at, customer_name, customer_email, customer_phone, notes,
+          price_amount, payment_mode, due_amount, hold_amount, hold_status, policy_snapshot,
+          reminder_status, reminder_scheduled_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
+      [tid, sub.id, svc.id, client ? client.id : null, branch ? branch.id : null, start, end,
+        c.name, c.email, c.phone, notes, price, mode, mode === 'card_hold' ? 0 : due,
+        mode === 'card_hold' ? due : 0, mode === 'card_hold' ? 'pending' : 'none',
+        JSON.stringify(policy), reminderAt ? 'scheduled' : 'none', reminderAt])).rows[0];
       await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
         VALUES ($1,'public:booking','order',$2,$3)`,
-      [sub.id, `حجز مؤكد: ${svc.name_ar} — ${whenAr}.`, { booking_id: Number(b.id), starts_at: start.toISOString() }]);
+      [sub.id, `حجز مؤكد: ${svc.name_ar} — ${whenAr}.`,
+        { booking_id: Number(b.id), branch_id: branch ? Number(branch.id) : null,
+          starts_at: start.toISOString(), payment_mode: mode, due_amount: due }]);
       await emit(db, 'booking.created', { aggregateType: 'booking', aggregateId: b.id,
         payload: { booking_id: Number(b.id), submission_id: Number(sub.id), tenant_id: Number(tid),
-          service_slug: svc.slug, starts_at: start.toISOString() },
+          service_slug: svc.slug, branch_id: branch ? Number(branch.id) : null,
+          starts_at: start.toISOString() },
         idempotencyKey: `booking.created:${b.id}` });
       return b;
     });
   } catch (e) {
-    // A slot that filled in the race leaves no orphan inbox record behind.
     await query('DELETE FROM form_submissions WHERE id=$1', [sub.id]).catch(() => {});
     throw e;
   }
   let token = null; let paymentUrl = null; let paymentError = null; let total = 0;
-  if (price > 0) {
+  let bookingStatus = 'confirmed'; let holdStatus = mode === 'card_hold' ? 'pending' : 'none';
+  if (mode !== 'none') {
+    const labelAr = mode === 'deposit' ? 'عربون' : mode === 'card_hold' ? 'حجز بطاقة' : 'حجز';
     const lines = [{ product_id: null, addon_id: null, kind: 'product',
-      name_ar: `${svc.name_ar} — حجز ${date} ${time}`, name_en: svc.name_en ? `${svc.name_en} — booking ${date} ${time}` : null,
-      unit_price: price, qty: 1, line_total: price }];
-    const totals = totalsFor(lines, !!svc.vat_included);
+      name_ar: `${svc.name_ar} — ${labelAr} ${date} ${time}${branch ? ` (${branch.name_ar})` : ''}`,
+      name_en: svc.name_en ? `${svc.name_en} — booking ${date} ${time}` : null,
+      unit_price: due, qty: 1, line_total: due }];
+    const totals = totalsFor(lines, true); // due is already the final figure
     total = totals.total;
     token = await tx((db) => insertOrder(db, sub.id, lines, totals,
       { requirements: notes, converted: false, actorLabel: 'public:booking', itemKind: 'booking', tenantId: tid,
         clientId: client ? client.id : null }));
-    try { paymentUrl = (await createCharge(sub.id, input.lang)).payment_url; }
-    catch (e) { paymentError = e.code === 'payment_not_configured' ? 'payment_not_configured' : 'payment_unavailable'; }
+    try {
+      const out = mode === 'card_hold'
+        ? await createAuthorize(sub.id, input.lang)
+        : await createCharge(sub.id, input.lang);
+      paymentUrl = out.payment_url || null;
+      if (mode === 'card_hold') {
+        holdStatus = out.hold_status || holdStatus;
+        if (holdStatus === 'failed') {
+          bookingStatus = 'cancelled'; paymentError = 'card_hold_failed';
+        }
+      }
+    } catch (e) {
+      paymentError = e.code === 'payment_not_configured' ? 'payment_not_configured' : 'payment_unavailable';
+      if (mode === 'card_hold') {
+        holdStatus = 'failed'; bookingStatus = 'cancelled';
+        await query(`UPDATE orbit_bookings SET status='cancelled', hold_status='failed',
+            reminder_status='cancelled', updated_at=now() WHERE id=$1`, [booking.id]).catch(() => {});
+        await query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
+          VALUES ($1,'system','payment',$2,$3)`,
+        [sub.id, 'فشل إنشاء حجز البطاقة عند Tap، فأُلغي الحجز وتحرّرت سعة الموعد. لا مبلغ محجوز.',
+          { booking_id: Number(booking.id), error: e.message }]).catch(() => {});
+      }
+    }
   }
-  await recordReferral(tid, sub.id, input.ref || input.affiliate_code, total);
-  let mailConfigured = false;
-  try { mailConfigured = !!require('../../services/mailer').status().configured; } catch (_) { /* honest false */ }
-  return { ok: true, ref: sub.ref_code, booking_id: Number(booking.id), status: 'confirmed',
-    service: presentBookingService(svc), date, time, starts_at: start.toISOString(), ends_at: end.toISOString(),
-    price_amount: price, total, currency: 'SAR', payment_url: paymentUrl, payment_error: paymentError, token,
-    reminder: mailConfigured ? 'email' : 'none' };
+  await recordReferral(tid, sub.id, input.ref || input.affiliate_code, mode === 'card_hold' ? 0 : total);
+  const integration = await bookingIntegrationState(tid);
+  return { ok: true, ref: sub.ref_code, booking_id: Number(booking.id), status: bookingStatus,
+    service: presentBookingService(svc), branch: branch ? presentBranch(branch) : null,
+    date, time, starts_at: start.toISOString(), ends_at: end.toISOString(),
+    price_amount: price, total, due_amount: mode === 'card_hold' ? 0 : due,
+    hold_amount: mode === 'card_hold' ? due : 0, hold_status: holdStatus,
+    hold_status_label: HOLD_AR[holdStatus] || holdStatus,
+    payment_mode: mode, payment_mode_label: PAYMENT_MODE_AR[mode],
+    currency: 'SAR', payment_url: paymentUrl, payment_error: paymentError, token,
+    policy, reminder: reminderAt
+      ? (integration.whatsapp.configured ? 'whatsapp' : integration.mail.configured ? 'email' : 'panel')
+      : 'none',
+    reminder_scheduled_at: reminderAt ? reminderAt.toISOString() : null };
+}
+/** Tap authorize (card hold) for a booking order: hosted page, verified
+ *  webhook re-read decides. A hold is not a payment and never marks the
+ *  order paid. */
+async function createAuthorize(submissionId, lang) {
+  const row = (await query(`SELECT o.*, s.ref_code, s.data, b.id AS booking_id, b.starts_at, b.hold_amount
+    FROM orbit_orders o JOIN form_submissions s ON s.id=o.submission_id
+    LEFT JOIN orbit_bookings b ON b.submission_id=o.submission_id WHERE o.submission_id=$1`,
+  [submissionId])).rows[0];
+  if (!row) fail(404, 'order not found', 'not_found');
+  const { TAP, mode, enabled, secret } = await tapState(await tenantRowById(row.tenant_id));
+  if (!enabled || !secret) {
+    fail(503, 'حجز البطاقة معطل لأن مفاتيح Tap الخاصة بالمنشأة غير مهيأة. أضف مفاتيحك من الإعدادات ثم الدفع.',
+      'payment_not_configured');
+  }
+  const d = row.data || {};
+  if (!d.email) fail(400, 'the customer needs an email address for a Tap card hold');
+  const [first, ...rest] = String(d.name || 'Customer').trim().split(/\s+/);
+  const phone = String(d.phone || '').replace(/\D/g, '');
+  const sa = /^(?:966|0)?(5\d{8})$/.exec(phone);
+  const amount = money(row.hold_amount || row.total);
+  const hoursToStart = row.starts_at
+    ? Math.ceil((new Date(row.starts_at).getTime() - Date.now()) / 3600e3) + 2 : 72;
+  const body = { amount, currency: row.currency, threeDSecure: true, save_card: false,
+    description: `NX Orbit card hold ${row.ref_code}`.slice(0, 200),
+    customer: { first_name: first.slice(0, 60), last_name: rest.join(' ').slice(0, 60) || undefined, email: d.email,
+      ...(sa ? { phone: { country_code: '966', number: sa[1] } } : {}) },
+    source: { id: 'src_all' },
+    auto: { type: 'VOID', time: Math.min(168, Math.max(1, hoursToStart)) },
+    reference: { transaction: row.ref_code, order: row.ref_code },
+    metadata: { orbit_ref: row.ref_code, hub: 'nx-orbit', kind: 'card_hold' },
+    redirect: { url: `${siteUrl()}${lang === 'en' ? '/en' : ''}/thanks/${row.ref_code}` },
+    post: { url: `${siteUrl()}/api/orbit/payments/webhooks/tap` } };
+  const auth = await TAP.tapFetch(secret, 'POST', '/authorize', body);
+  if (!auth.id) fail(502, 'Tap did not return an authorize id', 'gateway_error');
+  const status = String(auth.status || 'INITIATED').toUpperCase();
+  const failed = ['FAILED', 'DECLINED', 'CANCELLED', 'ABANDONED', 'VOID', 'TIMEDOUT', 'RESTRICTED', 'UNKNOWN'].includes(status);
+  const holdStatus = failed ? 'failed' : status === 'AUTHORIZED'
+    ? (mode === 'live' ? 'authorized' : 'test_authorized') : 'pending';
+  const pay = (await query(`INSERT INTO orbit_order_payments(submission_id, provider, mode, kind,
+      authorize_id, status, amount, currency, payment_url, last_payload, created_by)
+    VALUES ($1,'tap',$2,'card_hold',$3,$4,$5,$6,$7,$8,'orbit') RETURNING *`,
+  [submissionId, mode, auth.id, status, String(amount), row.currency,
+    (auth.transaction && auth.transaction.url) || null, auth])).rows[0];
+  await query(`UPDATE orbit_bookings SET hold_status=$2, updated_at=now() WHERE submission_id=$1`,
+    [submissionId, holdStatus]);
+  if (failed) {
+    await query(`UPDATE orbit_bookings SET status='cancelled', reminder_status='cancelled',
+      updated_at=now() WHERE submission_id=$1 AND status='confirmed'`, [submissionId]);
+  }
+  await query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
+    VALUES ($1,'system','payment',$2,$3)`,
+  [submissionId, failed ? 'رفض Tap حجز البطاقة، فأُلغي الحجز وتحرّرت سعة الموعد. لا مبلغ محجوز.'
+      : mode === 'test' ? 'أُنشئ حجز بطاقة تجريبي عبر Tap (لا يحجز مبلغًا فعليًا).'
+      : 'أُنشئ رابط حجز البطاقة عبر Tap وبانتظار إتمام العميل؛ الحجز تفويض فقط وليس خصمًا.',
+    { authorize_id: auth.id, mode, amount, hold_status: holdStatus }]);
+  return { payment_url: pay.payment_url, authorize_id: auth.id, mode, hold_status: holdStatus };
+}
+/** Apply the gateway's re-read authorize. Returns an outcome string. */
+async function applyAuthorize(payRow, auth) {
+  const status = String(auth.status || '').toUpperCase();
+  await query('UPDATE orbit_order_payments SET status=$2, last_payload=$3, updated_at=now() WHERE id=$1',
+    [payRow.id, status, auth]);
+  const note = (body, data) => query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
+    VALUES ($1,'webhook:tap','payment',$2,$3)`, [payRow.submission_id, body, data]);
+  if (status === 'AUTHORIZED') {
+    if (payRow.mode !== 'live') {
+      await query(`UPDATE orbit_bookings SET hold_status='test_authorized', updated_at=now()
+        WHERE submission_id=$1`, [payRow.submission_id]);
+      await note('حجز بطاقة تجريبي عبر Tap سُجل فقط، ولم يحجز مبلغًا فعليًا.',
+        { authorize_id: payRow.authorize_id, mode: 'test' });
+      return 'test_authorized';
+    }
+    await query(`UPDATE orbit_bookings SET hold_status='authorized', updated_at=now()
+      WHERE submission_id=$1 AND hold_status IN ('pending','failed')`, [payRow.submission_id]);
+    await note(`تم حجز البطاقة عبر Tap (${payRow.authorize_id}) بمبلغ ${payRow.amount} ر.س؛ تفويض فقط ولم يُخصم شيء.`,
+      { authorize_id: payRow.authorize_id, amount: Number(payRow.amount) });
+    return 'authorized';
+  }
+  if (['FAILED', 'DECLINED', 'CANCELLED', 'ABANDONED', 'VOID', 'TIMEDOUT', 'RESTRICTED', 'UNKNOWN'].includes(status)) {
+    const wasVoid = status === 'VOID';
+    await query(`UPDATE orbit_bookings SET hold_status=$2, updated_at=now() WHERE submission_id=$1`,
+      [payRow.submission_id, wasVoid ? 'voided' : 'failed']);
+    if (!wasVoid) {
+      await query(`UPDATE orbit_bookings SET status='cancelled', reminder_status='cancelled',
+        updated_at=now() WHERE submission_id=$1 AND status='confirmed' AND paid_amount=0`,
+      [payRow.submission_id]);
+    }
+    await note(wasVoid ? 'أُلغي حجز البطاقة عند Tap وحُرّر المبلغ المحجوز.'
+        : `لم يكتمل حجز البطاقة عبر Tap (${status})، فأُلغي الحجز إن لم يكن مدفوعًا. لا مبلغ محجوز.`,
+      { authorize_id: payRow.authorize_id, status });
+    return wasVoid ? 'voided' : 'failed';
+  }
+  return 'status_' + status.toLowerCase();
 }
 const BOOKING_STATUSES = ['confirmed', 'cancelled', 'attended', 'no_show'];
 const BOOKING_AR = { confirmed: 'مؤكد', cancelled: 'ملغي', attended: 'تم الحضور', no_show: 'لم يحضر' };
-async function listBookings(actor, f = {}) {
-  requirePerm(actor, 'leads.read');
-  const args = [await platformTenantId()]; const where = ['b.tenant_id=$1'];
+const bookingSelect = `SELECT b.*, s.ref_code, bs.name_ar AS service_ar, bs.name_en AS service_en,
+    bs.capacity, bs.duration_min, br.name_ar AS branch_ar, br.name_en AS branch_en,
+    br.slug AS branch_slug, o.total AS order_total, o.paid_at AS order_paid_at
+  FROM orbit_bookings b JOIN orbit_booking_services bs ON bs.id=b.service_id
+  LEFT JOIN orbit_booking_branches br ON br.id=b.branch_id
+  LEFT JOIN form_submissions s ON s.id=b.submission_id
+  LEFT JOIN orbit_orders o ON o.submission_id=b.submission_id`;
+const presentBooking = (r) => ({ id: Number(r.id), ref: r.ref_code,
+  service_id: Number(r.service_id), service_ar: r.service_ar, service_en: r.service_en,
+  branch_id: r.branch_id ? Number(r.branch_id) : null, branch_ar: r.branch_ar || null,
+  branch_en: r.branch_en || null, branch_slug: r.branch_slug || null,
+  starts_at: r.starts_at, ends_at: r.ends_at, status: r.status,
+  status_label: BOOKING_AR[r.status] || r.status, customer_name: r.customer_name,
+  customer_email: r.customer_email, customer_phone: r.customer_phone, notes: r.notes,
+  price_amount: Number(r.price_amount), payment_mode: r.payment_mode || 'none',
+  payment_mode_label: PAYMENT_MODE_AR[r.payment_mode] || r.payment_mode,
+  due_amount: Number(r.due_amount || 0), paid_amount: Number(r.paid_amount || 0),
+  hold_amount: Number(r.hold_amount || 0), hold_status: r.hold_status || 'none',
+  hold_status_label: HOLD_AR[r.hold_status] || r.hold_status,
+  refund_amount: Number(r.refund_amount || 0), refund_status: r.refund_status || 'none',
+  refund_status_label: REFUND_AR[r.refund_status] || r.refund_status,
+  refund_reason: r.refund_reason || null, policy_snapshot: r.policy_snapshot || null,
+  reminder_status: r.reminder_status || 'none',
+  reminder_status_label: REMINDER_AR[r.reminder_status] || r.reminder_status,
+  reminder_channel: r.reminder_channel || null,
+  reminder_scheduled_at: r.reminder_scheduled_at, reminder_sent_at: r.reminder_sent_at,
+  reminder_error: r.reminder_error || null,
+  submission_id: r.submission_id ? Number(r.submission_id) : null });
+async function listBookingsFor(tid, f = {}) {
+  const args = [tid]; const where = ['b.tenant_id=$1'];
   if (BOOKING_STATUSES.includes(f.status)) { args.push(f.status); where.push(`b.status=$${args.length}`); }
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(f.date || ''))) {
     args.push(slotInstant(f.date, 0), slotInstant(f.date, 1440));
     where.push(`b.starts_at >= $${args.length - 1} AND b.starts_at < $${args.length}`);
   }
-  const rows = (await query(`SELECT b.*, s.ref_code, bs.name_ar AS service_ar, bs.name_en AS service_en,
-      bs.capacity, bs.duration_min
-    FROM orbit_bookings b JOIN orbit_booking_services bs ON bs.id=b.service_id
-    LEFT JOIN form_submissions s ON s.id=b.submission_id
-    ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+  const branchId = Number(f.branch_id);
+  if (Number.isInteger(branchId) && branchId > 0) {
+    const br = (await query('SELECT id FROM orbit_booking_branches WHERE tenant_id=$1 AND id=$2',
+      [tid, branchId])).rows[0];
+    if (!br) fail(404, 'branch not found', 'not_found');
+    args.push(branchId); where.push(`b.branch_id=$${args.length}`);
+  }
+  const rows = (await query(`${bookingSelect} WHERE ${where.join(' AND ')}
     ORDER BY b.starts_at DESC LIMIT 200`, args)).rows;
-  return { items: rows.map(r => ({ id: Number(r.id), ref: r.ref_code, service_ar: r.service_ar,
-    service_en: r.service_en, starts_at: r.starts_at, ends_at: r.ends_at, status: r.status,
-    status_label: BOOKING_AR[r.status] || r.status, customer_name: r.customer_name,
-    customer_email: r.customer_email, customer_phone: r.customer_phone, notes: r.notes,
-    price_amount: Number(r.price_amount), submission_id: r.submission_id ? Number(r.submission_id) : null })) };
+  return { items: rows.map(presentBooking) };
+}
+async function listBookings(actor, f = {}) {
+  requirePerm(actor, 'leads.read');
+  return listBookingsFor(await platformTenantId(), f);
+}
+async function bookingRowFor(tid, id) {
+  const n = Number(id);
+  if (!Number.isInteger(n) || n <= 0) fail(404, 'booking not found', 'not_found');
+  const row = (await query(`${bookingSelect} WHERE b.tenant_id=$1 AND b.id=$2`, [tid, n])).rows[0];
+  if (!row) fail(404, 'booking not found', 'not_found');
+  return row;
+}
+async function bookingDetailFor(tid, id) {
+  return { ok: true, item: presentBooking(await bookingRowFor(tid, id)) };
+}
+/** Whole booking page payload, identical shape for admin and tenant:
+ *  services, branches, bookings, policy/settings and integration state. */
+async function bookingPageFor(tid, f = {}) {
+  const [services, branches, bookings, settings] = await Promise.all([
+    listBookingServicesFor(tid), listBranchesFor(tid), listBookingsFor(tid, f),
+    bookingSettingsFor(tid)]);
+  return { ok: true, services: services.items, branches: branches.items,
+    bookings: bookings.items, settings, integration: settings.integration };
+}
+async function tapForBooking(booking, actionAr) {
+  const { TAP, mode, enabled, secret } = await tapState(await tenantRowById(booking.tenant_id));
+  if (!enabled || !secret) {
+    fail(503, `${actionAr} معطل لأن مفاتيح Tap الخاصة بالمنشأة غير مهيأة. أضف مفاتيحك من الإعدادات ثم الدفع، ولا تُستخدم مفاتيح المنصة لعملاء المنشأة.`,
+      'payment_not_configured');
+  }
+  return { TAP, mode, secret };
+}
+/** Capture a held card (full or partial) through the business's Tap. */
+async function captureHoldFor(tid, id, input = {}, label) {
+  const booking = await bookingRowFor(tid, id);
+  if (booking.hold_status !== 'authorized') {
+    fail(409, `لا يمكن التحصيل: حالة حجز البطاقة «${HOLD_AR[booking.hold_status] || booking.hold_status}»`, 'hold_not_authorized');
+  }
+  const { TAP, mode, secret } = await tapForBooking(booking, 'تحصيل حجز البطاقة');
+  const auth = (await query(`SELECT * FROM orbit_order_payments
+    WHERE submission_id=$1 AND kind='card_hold' AND status='AUTHORIZED' ORDER BY id DESC LIMIT 1`,
+  [booking.submission_id])).rows[0];
+  if (!auth) fail(409, 'لا يوجد تفويض بطاقة سارٍ لهذا الحجز', 'hold_not_authorized');
+  const amount = input.amount === undefined || input.amount === null || input.amount === ''
+    ? Number(booking.hold_amount) : money(input.amount);
+  if (!(amount > 0) || amount > Number(booking.hold_amount)) {
+    fail(400, `مبلغ التحصيل يجب أن يكون بين ٠٫٠١ و${booking.hold_amount} ر.س`);
+  }
+  const customerId = auth.last_payload && auth.last_payload.customer && auth.last_payload.customer.id;
+  const [first, ...rest] = String(booking.customer_name || 'Customer').trim().split(/\s+/);
+  const ch = await TAP.tapFetch(secret, 'POST', '/charges', {
+    amount, currency: 'SAR', threeDSecure: false, save_card: false,
+    description: `NX Orbit booking capture ${booking.ref_code || booking.id}`.slice(0, 200),
+    customer: customerId ? { id: customerId }
+      : { first_name: first.slice(0, 60), last_name: rest.join(' ').slice(0, 60) || undefined,
+          email: booking.customer_email },
+    source: { id: auth.authorize_id },
+    reference: { transaction: booking.ref_code || String(booking.id), order: booking.ref_code || String(booking.id) },
+    metadata: { orbit_ref: booking.ref_code || '', hub: 'nx-orbit', kind: 'card_hold_capture' },
+    post: { url: `${siteUrl()}/api/orbit/payments/webhooks/tap` } });
+  const status = String(ch.status || '').toUpperCase();
+  await query(`INSERT INTO orbit_order_payments(submission_id, provider, mode, kind, charge_id,
+      authorize_id, status, amount, currency, payment_url, last_payload, created_by)
+    VALUES ($1,'tap',$2,'capture',$3,$4,$5,$6,'SAR',$7,$8,$9)`,
+  [booking.submission_id, mode, ch.id || null, auth.authorize_id, status || 'INITIATED',
+    String(amount), (ch.transaction && ch.transaction.url) || null, ch, label]);
+  const captured = status === 'CAPTURED' && mode === 'live';
+  if (captured) {
+    await tx(async (db) => {
+      await db.query(`UPDATE orbit_bookings SET paid_amount=paid_amount+$2,
+          hold_status='captured', updated_at=now() WHERE id=$1`, [booking.id, amount]);
+      await db.query(`UPDATE orbit_orders SET paid_at=COALESCE(paid_at, now()),
+          fulfillment_status=CASE WHEN fulfillment_status='awaiting_payment' THEN 'in_progress'
+            ELSE fulfillment_status END, updated_at=now() WHERE submission_id=$1`,
+      [booking.submission_id]);
+      await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
+        VALUES ($1,$2,'payment',$3,$4)`,
+      [booking.submission_id, label, `حُصّل ${amount} ر.س من حجز البطاقة عبر Tap (${ch.id}).`,
+        { charge_id: ch.id, authorize_id: auth.authorize_id, amount }]);
+    });
+  }
+  return { ok: true, captured, status, amount,
+    message_ar: captured ? `تم تحصيل ${amount} ر.س من البطاقة المحجوزة.`
+      : `لم يؤكد Tap التحصيل بعد (الحالة ${status || 'غير معروفة'})، فلا مبلغ مدفوعًا مسجلًا.`,
+    item: presentBooking(await bookingRowFor(tid, id)) };
+}
+/** Release a held card without charging it. */
+async function voidHoldFor(tid, id, label) {
+  const booking = await bookingRowFor(tid, id);
+  if (!['authorized', 'pending'].includes(booking.hold_status)) {
+    fail(409, `لا يمكن إلغاء الحجز: حالة حجز البطاقة «${HOLD_AR[booking.hold_status] || booking.hold_status}»`, 'hold_not_authorized');
+  }
+  const { TAP, secret } = await tapForBooking(booking, 'إلغاء حجز البطاقة');
+  const auth = (await query(`SELECT * FROM orbit_order_payments
+    WHERE submission_id=$1 AND kind='card_hold' ORDER BY id DESC LIMIT 1`,
+  [booking.submission_id])).rows[0];
+  if (!auth) fail(409, 'لا يوجد تفويض بطاقة لهذا الحجز', 'hold_not_authorized');
+  const out = await TAP.tapFetch(secret, 'POST',
+    `/authorize/${encodeURIComponent(auth.authorize_id)}/void`, {});
+  const status = String(out.status || '').toUpperCase();
+  await query(`UPDATE orbit_order_payments SET status=$2, last_payload=$3, updated_at=now() WHERE id=$1`,
+    [auth.id, status || auth.status, out]);
+  const voided = status === 'VOID';
+  if (voided) {
+    await query(`UPDATE orbit_bookings SET hold_status='voided', updated_at=now() WHERE id=$1`, [booking.id]);
+    if (booking.submission_id) {
+      await query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
+        VALUES ($1,$2,'payment',$3,$4)`,
+      [booking.submission_id, label, 'أُلغي حجز البطاقة عند Tap وحُرّر المبلغ المحجوز دون خصم.',
+        { authorize_id: auth.authorize_id }]);
+    }
+  }
+  return { ok: true, voided, status,
+    message_ar: voided ? 'حُرّر مبلغ حجز البطاقة دون خصم.'
+      : `لم يؤكد Tap إلغاء الحجز بعد (الحالة ${status || 'غير معروفة'}).`,
+    item: presentBooking(await bookingRowFor(tid, id)) };
+}
+/** Policy refund for a cancelled booking. Inside the deadline the policy
+ *  percent of what was actually paid comes back through Tap; outside it
+ *  the late percent applies (0 = no automatic refund, reason shown).
+ *  Nothing is claimed unless Tap accepted the refund. */
+async function refundBookingFor(tid, id, label, opts = {}) {
+  const booking = await bookingRowFor(tid, id);
+  const policy = booking.policy_snapshot || { refund_deadline_hours: 24,
+    refund_percent: 100, late_refund_percent: 0 };
+  const now = opts.now ? new Date(opts.now) : new Date();
+  const hoursUntil = (new Date(booking.starts_at).getTime() - now.getTime()) / 3600e3;
+  const inside = hoursUntil >= Number(policy.refund_deadline_hours);
+  const percent = inside ? Number(policy.refund_percent) : Number(policy.late_refund_percent);
+  const paid = Number(booking.paid_amount || 0);
+  const already = Number(booking.refund_amount || 0);
+  const target = money(paid * percent / 100);
+  const amount = money(target - already);
+  const reasonAr = inside
+    ? `الإلغاء قبل الموعد بـ${Math.floor(hoursUntil)} ساعة، داخل مهلة السياسة (${policy.refund_deadline_hours} ساعة) فيُسترد ${percent}٪ مما دُفع.`
+    : `الإلغاء قبل الموعد بـ${Math.max(0, Math.floor(hoursUntil))} ساعة، خارج مهلة السياسة (${policy.refund_deadline_hours} ساعة) فالنسبة المستردة ${percent}٪.`;
+  if (paid <= 0 || amount <= 0) {
+    const why = paid <= 0 ? 'لا مبلغ مدفوعًا لهذا الحجز، فلا شيء يُسترد.' : reasonAr;
+    await query(`UPDATE orbit_bookings SET refund_status='not_eligible', refund_reason=$2,
+      updated_at=now() WHERE id=$1`, [booking.id, why]);
+    if (booking.submission_id) {
+      await query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
+        VALUES ($1,$2,'payment',$3,$4)`,
+      [booking.submission_id, label, `لا استرداد تلقائي: ${why}`,
+        { booking_id: Number(booking.id), percent, paid }]).catch(() => {});
+    }
+    return { ok: true, refunded: false, amount: 0, percent, inside_policy: inside,
+      refund_status: 'not_eligible', message_ar: why,
+      item: presentBooking(await bookingRowFor(tid, id)) };
+  }
+  let tap;
+  try {
+    tap = await tapForBooking(booking, 'الاسترداد');
+  } catch (e) {
+    await query(`UPDATE orbit_bookings SET refund_status='failed_not_configured',
+      refund_reason=$2, updated_at=now() WHERE id=$1`, [booking.id, e.message]);
+    if (opts.manual) throw e;
+    return { ok: true, refunded: false, amount: 0, percent, inside_policy: inside,
+      refund_status: 'failed_not_configured', message_ar: e.message,
+      item: presentBooking(await bookingRowFor(tid, id)) };
+  }
+  const charge = (await query(`SELECT * FROM orbit_order_payments
+    WHERE submission_id=$1 AND kind IN ('charge','capture') AND status='CAPTURED' AND mode='live'
+      AND charge_id IS NOT NULL ORDER BY id DESC LIMIT 1`, [booking.submission_id])).rows[0];
+  if (!charge) {
+    const why = 'لا عملية دفع مؤكدة عند Tap لهذا الحجز، فلا استرداد يُدّعى.';
+    await query(`UPDATE orbit_bookings SET refund_status='not_eligible', refund_reason=$2,
+      updated_at=now() WHERE id=$1`, [booking.id, why]);
+    return { ok: true, refunded: false, amount: 0, percent, inside_policy: inside,
+      refund_status: 'not_eligible', message_ar: why,
+      item: presentBooking(await bookingRowFor(tid, id)) };
+  }
+  let refund;
+  try {
+    refund = await tap.TAP.tapFetch(tap.secret, 'POST', '/refunds', {
+      charge_id: charge.charge_id, amount, currency: 'SAR',
+      reason: 'requested_by_customer',
+      description: `NX Orbit booking refund ${booking.ref_code || booking.id}`.slice(0, 200),
+      reference: { transaction: booking.ref_code || String(booking.id),
+        order: booking.ref_code || String(booking.id) },
+      metadata: { orbit_ref: booking.ref_code || '', hub: 'nx-orbit', kind: 'booking_refund' } });
+  } catch (e) {
+    await query(`UPDATE orbit_bookings SET refund_status='failed', refund_reason=$2,
+      updated_at=now() WHERE id=$1`, [booking.id, `رفض Tap الاسترداد: ${e.message}`]);
+    if (opts.manual) throw e;
+    return { ok: true, refunded: false, amount: 0, percent, inside_policy: inside,
+      refund_status: 'failed', message_ar: `رفض Tap الاسترداد: ${e.message}`,
+      item: presentBooking(await bookingRowFor(tid, id)) };
+  }
+  const status = String(refund.status || '').toUpperCase();
+  const accepted = ['REFUNDED', 'ACCEPTED', 'PENDING', 'IN_PROGRESS'].includes(status);
+  await query(`INSERT INTO orbit_order_payments(submission_id, provider, mode, kind, charge_id,
+      refund_id, status, amount, currency, last_payload, created_by)
+    VALUES ($1,'tap',$2,'refund',$3,$4,$5,$6,'SAR',$7,$8)`,
+  [booking.submission_id, tap.mode, null, refund.id || null,
+    status || 'UNKNOWN', String(amount),
+    { ...refund, original_charge_id: charge.charge_id }, label]);
+  const refundStatus = status === 'REFUNDED' ? 'refunded' : accepted ? 'refund_pending' : 'failed';
+  await query(`UPDATE orbit_bookings SET refund_status=$2, refund_reason=$3,
+      refund_amount=CASE WHEN $4 THEN refund_amount+$5 ELSE refund_amount END, updated_at=now()
+    WHERE id=$1`,
+  [booking.id, refundStatus, reasonAr, accepted, amount]);
+  if (booking.submission_id) {
+    await query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
+      VALUES ($1,$2,'payment',$3,$4)`,
+    [booking.submission_id, label,
+      refundStatus === 'refunded' ? `استُرد ${amount} ر.س عبر Tap حسب سياسة الإلغاء. ${reasonAr}`
+        : refundStatus === 'refund_pending' ? `قبل Tap طلب استرداد ${amount} ر.س وهو قيد التنفيذ. ${reasonAr}`
+        : `لم يقبل Tap الاسترداد (الحالة ${status || 'غير معروفة'})، فلا استرداد مدّعى.`,
+      { refund_id: refund.id || null, charge_id: charge.charge_id, amount, percent }]);
+  }
+  return { ok: true, refunded: refundStatus === 'refunded', accepted, amount, percent,
+    inside_policy: inside, refund_status: refundStatus,
+    message_ar: refundStatus === 'refunded' ? `تم استرداد ${amount} ر.س. ${reasonAr}`
+      : refundStatus === 'refund_pending' ? `الاسترداد ${amount} ر.س قيد التنفيذ عند Tap. ${reasonAr}`
+      : `لم يقبل Tap الاسترداد، فلا مبلغ مستردًا. ${reasonAr}`,
+    item: presentBooking(await bookingRowFor(tid, id)) };
+}
+async function updateBookingStatusFor(tid, id, status, label, opts = {}) {
+  if (!BOOKING_STATUSES.includes(status)) fail(400, `status must be one of ${BOOKING_STATUSES.join(', ')}`);
+  const booking = await bookingRowFor(tid, id);
+  await tx(async (db) => {
+    await db.query(`UPDATE orbit_bookings SET status=$2,
+        reminder_status=CASE WHEN $2='cancelled' AND reminder_status='scheduled'
+          THEN 'cancelled' ELSE reminder_status END, updated_at=now() WHERE id=$1`,
+    [booking.id, status]);
+    if (booking.submission_id) {
+      await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
+        VALUES ($1,$2,'order',$3,$4)`,
+      [booking.submission_id, label,
+        `حالة الحجز: ${BOOKING_AR[status]}${status === 'cancelled' ? ' — تحرّرت سعة الموعد.' : ''}`,
+        { booking_id: Number(booking.id), from: booking.status, to: status }]);
+    }
+  });
+  let moneyOutcome = null;
+  if (status === 'cancelled' && booking.status !== 'cancelled') {
+    // A held card is released; a paid deposit/full payment is refunded
+    // automatically by the policy snapshot taken at booking time.
+    if (['authorized', 'pending'].includes(booking.hold_status)) {
+      moneyOutcome = await voidHoldFor(tid, id, label)
+        .catch(e => ({ ok: true, voided: false, message_ar: e.message }));
+    } else if (Number(booking.paid_amount) > 0 || booking.payment_mode !== 'none') {
+      moneyOutcome = await refundBookingFor(tid, id, label, opts)
+        .catch(e => ({ ok: true, refunded: false, message_ar: e.message }));
+    }
+  }
+  return { ok: true, id: Number(booking.id), status, status_label: BOOKING_AR[status],
+    money: moneyOutcome, message_ar: moneyOutcome ? moneyOutcome.message_ar : null,
+    item: presentBooking(await bookingRowFor(tid, id)) };
 }
 async function updateBookingStatus(actor, id, status) {
   requirePerm(actor, 'leads.write');
-  if (!BOOKING_STATUSES.includes(status)) fail(400, `status must be one of ${BOOKING_STATUSES.join(', ')}`);
-  const b = (await query('SELECT * FROM orbit_bookings WHERE tenant_id=$1 AND id=$2',
-    [await platformTenantId(), Number(id) || 0])).rows[0];
-  if (!b) fail(404, 'booking not found', 'not_found');
-  await tx(async (db) => {
-    await db.query('UPDATE orbit_bookings SET status=$2, updated_at=now() WHERE id=$1', [b.id, status]);
-    if (b.submission_id) {
-      await db.query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
-        VALUES ($1,$2,'order',$3,$4)`,
-      [b.submission_id, actor.label, `حالة الحجز: ${BOOKING_AR[status]}${status === 'cancelled' ? ' — تحرّرت سعة الموعد.' : ''}`,
-        { booking_id: Number(b.id), from: b.status, to: status }]);
+  const tid = await platformTenantId();
+  const out = await updateBookingStatusFor(tid, id, status, actor.label);
+  await audit({ query }, actor, 'orbit.booking_status',
+    { entityType: 'orbit_booking', entityId: id, after: { status } }).catch(() => null);
+  return out;
+}
+// ---------- WhatsApp / email / panel reminders ----------
+const whatsappApiBase = () => (process.env.WHATSAPP_API_BASE || 'https://graph.facebook.com/v21.0').replace(/\/$/, '');
+async function sendWhatsappReminder(settings, booking) {
+  const { open } = require('../../core/secrets');
+  const token = open(settings.whatsapp_token_sealed);
+  const to = String(booking.customer_phone || '').replace(/\D/g, '').replace(/^0/, '966');
+  const when = new Date(booking.starts_at).toLocaleString('ar-SA-u-nu-latn',
+    { timeZone: 'Asia/Riyadh', dateStyle: 'medium', timeStyle: 'short' });
+  const params = [booking.customer_name, booking.service_ar,
+    booking.branch_ar || '', when].map(text => ({ type: 'text', text: String(text || '-') }));
+  const r = await fetch(`${whatsappApiBase()}/${encodeURIComponent(settings.whatsapp_phone_number_id)}/messages`, {
+    method: 'POST', signal: AbortSignal.timeout(20000),
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to,
+      type: 'template',
+      template: { name: settings.whatsapp_template,
+        language: { code: settings.whatsapp_language || 'ar' },
+        components: [{ type: 'body', parameters: params }] } }) });
+  let j = {}; try { j = await r.json(); } catch (_) {}
+  if (!r.ok) {
+    const msg = (j.error && (j.error.message || j.error.code)) || `HTTP ${r.status}`;
+    throw new Error(`WhatsApp: ${msg}`);
+  }
+  const messageId = j.messages && j.messages[0] && j.messages[0].id;
+  if (!messageId) throw new Error('WhatsApp did not return a message id');
+  return { message_id: String(messageId) };
+}
+async function panelReminderNotice(booking, body) {
+  const platformId = await platformTenantId();
+  const title = 'تذكير حجز قادم';
+  const link = Number(booking.tenant_id) === Number(platformId) ? '#/orbit-booking' : '#/bookings';
+  if (Number(booking.tenant_id) === Number(platformId)) {
+    const users = await query(`SELECT id FROM users WHERE status='active' LIMIT 20`)
+      .then(r => r.rows).catch(() => []);
+    for (const u of users) {
+      await query(`INSERT INTO notifications(user_id, type, title, body, link)
+        VALUES ($1,'booking.reminder',$2,$3,$4)`, [u.id, title, body, link]).catch(() => {});
     }
-    await audit(db, actor, 'orbit.booking_status', { entityType: 'orbit_booking', entityId: b.id,
-      before: { status: b.status }, after: { status } });
-  });
-  return { ok: true, id: Number(b.id), status, status_label: BOOKING_AR[status] };
+  } else {
+    const users = await query(`SELECT id FROM saas_tenant_users
+      WHERE tenant_id=$1 AND role IN ('owner','admin') LIMIT 20`, [booking.tenant_id])
+      .then(r => r.rows).catch(() => []);
+    for (const u of users) {
+      await query(`INSERT INTO notifications(tenant_id, tenant_user_id, type, title, body, link)
+        VALUES ($1,$2,'booking.reminder',$3,$4,$5)`,
+      [booking.tenant_id, u.id, title, body, link]).catch(() => {});
+    }
+  }
+}
+/** Send one due reminder: WhatsApp on the business's own integration when
+ *  configured; otherwise the existing email sender; a panel notice always
+ *  lands for the business. The stored status says exactly what happened —
+ *  a panel-only notice is never claimed as a customer reminder. */
+async function sendBookingReminder(booking) {
+  const settings = await rawBookingSettings(booking.tenant_id);
+  const when = new Date(booking.starts_at).toLocaleString('ar-SA-u-nu-latn',
+    { timeZone: 'Asia/Riyadh', dateStyle: 'full', timeStyle: 'short' });
+  const text = `تذكير بموعدك: ${booking.service_ar}${booking.branch_ar ? ` — فرع ${booking.branch_ar}` : ''}، ${when} بتوقيت الرياض.`;
+  let channel = null; let messageId = null; let error = null;
+  if (whatsappConfiguredOf(settings)) {
+    try {
+      messageId = (await sendWhatsappReminder(settings, booking)).message_id;
+      channel = 'whatsapp';
+    } catch (e) { error = e.message; }
+  } else {
+    error = 'واتساب المنشأة غير مهيأ';
+  }
+  if (!channel) {
+    try {
+      const mailer = require('../../services/mailer');
+      const r = await mailer.send({ to: booking.customer_email,
+        subject: `تذكير بموعدك — ${booking.service_ar}`, text,
+        html: `<p dir="rtl" style="font-family:sans-serif">${text}</p>` });
+      if (r && r.ok) channel = 'email';
+      else error = `${error}؛ البريد ${r && r.skipped ? 'غير مهيأ' : 'فشل'}`;
+    } catch (e) { error = `${error}؛ البريد فشل: ${e.message}`; }
+  }
+  await panelReminderNotice(booking,
+    `${text} العميل: ${booking.customer_name} (${booking.customer_phone}).` +
+    (channel ? ` أُرسل التذكير للعميل عبر ${channel === 'whatsapp' ? 'واتساب' : 'البريد'}.`
+      : ` لم يُرسل تذكير للعميل: ${error}.`));
+  const status = channel ? 'sent'
+    : /غير مهيأ/.test(error || '') ? 'skipped_not_configured' : 'failed';
+  await query(`UPDATE orbit_bookings SET reminder_status=$2, reminder_channel=$3,
+      reminder_sent_at=CASE WHEN $2='sent' THEN now() ELSE reminder_sent_at END,
+      reminder_error=$4, whatsapp_message_id=COALESCE($5, whatsapp_message_id), updated_at=now()
+    WHERE id=$1`,
+  [booking.id, status, channel, channel ? null : error, messageId]);
+  if (booking.submission_id) {
+    await query(`INSERT INTO request_events(submission_id, actor_label, kind, body, data)
+      VALUES ($1,'system','reminder',$2,$3)`,
+    [booking.submission_id,
+      channel === 'whatsapp' ? 'أُرسل تذكير الحجز للعميل عبر واتساب المنشأة.'
+        : channel === 'email' ? 'أُرسل تذكير الحجز للعميل بالبريد (واتساب المنشأة غير مهيأ أو فشل).'
+        : `لم يُرسل تذكير للعميل: ${error}. وصل تنبيه داخل اللوحة فقط.`,
+      { booking_id: Number(booking.id), channel, whatsapp_message_id: messageId, error }])
+      .catch(() => {});
+  }
+  return { booking_id: Number(booking.id), status, channel, error: channel ? null : error };
+}
+/** Scheduler tick: claim due scheduled reminders atomically, then send. */
+async function processDueBookingReminders(limit = 50) {
+  const rows = (await query(`UPDATE orbit_bookings SET reminder_status='sending', updated_at=now()
+      WHERE id IN (SELECT id FROM orbit_bookings
+        WHERE reminder_status='scheduled' AND reminder_scheduled_at <= now()
+          AND status='confirmed' AND starts_at > now()
+        ORDER BY reminder_scheduled_at LIMIT $1 FOR UPDATE SKIP LOCKED)
+      RETURNING id`, [limit])).rows;
+  const out = [];
+  for (const r of rows) {
+    const booking = (await query(`${bookingSelect} WHERE b.id=$1`, [r.id])).rows[0];
+    if (booking) out.push(await sendBookingReminder(booking));
+  }
+  return out;
+}
+async function remindBookingNowFor(tid, id, label) {
+  const booking = await bookingRowFor(tid, id);
+  if (booking.status !== 'confirmed') fail(409, 'التذكير للحجوزات المؤكدة فقط', 'conflict');
+  const out = await sendBookingReminder(booking);
+  return { ok: true, ...out, item: presentBooking(await bookingRowFor(tid, id)) };
 }
 
 // ---------- tenant blog (served on the tenant storefront) ----------
@@ -1280,6 +2111,12 @@ module.exports = { FULFILLMENT, FULFILLMENT_AR, FULFILLMENT_AR_PHYSICAL, THEMES,
   registerClient, loginClient, clientBySession, logoutClient, clientProfile,
   publicBookingServices, listBookingServices, saveBookingService, bookingSlots,
   createBooking, listBookings, updateBookingStatus,
+  PAYMENT_MODES, PAYMENT_MODE_AR, HOLD_AR, REFUND_AR, REMINDER_AR,
+  listBranchesFor, saveBranchFor, bookingSettingsFor, saveBookingSettingsFor,
+  bookingIntegrationState, listBookingServicesFor, saveBookingServiceFor,
+  listBookingsFor, bookingDetailFor, bookingPageFor, updateBookingStatusFor,
+  captureHoldFor, voidHoldFor, refundBookingFor, remindBookingNowFor,
+  createAuthorize, applyAuthorize, processDueBookingReminders, dueForService,
   inquiry, checkout, subscribe, createCharge, applyCharge, orderByToken, payWithToken, convertInquiry, newPaymentLink,
   updateOrder, orderBundle, orderSummaries, totalsFor, siteUrl, blogUrl,
   // shared with the tenant requests panel (same convert/link/fulfilment core)

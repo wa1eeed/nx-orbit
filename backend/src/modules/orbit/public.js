@@ -51,7 +51,12 @@ router.get('/api/orbit/plans', wrap(async (req, res) =>
 router.get('/api/orbit/booking-services', wrap(async (req, res) =>
   res.json(await O.publicBookingServices(await tenantOf(req)))));
 router.get('/api/orbit/booking-services/:slug/slots', wrap(async (req, res) =>
-  res.json(await O.bookingSlots(req.params.slug, req.query.date, await tenantOf(req)))));
+  res.json(await O.bookingSlots(req.params.slug, req.query.date, await tenantOf(req),
+    req.query.branch_id || req.query.branch))));
+router.get('/api/orbit/booking-branches', wrap(async (req, res) => {
+  const tenant = await tenantOf(req);
+  res.json(await O.listBranchesFor(tenant.id, { publishedOnly: true }));
+}));
 // Tenant blog, served on the tenant storefront (orbit.nx.sa/{username}/blog).
 router.get('/api/orbit/blog', wrap(async (req, res) =>
   res.json(await O.tenantBlog(await tenantOf(req)))));
@@ -362,6 +367,42 @@ router.post('/api/orbit/payments/webhooks/tap', express.json({ limit: '256kb' })
   const TAP = require('../finance/tap');
   const body = req.body || {};
   const id = String(body.id || '');
+  // Card hold (097): Tap authorize webhook, same verify + re-read rule.
+  if (/^auth_[A-Za-z0-9]{6,80}$/.test(id)) {
+    const payRow = (await query(
+      "SELECT * FROM orbit_order_payments WHERE provider='tap' AND kind='card_hold' AND authorize_id=$1",
+      [id])).rows[0];
+    if (!payRow) return res.status(200).json({ ok: true, ignored: true });
+    const order = (await query('SELECT tenant_id FROM orbit_orders WHERE submission_id=$1',
+      [payRow.submission_id])).rows[0];
+    const tenantRow = order && (await query('SELECT * FROM saas_tenants WHERE id=$1',
+      [order.tenant_id])).rows[0];
+    const tapState = await require('../saas/billing').storeTapFor(tenantRow || null)
+      .catch(() => ({ secret: null }));
+    if (!TAP.validHash(body, req.get('hashstring'), tapState.secret)) {
+      return res.status(401).json({ ok: false, error: 'bad signature' });
+    }
+    let fresh;
+    try {
+      fresh = await TAP.tapFetch(tapState.secret, 'GET', `/authorize/${encodeURIComponent(id)}`);
+      if (fresh.id !== id) throw new Error('authorize lookup mismatch');
+    } catch (e) { return res.status(502).json({ ok: false, error: e.message }); }
+    const eventId = `orbit-auth:${id}:${String(fresh.status || '').toUpperCase()}`;
+    const ins = await query(`INSERT INTO inbound_webhooks(provider, event_id, event_type, payload)
+      VALUES ('tap',$1,$2,$3) ON CONFLICT (provider, event_id) DO NOTHING RETURNING id`,
+    [eventId, `authorize.${String(fresh.status || '').toLowerCase()}`, body]);
+    if (!ins.rows[0]) return res.json({ ok: true, duplicate: true });
+    try {
+      const outcome = await O.applyAuthorize(payRow, fresh);
+      await query('UPDATE inbound_webhooks SET outcome=$2, detail=$3 WHERE id=$1',
+        [ins.rows[0].id, 'processed', outcome]);
+      return res.json({ ok: true, outcome });
+    } catch (e) {
+      await query('UPDATE inbound_webhooks SET outcome=$2, detail=$3 WHERE id=$1',
+        [ins.rows[0].id, 'error', String(e.message).slice(0, 500)]);
+      return res.status(e.status && e.status < 500 ? 200 : 500).json({ ok: false, error: e.message });
+    }
+  }
   if (!/^chg_[A-Za-z0-9]{6,80}$/.test(id)) return res.status(400).json({ ok: false, error: 'charge id required' });
   const row = (await query('SELECT * FROM orbit_order_payments WHERE provider=$1 AND charge_id=$2', ['tap', id])).rows[0];
   if (!row) {

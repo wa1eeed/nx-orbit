@@ -1,0 +1,114 @@
+[
+  {
+    "name": "admin-bookings",
+    "width": 1440,
+    "url": "/admin/#/orbit-booking?tab=bookings",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/booking-completion-2026-12-30/admin-bookings-1440.png"
+  },
+  {
+    "name": "tenant-bookings",
+    "width": 1440,
+    "url": "/app/#/bookings?tab=bookings",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/booking-completion-2026-12-30/tenant-bookings-1440.png"
+  },
+  {
+    "name": "admin-branches",
+    "width": 1440,
+    "url": "/admin/#/orbit-booking?tab=branches",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/booking-completion-2026-12-30/admin-branches-1440.png"
+  },
+  {
+    "name": "tenant-branches",
+    "width": 1440,
+    "url": "/app/#/bookings?tab=branches",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/booking-completion-2026-12-30/tenant-branches-1440.png"
+  },
+  {
+    "name": "admin-policy",
+    "width": 1440,
+    "url": "/admin/#/orbit-booking?tab=policy",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/booking-completion-2026-12-30/admin-policy-1440.png"
+  },
+  {
+    "name": "tenant-policy",
+    "width": 1440,
+    "url": "/app/#/bookings?tab=policy",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/booking-completion-2026-12-30/tenant-policy-1440.png"
+  },
+  {
+    "name": "public-booking-branch",
+    "width": 1440,
+    "url": "/demo-shop/booking/demo-clinic",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/booking-completion-2026-12-30/public-booking-branch-1440.png"
+  },
+  {
+    "name": "admin-bookings",
+    "width": 390,
+    "url": "/admin/#/orbit-booking?tab=bookings",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/booking-completion-2026-12-30/admin-bookings-390.png"
+  },
+  {
+    "name": "tenant-bookings",
+    "width": 390,
+    "url": "/app/#/bookings?tab=bookings",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/booking-completion-2026-12-30/tenant-bookings-390.png"
+  },
+  {
+    "name": "admin-branches",
+    "width": 390,
+    "url": "/admin/#/orbit-booking?tab=branches",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/booking-completion-2026-12-30/admin-branches-390.png"
+  },
+  {
+    "name": "tenant-branches",
+    "width": 390,
+    "url": "/app/#/bookings?tab=branches",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/booking-completion-2026-12-30/tenant-branches-390.png"
+  },
+  {
+    "name": "admin-policy",
+    "width": 390,
+    "url": "/admin/#/orbit-booking?tab=policy",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/booking-completion-2026-12-30/admin-policy-390.png"
+  },
+  {
+    "name": "tenant-policy",
+    "width": 390,
+    "url": "/app/#/bookings?tab=policy",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/booking-completion-2026-12-30/tenant-policy-390.png"
+  },
+  {
+    "name": "public-booking-branch",
+    "width": 390,
+    "url": "/demo-shop/booking/demo-clinic",
+    "overflow": 0,
+    "consoleErrors": [],
+    "file": "/home/hatch/workspace/projects/nx-orbit/screenshots/booking-completion-2026-12-30/public-booking-branch-390.png"
+  }
+]

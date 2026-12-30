@@ -55,7 +55,7 @@ platform-wide; **gap** = known remaining difference, named honestly.
 | Digital services | Services | match | `catalogueView` restored (it was missing — services/products/plans pages crashed). |
 | Products | Products | match | Same catalogue workflow. |
 | Subscriptions (plans sold) | Plans | match | Same catalogue workflow. |
-| Bookings | Bookings | match | One admin page: booking-service form (interval, working days, blackouts, free-cancel hours) → services table → bookings grouped by Riyadh date with status chips/filter. Deferred by owner decision, named on-page with no dead buttons: card hold/deposit/auto-refund/WhatsApp reminders/multi-branch. |
+| Bookings | Bookings | match | Same four tabs in both panels (الحجوزات / خدمات الحجز / الفروع / السياسة والتذكير), same buttons/workflow (097): branches with own hours/services/capacity, deposit/full/card-hold (Tap authorize/capture/void) on the business's own Tap keys only (unconfigured = disabled + Arabic explanation + server 503), cancellation policy (deadline + percent + late percent) snapshotted per booking and auto-refunded through Tap on cancel (outside policy = late percent, reason shown; hold voided instead), WhatsApp reminders on the business's own Cloud API integration with honest email/panel fallback. Foreign branch/booking ids 404. |
 | Leads CRM | Leads | match | Admin pipeline copied: drag board with the seven admin stages, funnel, list chips/search/filters, rich detail (follow-up/reminders, duplicate merge, convert to customer + opportunity, linked customer detail). Intake isolation: same email at two tenants = two leads; admin reads platform tenant only. Final sweep closed: one-click WhatsApp reference generation, real marketer attribution, email/invoice deep links. |
 | Emails | Emails | match | Near-verbatim admin email center: 12-metric hero, ranges, chart, messages/campaigns tabs with counters, state chips, campaign/message detail with tracking + preview, compose single/segment/all with audience filters + draft review, send error beside the send button. Recipients only from tenant leads; sender identity from tenant settings; honest sent/failed/skipped. Named difference: From address is the platform verified address with tenant name/reply-to (tenant-domain From needs own verified domain). |
 | Customers | Customers | match | Admin list (status chips + counts, trash, search, same sortable columns) + named tenant-only manual-create button; admin-order detail, full edit, opportunities, linked records, delete/restore under admin rules. Invoice button prefills the customer (finance pass); marketer column usually «—». |
@@ -103,6 +103,26 @@ platform-wide; **gap** = known remaining difference, named honestly.
   pass (stale version pins, missing `assets/css/nx.css`, KPI headline
   assertion); not introduced here.
 
+## Booking completion (2026-12-30)
+
+The deferred bookings gap is closed (migration
+`097_booking_branches_payments`): admin and tenant booking pages share
+one core and one payload shape (`booking-page`), four identical tabs,
+branch-isolated slots/capacity, deposit/card-hold/capture/void and
+policy auto-refund through the business's own Tap keys only, and
+WhatsApp reminders through the business's own Meta Cloud API
+integration with honest email/panel fallback. Named honest limits:
+unconfigured Tap/WhatsApp shows disabled with an Arabic explanation
+and the server refuses; test-mode Tap confirms nothing; the email
+fallback keeps the existing platform sender address (tenant-domain
+From is a separate item). Tests: `booking-completion` 10/10 +
+static 2/2 isolated PostgreSQL (fake Tap/WhatsApp); related
+hub-orbit/hub-saas/tenant-separation/panel-parity-static 35/35.
+Screenshots: `screenshots/booking-completion-2026-12-30/` (admin vs
+tenant bookings/branches/policy + public branch choice, 1440 + 390,
+labelled demo data, zero console errors, zero horizontal overflow).
+
+
 ## Screenshots
 
 `screenshots/panel-parity-2026-12-29-v2/` — every page, admin vs
@@ -125,9 +145,7 @@ identically — enabling it needs an owner decision on both sides; From
 address is the platform verified address with tenant name/reply-to
 (tenant-domain From needs the tenant's domain verified with the mail
 provider; no such flow exists in admin either); no tenant-wide 2FA
-enforcement policy; bookings card
-hold/deposit/auto-refund/WhatsApp reminders/multi-branch deferred by
-owner decision; webhook event names Arabic at tenant vs raw English at
+enforcement policy; webhook event names Arabic at tenant vs raw English at
 admin (dialog shows both); finance summary and manual marketer/customer
 creation are named tenant additions.
 

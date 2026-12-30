@@ -202,7 +202,15 @@ var STR = {
     bookingSuccess: 'تم تأكيد حجزك', bookingWhen: 'موعدك',
     cancelFree: function (h) { return 'الإلغاء المجاني قبل ' + h + ' ساعة من الموعد.'; },
     reminderEmail: 'سنرسل لك تذكيرًا بالبريد قبل موعدك.',
-    reminderNone: 'تنبيه: تذكير البريد غير مفعّل حاليًا، احتفظ برقم حجزك وموعدك.',
+    reminderWhatsapp: 'سنرسل لك تذكيرًا عبر واتساب قبل موعدك.',
+    reminderNone: 'تنبيه: تذكير واتساب والبريد غير مفعّلين حاليًا، احتفظ برقم حجزك وموعدك.',
+    pickBranch: 'اختر الفرع', branchLabel: 'الفرع',
+    payFull: 'الدفع الكامل عند الحجز', payDeposit: function (a) { return 'عربون عند الحجز: ' + a; },
+    payHold: function (a) { return 'حجز بطاقة بمبلغ ' + a + ' (تفويض فقط، لا خصم الآن)'; },
+    payNone: 'الدفع عند الحضور',
+    payDisabled: 'الدفع والعربون وحجز البطاقة معطلة حاليًا لأن المنشأة لم تهيئ مفاتيح Tap الخاصة بها، فلا يمكن تأكيد هذا الحجز المدفوع الآن.',
+    refundPolicy: function (h, pct, late) { return 'سياسة الاسترداد: إلغاء قبل الموعد بـ' + h + ' ساعة أو أكثر يسترد ' + pct + '٪ مما دُفع، وبعدها ' + late + '٪.'; },
+    holdFailed: 'لم يكتمل حجز البطاقة، فلم يُؤكد الحجز وتحرّر الموعد. لا مبلغ محجوز.',
     errSlot: 'فضلًا اختر وقتًا متاحًا أولًا.',
     loginTitle: 'تسجيل الدخول', loginLead: 'ادخل لحسابك لمتابعة طلباتك واشتراكاتك وحجوزاتك.',
     registerTitle: 'إنشاء حساب', registerLead: 'حساب واحد لمتابعة طلباتك واشتراكاتك وحجوزاتك في مكان واحد.',
@@ -354,7 +362,15 @@ var STR = {
     bookingSuccess: 'Your booking is confirmed', bookingWhen: 'Your appointment',
     cancelFree: function (h) { return 'Free cancellation up to ' + h + ' hours before the appointment.'; },
     reminderEmail: 'We will email you a reminder before your appointment.',
-    reminderNone: 'Note: email reminders are not enabled yet; keep your booking reference and time.',
+    reminderWhatsapp: 'We will send you a WhatsApp reminder before your appointment.',
+    reminderNone: 'Note: WhatsApp and email reminders are not enabled yet; keep your booking reference and time.',
+    pickBranch: 'Pick a branch', branchLabel: 'Branch',
+    payFull: 'Full payment at booking', payDeposit: function (a) { return 'Deposit at booking: ' + a; },
+    payHold: function (a) { return 'Card hold of ' + a + ' (authorization only, no charge now)'; },
+    payNone: 'Pay at the venue',
+    payDisabled: 'Payment, deposit and card hold are disabled because this business has not configured its own Tap keys, so this paid booking cannot be confirmed now.',
+    refundPolicy: function (h, pct, late) { return 'Refund policy: cancelling ' + h + ' hours or more before refunds ' + pct + '% of what was paid; later refunds ' + late + '%.'; },
+    holdFailed: 'The card hold did not complete, so the booking was not confirmed and the slot was released. Nothing is held.',
     errSlot: 'Please pick an available time first.',
     loginTitle: 'Sign in', loginLead: 'Sign in to track your orders, subscriptions and bookings.',
     registerTitle: 'Create account', registerLead: 'One account to track your orders, subscriptions and bookings in one place.',
@@ -2772,6 +2788,25 @@ function viewBookingService(route, main, token) {
     if (!svc) throw new Error('not-found');
     var name = localField(svc, 'name', lang);
     var selected = null;
+    var allBranches = (data && data.branches) || [];
+    var branches = (svc.branch_ids && svc.branch_ids.length)
+      ? allBranches.filter(function (b) { return svc.branch_ids.indexOf(b.id) !== -1; })
+      : allBranches;
+    var policy = (data && data.policy) || {};
+    var payMode = svc.payment_mode || (Number(svc.price_amount) > 0 ? 'full' : 'none');
+    var payReady = !data || data.payment_configured !== false;
+    var finalPrice = svc.vat_included ? Number(svc.price_amount)
+      : Math.round(Number(svc.price_amount) * 115) / 100;
+    var dueAmount = payMode === 'deposit'
+      ? (svc.deposit_amount != null ? Number(svc.deposit_amount)
+        : Math.round(finalPrice * (svc.deposit_percent || 30)) / 100)
+      : payMode === 'card_hold'
+        ? (svc.hold_amount != null ? Number(svc.hold_amount) : finalPrice)
+        : finalPrice;
+    var payNote = payMode === 'deposit' ? t.payDeposit(money(dueAmount, 'SAR', lang))
+      : payMode === 'card_hold' ? t.payHold(money(dueAmount, 'SAR', lang))
+      : payMode === 'full' ? t.payFull : t.payNone;
+    var payBlocked = payMode !== 'none' && !payReady;
     main.innerHTML = '<div class="container">' +
       '<nav class="breadcrumb" aria-label="breadcrumb"><a href="' + homePath(lang) + '" data-nav>' + esc(t.home) +
       '</a><span class="sep">/</span><a href="' + prefix(lang) + '/booking" data-nav>' + esc(t.navBooking) +
@@ -2780,10 +2815,23 @@ function viewBookingService(route, main, token) {
       '<p class="lead">' + esc(localField(svc, 'description', lang) || t.bookingLead) + '</p>' +
       '<p class="muted">' + esc(t.durationMin(svc.duration_min)) + ' · ' +
         esc(Number(svc.price_amount) > 0 ? money(svc.price_amount, 'SAR', lang) : t.freeBooking) + ' · ' +
-        esc(t.cancelFree(svc.cancel_free_hours)) + '</p>' +
+        esc(t.cancelFree(policy.refund_deadline_hours != null ? policy.refund_deadline_hours : svc.cancel_free_hours)) + '</p>' +
+      '<p class="muted">' + esc(payNote) + ' · ' +
+        esc(t.refundPolicy(policy.refund_deadline_hours ?? svc.cancel_free_hours,
+          policy.refund_percent ?? 100, policy.late_refund_percent ?? 0)) + '</p>' +
+      (payBlocked ? alertHtml('warn', t.payDisabled) : '') +
       '<form data-booking-form novalidate><div class="split">' +
       '<div class="panel"><div data-form-alert></div>' +
         '<div class="form-grid">' +
+        (branches.length
+          ? '<div class="field"><label for="bk-branch">' + esc(t.pickBranch) + '</label>' +
+            '<select id="bk-branch" name="branch_id" required>' +
+            branches.map(function (b) {
+              var bn = localField(b, 'name', lang);
+              var ba = localField(b, 'address', lang);
+              return '<option value="' + esc(b.id) + '">' + esc(bn + (ba ? ' — ' + ba : '')) + '</option>';
+            }).join('') + '</select></div>'
+          : '') +
         fieldHtml({ id: 'bk-date', name: 'date', type: 'date', label: t.pickDate, required: true, value: riyadhTodayStr() }) +
         '</div>' +
         '<h2 style="font-size:20px;margin-top:24px">' + esc(t.pickTime) + '</h2>' +
@@ -2794,8 +2842,10 @@ function viewBookingService(route, main, token) {
         '<div style="margin-top:16px">' +
         fieldHtml({ id: 'bk-notes', name: 'notes', type: 'textarea', label: t.bookingNotes, optionalLabel: t.optional, full: true }) +
         '</div>' +
-        '<p class="summary-note">' + esc(config.mail_configured ? t.reminderEmail : t.reminderNone) + '</p>' +
-        '<div style="margin-top:24px"><button type="submit" class="btn btn--gold btn--block" data-submit>' +
+        '<p class="summary-note">' + esc(data && data.whatsapp_configured ? t.reminderWhatsapp
+          : (data && data.mail_configured) || config.mail_configured ? t.reminderEmail : t.reminderNone) + '</p>' +
+        '<div style="margin-top:24px"><button type="submit" class="btn btn--gold btn--block" data-submit' +
+        (payBlocked ? ' disabled aria-disabled="true" title="' + esc(t.payDisabled) + '"' : '') + '>' +
         esc(t.confirmBooking) + '</button></div>' +
       '</aside></div></form></div>';
     var form = $('[data-booking-form]', main);
@@ -2805,8 +2855,11 @@ function viewBookingService(route, main, token) {
     function loadSlots() {
       selected = null;
       slotsBox.innerHTML = '<p class="muted">' + esc(t.slotsLoading) + '</p>';
+      var branchSel = form.elements.branch_id;
       api('/api/orbit/booking-services/' + encodeURIComponent(svc.slug) + '/slots?date=' +
-        encodeURIComponent(dateInput.value)).then(function (data) {
+        encodeURIComponent(dateInput.value) +
+        (branchSel && branchSel.value ? '&branch_id=' + encodeURIComponent(branchSel.value) : '')
+      ).then(function (data) {
         if (token !== renderToken) return;
         var slots = (data && data.slots) || [];
         if (!slots.length) { slotsBox.innerHTML = '<p class="muted">' + esc(t.dayClosed) + '</p>'; return; }
@@ -2829,6 +2882,7 @@ function viewBookingService(route, main, token) {
       });
     }
     dateInput.addEventListener('change', loadSlots);
+    if (form.elements.branch_id) form.elements.branch_id.addEventListener('change', loadSlots);
     loadSlots();
     form.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -2839,6 +2893,7 @@ function viewBookingService(route, main, token) {
       setBusy(btn, true, t.sending, t.confirmBooking);
       api('/api/orbit/bookings', { method: 'POST', body: {
         slug: svc.slug, date: dateInput.value, time: selected,
+        branch_id: form.elements.branch_id ? Number(form.elements.branch_id.value) : undefined,
         name: form.elements.name.value.trim(), email: form.elements.email.value.trim(),
         phone: form.elements.phone.value.trim(), notes: form.elements.notes.value.trim(), ref: affiliateRef(), lang: lang
       } }).then(function (data) {
@@ -2847,9 +2902,13 @@ function viewBookingService(route, main, token) {
           orbitMarkSvg('state-icon') + '<h1 style="font-size:32px">' + esc(t.bookingSuccess) + '</h1>' +
           '<p class="lead">' + esc(name) + '</p>' +
           '<p>' + esc(t.bookingWhen) + ': <strong>' + esc(data.date) + ' ' + esc(data.time) + '</strong></p>' +
+          (data.branch ? '<p>' + esc(t.branchLabel) + ': <strong>' +
+            esc(localField(data.branch, 'name', lang)) + '</strong></p>' : '') +
+          (data.status === 'cancelled' ? alertHtml('warn', t.holdFailed) : '') +
           '<p>' + esc(t.refLabel) + ': <span class="ref-chip">' + esc(data.ref) + '</span></p>' +
           (data.payment_error ? alertHtml('warn', t.paymentDisabledNote) : '') +
-          '<p class="muted">' + esc(data.reminder === 'email' ? t.reminderEmail : t.reminderNone) + '</p>' +
+          '<p class="muted">' + esc(data.reminder === 'whatsapp' ? t.reminderWhatsapp
+            : data.reminder === 'email' ? t.reminderEmail : t.reminderNone) + '</p>' +
           '<div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:24px">' +
           '<a class="btn btn--gold" href="' + homePath(lang) + '" data-nav>' + esc(t.backHome) + '</a>' +
           (client ? '<a class="btn btn--ghost" href="' + prefix(lang) + '/account" data-nav>' + esc(t.navAccount) + '</a>' : '') +

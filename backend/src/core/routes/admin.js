@@ -418,6 +418,59 @@ router.get('/orbit/booking-services', A((a) => ORB.listBookingServices(a)));
 router.put('/orbit/booking-services', A((a, r) => ORB.saveBookingService(a, r.body || {})));
 router.get('/orbit/bookings', A((a, r) => ORB.listBookings(a, r.query || {})));
 router.patch('/orbit/bookings/:id', A((a, r) => ORB.updateBookingStatus(a, r.params.id, (r.body || {}).status)));
+// Booking completion (097): same page payload + branches + policy +
+// hold/deposit/refund/reminder actions as the tenant panel, platform data.
+router.get('/orbit/booking-page', A(async (a, r) => {
+  requirePerm(a, 'leads.read');
+  return ORB.bookingPageFor(await ORB.platformTenantId(), r.query || {});
+}));
+router.get('/orbit/booking-branches', A(async (a) => {
+  requirePerm(a, 'leads.read');
+  return ORB.listBranchesFor(await ORB.platformTenantId());
+}));
+router.put('/orbit/booking-branches', A(async (a, r) => {
+  requirePerm(a, 'pricing.write');
+  const item = await ORB.saveBranchFor(await ORB.platformTenantId(), r.body || {}, a.label);
+  await audit({ query }, a, 'orbit.booking_branch_save',
+    { entityType: 'orbit_booking_branch', entityId: item.id, after: { slug: item.slug, status: item.status } });
+  return { ok: true, item };
+}));
+router.get('/orbit/booking-settings', A(async (a) => {
+  requirePerm(a, 'leads.read');
+  return { ok: true, settings: await ORB.bookingSettingsFor(await ORB.platformTenantId()) };
+}));
+router.put('/orbit/booking-settings', A(async (a, r) => {
+  requirePerm(a, 'settings.manage');
+  const settings = await ORB.saveBookingSettingsFor(await ORB.platformTenantId(), r.body || {}, a.label);
+  await audit({ query }, a, 'orbit.booking_settings',
+    { entityType: 'setting', entityId: 'orbit_booking_settings',
+      after: { refund_deadline_hours: settings.refund_deadline_hours,
+        refund_percent: settings.refund_percent, whatsapp_enabled: settings.whatsapp_enabled } });
+  return { ok: true, settings };
+}));
+router.get('/orbit/bookings/:id', A(async (a, r) => {
+  requirePerm(a, 'leads.read');
+  return ORB.bookingDetailFor(await ORB.platformTenantId(), r.params.id);
+}));
+for (const [path, fn, perm] of [
+  ['/orbit/bookings/:id/capture-hold', 'captureHoldFor', 'leads.write'],
+  ['/orbit/bookings/:id/void-hold', 'voidHoldFor', 'leads.write'],
+  ['/orbit/bookings/:id/refund', 'refundBookingFor', 'leads.write'],
+  ['/orbit/bookings/:id/remind', 'remindBookingNowFor', 'leads.write']]) {
+  router.post(path, A(async (a, r) => {
+    requirePerm(a, perm);
+    const tid = await ORB.platformTenantId();
+    const out = fn === 'captureHoldFor'
+      ? await ORB.captureHoldFor(tid, r.params.id, r.body || {}, a.label)
+      : fn === 'refundBookingFor'
+        ? await ORB.refundBookingFor(tid, r.params.id, a.label, { manual: true })
+        : await ORB[fn](tid, r.params.id, a.label);
+    await audit({ query }, a, `orbit.booking_${fn}`,
+      { entityType: 'orbit_booking', entityId: r.params.id, after: { message_ar: out.message_ar || null } })
+      .catch(() => null);
+    return out;
+  }));
+}
 router.post('/requests/:ref/convert-to-order', A((a, r) => ORB.convertInquiry(a, r.params.ref, r.body || {})));
 router.post('/requests/:ref/payment-link', A((a, r) => ORB.newPaymentLink(a, r.params.ref)));
 router.patch('/requests/:ref/order', A((a, r) => ORB.updateOrder(a, r.params.ref, r.body || {})));

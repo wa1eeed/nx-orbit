@@ -52,6 +52,11 @@ function shutdown(sig) {
     require('./modules/media/lifecycle').tick().then(r => r.ran && (r.deleted || r.notified) && console.log('[media] orphan cleanup:', r)).catch(e => console.error('[media] orphan tick', e.message));
     requests.purgeExpiredTrash().then(r => (r.requests || r.leads || r.customers) && console.log('[trash] 90-day purge:', r)).catch(e => console.error('[trash] purge', e.message));
     require('./modules/leads/service').remindDueReminders().then(n => n && console.log('[leads] due reminders raised:', n)).catch(e => console.error('[leads] due reminder', e.message));
+    // booking reminders (097): WhatsApp on the business's own integration,
+    // else existing email + panel notice; status stored honestly.
+    require('./modules/orbit/service').processDueBookingReminders()
+      .then(rows => rows.length && console.log('[bookings] reminders processed:', rows.length))
+      .catch(e => console.error('[bookings] reminder', e.message));
   };
   lifecycle = setInterval(tick, 60e3); lifecycle.unref(); tick();
   // Health self-check (owner 6.84): logs what the platform depends on and sends

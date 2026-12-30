@@ -1321,8 +1321,8 @@
   // chips and workflow). Only the API base (/api/app/...), the shell
   // arity, the plan gate (locked module + upgrade) and storefront links
   // (the tenant's own page instead of the platform store) differ.
-  // Deferred by owner decision, named not built: card hold / deposit /
-  // automatic refund / WhatsApp reminders / multi-branch bookings.
+  // Booking completion (097): branches, card hold, deposit, policy
+  // auto-refund and WhatsApp reminders — same tabs/buttons as admin.
   const storeHref = (path) => pageUrl().replace(/\/$/, '') + (path || '');
   async function viewOrbitProducts() {
     if (ctGate('services')) return;
@@ -1516,83 +1516,281 @@
   }
   async function viewBookings() {
     if (ctGate('bookings')) return;
+    dirtyCheck = null;
     const qs = new URLSearchParams((location.hash.split('?')[1]) || '');
-    const [svcs, bookings] = await Promise.all([api('GET', '/api/app/booking-services'),
-      api('GET', '/api/app/bookings' + (qs.toString() ? '?' + qs : ''))]);
+    const tab = ['bookings', 'services', 'branches', 'policy'].includes(qs.get('tab'))
+      ? qs.get('tab') : 'bookings';
+    const pageQs = new URLSearchParams();
+    if (qs.get('status')) pageQs.set('status', qs.get('status'));
+    if (qs.get('branch_id')) pageQs.set('branch_id', qs.get('branch_id'));
+    const page = await api('GET', '/api/app/booking-page' + (pageQs.toString() ? '?' + pageQs : ''));
+    const svcs = { items: page.services || [] };
+    const branches = page.branches || [];
+    const bookings = { items: page.bookings || [] };
+    const settings = page.settings || {};
+    const integration = page.integration || settings.integration || {};
+    const tapReady = !!(integration.tap && integration.tap.configured);
+    const waReady = !!(integration.whatsapp && integration.whatsapp.configured);
     const main = shell('الحجوزات', null, [h('a', { class: 'btn', href: storeHref('/booking'), target: '_blank', rel: 'noopener' }, icon('external-link'), 'عرض صفحة الحجز')]);
     const out = h('div'); main.appendChild(out);
     main.appendChild(h('p', { class: 'small muted' },
-      'خدمات وموارد قابلة للحجز بالوقت (عيادات، صالونات، ملاعب…). الأوقات المتاحة تُحسب من أيام وساعات العمل والمدة والفاصل والاستراحة، والسعة محمية من الحجز المزدوج. إلغاء الحجز يحرّر سعة موعده فورًا.'));
-    const DAY_AR = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-    const f = {
-      slug: h('input', { type: 'text', class: 'ltr', placeholder: 'booking-slug' }),
-      name_ar: h('input', { type: 'text', placeholder: 'اسم خدمة الحجز بالعربية' }),
-      name_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Booking service (English)' }),
-      description_ar: h('textarea', { rows: 2, placeholder: 'وصف خدمة الحجز' }),
-      description_en: h('textarea', { rows: 2, class: 'ltr', placeholder: 'Description (English)' }),
-      duration: h('input', { type: 'number', min: 5, step: 5, value: 30 }),
-      interval: h('input', { type: 'number', min: 5, step: 5, value: 30 }),
-      buffer: h('input', { type: 'number', min: 0, step: 5, value: 0 }),
-      capacity: h('input', { type: 'number', min: 1, step: 1, value: 1 }),
-      start: h('input', { type: 'time', value: '09:00', class: 'ltr' }),
-      end: h('input', { type: 'time', value: '17:00', class: 'ltr' }),
-      price: h('input', { type: 'number', min: 0, step: '0.01', value: 0 }),
-      cancel: h('input', { type: 'number', min: 0, step: 1, value: 24 }),
-      blackout: h('textarea', { rows: 2, class: 'ltr', placeholder: '2026-12-31\n2027-01-01' }),
-      status: h('select', null, [['draft', 'مسودة — لا تظهر للزوار'], ['published', 'منشورة — تظهر للحجز'], ['archived', 'مؤرشفة']].map(([k, l]) => h('option', { value: k }, l))),
+      'خدمات وموارد قابلة للحجز بالوقت (عيادات، صالونات، ملاعب…) بفروع متعددة لكل فرع مواعيده وخدماته وحجوزاته. العربون وحجز البطاقة والاسترداد عبر مفاتيح Tap الخاصة بالمنشأة فقط، وتذكير واتساب عبر تكامل واتساب المنشأة فقط. إلغاء الحجز يحرّر سعة موعده ويطبّق سياسة الاسترداد تلقائيًا.'));
+    if (!tapReady) main.appendChild(h('div', { class: 'card' },
+      h('b', null, 'الدفع والعربون وحجز البطاقة والاسترداد معطلة: '),
+      (integration.tap && integration.tap.explanation_ar) ||
+        'مفاتيح Tap الخاصة بالمنشأة غير مهيأة. أضف مفاتيحك من الإعدادات ثم الدفع.'));
+    if (!waReady) main.appendChild(h('div', { class: 'card' },
+      h('b', null, 'تذكير واتساب معطل: '),
+      (integration.whatsapp && integration.whatsapp.explanation_ar) ||
+        'تكامل واتساب المنشأة غير مهيأ. البديل: البريد إن كان مهيأ وتنبيه داخل اللوحة.'));
+    const tabChip = (v, l) => {
+      const q = new URLSearchParams(qs); q.set('tab', v);
+      return h('a', { class: 'btn sm' + (tab === v ? ' primary' : ''), href: '#/bookings?' + q }, l);
     };
-    const dayBoxes = DAY_AR.map((label, i) => {
-      const box = h('input', { type: 'checkbox', checked: i <= 4 ? 'checked' : null, 'aria-label': label });
+    main.appendChild(h('div', { class: 'row rq-chips' },
+      tabChip('bookings', 'الحجوزات'), tabChip('services', 'خدمات الحجز'),
+      tabChip('branches', 'الفروع'), tabChip('policy', 'السياسة والتذكير')));
+    const DAY_AR = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    const fld = (label, el) => h('label', { class: 'f' }, h('span', null, label), el);
+    const dayBoxesOf = (checked) => DAY_AR.map((label, i) => {
+      const box = h('input', { type: 'checkbox', checked: (checked || [0, 1, 2, 3, 4]).includes(i) ? 'checked' : null, 'aria-label': label });
       return { i, box, el: h('label', { class: 'orb-day' }, box, ' ' + label) };
     });
-    const fld2 = (label, el) => h('label', { class: 'f' }, h('span', null, label), el);
-    const form = h('div', { class: 'card' }, h('h3', null, icon('calendar'), ' إضافة خدمة حجز أو تعديلها'),
-      h('div', { class: 'grid2' }, fld2('الرابط (slug)', f.slug), fld2('الحالة', f.status),
-        fld2('الاسم بالعربية', f.name_ar), fld2('الاسم بالإنجليزية', f.name_en),
-        fld2('المدة بالدقائق', f.duration), fld2('فاصل المواعيد بالدقائق', f.interval),
-        fld2('استراحة بعد الموعد بالدقائق', f.buffer), fld2('السعة لكل موعد', f.capacity),
-        fld2('بداية الدوام', f.start), fld2('نهاية الدوام', f.end),
-        fld2('السعر (٠ = حجز مجاني)', f.price), fld2('الإلغاء المجاني قبل (ساعة)', f.cancel)),
-      h('div', { class: 'f' }, h('span', null, 'أيام العمل'), h('div', { class: 'row' }, dayBoxes.map(d => d.el))),
-      fld2('وصف عربي', f.description_ar), fld2('وصف إنجليزي', f.description_en),
-      fld2('أيام مغلقة (تاريخ في كل سطر)', f.blackout),
-      h('button', { class: 'btn primary', type: 'button', onclick: async () => {
-        const body = { slug: f.slug.value.trim(), name_ar: f.name_ar.value.trim(), name_en: f.name_en.value.trim(),
-          description_ar: f.description_ar.value.trim(), description_en: f.description_en.value.trim(),
-          duration_min: Number(f.duration.value) || 30, slot_interval_min: Number(f.interval.value) || 30,
-          buffer_min: Number(f.buffer.value) || 0, capacity: Number(f.capacity.value) || 1,
-          working_days: dayBoxes.filter(d => d.box.checked).map(d => d.i),
-          start_time: f.start.value, end_time: f.end.value,
-          blackout_dates: f.blackout.value.split('\n').map(x => x.trim()).filter(Boolean),
-          price_amount: Number(f.price.value) || 0, cancel_free_hours: Number(f.cancel.value) || 0,
-          status: f.status.value };
-        if (await act(() => api('PUT', '/api/app/booking-services', body), 'حُفظت خدمة الحجز', out)) route();
-      } }, 'حفظ خدمة الحجز'));
-    main.appendChild(form);
-    const fill = (b) => { f.slug.value = b.slug; f.name_ar.value = b.name_ar || ''; f.name_en.value = b.name_en || '';
-      f.description_ar.value = b.description_ar || ''; f.description_en.value = b.description_en || '';
-      f.duration.value = b.duration_min; f.interval.value = b.slot_interval_min; f.buffer.value = b.buffer_min;
-      f.capacity.value = b.capacity; f.start.value = String(b.start_time || '').slice(0, 5); f.end.value = String(b.end_time || '').slice(0, 5);
-      f.price.value = b.price_amount; f.cancel.value = b.cancel_free_hours; f.status.value = b.status;
-      f.blackout.value = (b.blackout_dates || []).join('\n');
-      dayBoxes.forEach(d => { d.box.checked = (b.working_days || []).includes(d.i); });
-      form.scrollIntoView({ behavior: 'smooth' }); };
-    if ((svcs.items || []).length) main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
-      h('thead', null, h('tr', null, ['خدمة الحجز', 'الدوام', 'السعة', 'السعر', 'الحالة', ''].map(t => h('th', null, t)))),
-      h('tbody', null, svcs.items.map(b => h('tr', null,
-        h('td', { 'data-label': 'خدمة الحجز' }, h('b', null, b.name_ar), h('div', { class: 'small muted mono ltr' }, b.slug)),
-        h('td', { 'data-label': 'الدوام' }, (b.working_days || []).map(i => DAY_AR[i]).join('، ') + ` · ${String(b.start_time || '').slice(0, 5)}–${String(b.end_time || '').slice(0, 5)}`),
-        h('td', { 'data-label': 'السعة' }, num(b.capacity) + ' / ' + num(b.duration_min) + ' دقيقة'),
-        h('td', { 'data-label': 'السعر' }, Number(b.price_amount) > 0 ? orbSar(b.price_amount) : 'مجاني'),
-        h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge' }, { draft: 'مسودة', published: 'منشورة', archived: 'مؤرشفة' }[b.status] || b.status)),
-        h('td', null, h('button', { class: 'btn sm', type: 'button', onclick: () => fill(b) }, 'تعديل'))))))));
-    // bookings list, grouped by Riyadh date, with status actions (admin)
-    main.appendChild(h('h2', null, 'الحجوزات'));
-    const chip = (v, l) => { const q = new URLSearchParams(qs); if (v) q.set('status', v); else q.delete('status');
+    const moneyBtn = (label, path, okMsg) => h('button',
+      { class: 'btn sm', type: 'button', disabled: tapReady ? null : 'disabled',
+        title: tapReady ? null : 'معطل: مفاتيح Tap الخاصة بالمنشأة غير مهيأة',
+        onclick: async () => {
+          const r = await act(() => api('POST', path, {}), null, out);
+          if (r) { if (r.message_ar) out.appendChild(h('div', { class: 'card' }, r.message_ar)); route(); }
+        } }, label);
+
+    if (tab === 'services') {
+      const f = {
+        id: h('input', { type: 'hidden' }),
+        slug: h('input', { type: 'text', class: 'ltr', placeholder: 'booking-slug' }),
+        name_ar: h('input', { type: 'text', placeholder: 'اسم خدمة الحجز بالعربية' }),
+        name_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Booking service (English)' }),
+        description_ar: h('textarea', { rows: 2, placeholder: 'وصف خدمة الحجز' }),
+        description_en: h('textarea', { rows: 2, class: 'ltr', placeholder: 'Description (English)' }),
+        duration: h('input', { type: 'number', min: 5, step: 5, value: 30 }),
+        interval: h('input', { type: 'number', min: 5, step: 5, value: 30 }),
+        buffer: h('input', { type: 'number', min: 0, step: 5, value: 0 }),
+        capacity: h('input', { type: 'number', min: 1, step: 1, value: 1 }),
+        start: h('input', { type: 'time', value: '09:00', class: 'ltr' }),
+        end: h('input', { type: 'time', value: '17:00', class: 'ltr' }),
+        price: h('input', { type: 'number', min: 0, step: '0.01', value: 0 }),
+        vat: h('select', null, h('option', { value: '1' }, 'السعر شامل الضريبة'), h('option', { value: '0' }, 'السعر قبل الضريبة')),
+        cancel: h('input', { type: 'number', min: 0, step: 1, value: 24 }),
+        payment_mode: h('select', null,
+          [['none', 'بدون دفع إلكتروني (يدفع عند الحضور)'], ['full', 'دفع كامل عند الحجز'],
+           ['deposit', 'عربون عند الحجز'], ['card_hold', 'حجز بطاقة (تفويض فقط)']]
+            .map(([k, l]) => h('option', { value: k }, l))),
+        deposit_percent: h('input', { type: 'number', min: 1, max: 100, step: 1, value: 30 }),
+        deposit_amount: h('input', { type: 'number', min: 0, step: '0.01', placeholder: 'فارغ = النسبة' }),
+        hold_amount: h('input', { type: 'number', min: 0, step: '0.01', placeholder: 'فارغ = كامل السعر' }),
+        blackout: h('textarea', { rows: 2, class: 'ltr', placeholder: '2026-12-31\n2027-01-01' }),
+        status: h('select', null, [['draft', 'مسودة — لا تظهر للزوار'], ['published', 'منشورة — تظهر للحجز'], ['archived', 'مؤرشفة']].map(([k, l]) => h('option', { value: k }, l))),
+      };
+      f.payment_mode.value = 'full';
+      const dayBoxes = dayBoxesOf(null);
+      const branchBoxes = branches.map(br => {
+        const box = h('input', { type: 'checkbox', 'aria-label': br.name_ar });
+        return { id: br.id, box, el: h('label', { class: 'orb-day' }, box, ' ' + br.name_ar) };
+      });
+      const form = h('div', { class: 'card' }, h('h3', null, icon('calendar'), ' إضافة خدمة حجز أو تعديلها'),
+        h('div', { class: 'grid2' }, fld('الرابط (slug)', f.slug), fld('الحالة', f.status),
+          fld('الاسم بالعربية', f.name_ar), fld('الاسم بالإنجليزية', f.name_en),
+          fld('المدة بالدقائق', f.duration), fld('فاصل المواعيد بالدقائق', f.interval),
+          fld('استراحة بعد الموعد بالدقائق', f.buffer), fld('السعة لكل موعد', f.capacity),
+          fld('بداية الدوام', f.start), fld('نهاية الدوام', f.end),
+          fld('السعر (٠ = حجز مجاني)', f.price), fld('الضريبة', f.vat),
+          fld('طريقة الدفع عند الحجز', f.payment_mode),
+          fld('الإلغاء المجاني قبل (ساعة)', f.cancel),
+          fld('نسبة العربون ٪', f.deposit_percent), fld('مبلغ العربون الثابت (ر.س)', f.deposit_amount),
+          fld('مبلغ حجز البطاقة (ر.س)', f.hold_amount)),
+        h('p', { class: 'small muted' },
+          'العربون وحجز البطاقة والدفع الكامل يعمل بمفاتيح Tap الخاصة بالمنشأة فقط؛ إن لم تكن مهيأة يظهر الخيار معطلًا للزائر ويرفض الخادم الحجز المدفوع. حجز البطاقة تفويض فقط لا خصم، ويُحصّل أو يُلغى من قائمة الحجوزات.'),
+        h('div', { class: 'f' }, h('span', null, 'أيام العمل'), h('div', { class: 'row' }, dayBoxes.map(d => d.el))),
+        branches.length
+          ? h('div', { class: 'f' }, h('span', null, 'الفروع التي تقدم هذه الخدمة (بدون اختيار = كل الفروع)'),
+              h('div', { class: 'row' }, branchBoxes.map(d => d.el)))
+          : h('p', { class: 'small muted' }, 'لا فروع بعد؛ أضف فرعًا من تبويب الفروع حتى يختار الزائر الفرع في صفحة الحجز.'),
+        fld('وصف عربي', f.description_ar), fld('وصف إنجليزي', f.description_en),
+        fld('أيام مغلقة (تاريخ في كل سطر)', f.blackout),
+        h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+          const body = { id: f.id.value ? Number(f.id.value) : undefined,
+            slug: f.slug.value.trim(), name_ar: f.name_ar.value.trim(), name_en: f.name_en.value.trim(),
+            description_ar: f.description_ar.value.trim(), description_en: f.description_en.value.trim(),
+            duration_min: Number(f.duration.value) || 30, slot_interval_min: Number(f.interval.value) || 30,
+            buffer_min: Number(f.buffer.value) || 0, capacity: Number(f.capacity.value) || 1,
+            working_days: dayBoxes.filter(d => d.box.checked).map(d => d.i),
+            start_time: f.start.value, end_time: f.end.value,
+            blackout_dates: f.blackout.value.split('\n').map(x => x.trim()).filter(Boolean),
+            price_amount: Number(f.price.value) || 0, vat_included: f.vat.value === '1',
+            cancel_free_hours: Number(f.cancel.value) || 0, status: f.status.value,
+            payment_mode: f.payment_mode.value,
+            deposit_percent: Number(f.deposit_percent.value) || 30,
+            deposit_amount: f.deposit_amount.value === '' ? null : Number(f.deposit_amount.value),
+            hold_amount: f.hold_amount.value === '' ? null : Number(f.hold_amount.value),
+            branch_ids: branchBoxes.filter(d => d.box.checked).map(d => d.id) };
+          if (await act(() => api('PUT', '/api/app/booking-services', body), 'حُفظت خدمة الحجز', out)) route();
+        } }, 'حفظ خدمة الحجز'));
+      main.appendChild(form);
+      const fill = (b) => { f.id.value = b.id; f.slug.value = b.slug; f.name_ar.value = b.name_ar || ''; f.name_en.value = b.name_en || '';
+        f.description_ar.value = b.description_ar || ''; f.description_en.value = b.description_en || '';
+        f.duration.value = b.duration_min; f.interval.value = b.slot_interval_min; f.buffer.value = b.buffer_min;
+        f.capacity.value = b.capacity; f.start.value = String(b.start_time || '').slice(0, 5); f.end.value = String(b.end_time || '').slice(0, 5);
+        f.price.value = b.price_amount; f.vat.value = b.vat_included ? '1' : '0';
+        f.cancel.value = b.cancel_free_hours; f.status.value = b.status;
+        f.payment_mode.value = b.payment_mode || 'full';
+        f.deposit_percent.value = b.deposit_percent ?? 30;
+        f.deposit_amount.value = b.deposit_amount ?? ''; f.hold_amount.value = b.hold_amount ?? '';
+        f.blackout.value = (b.blackout_dates || []).join('\n');
+        dayBoxes.forEach(d => { d.box.checked = (b.working_days || []).includes(d.i); });
+        branchBoxes.forEach(d => { d.box.checked = (b.branch_ids || []).includes(d.id); });
+        form.scrollIntoView({ behavior: 'smooth' }); };
+      if (svcs.items.length) main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+        h('thead', null, h('tr', null, ['خدمة الحجز', 'الدوام', 'السعة', 'السعر والدفع', 'الفروع', 'الحالة', ''].map(t => h('th', null, t)))),
+        h('tbody', null, svcs.items.map(b => h('tr', null,
+          h('td', { 'data-label': 'خدمة الحجز' }, h('b', null, b.name_ar), h('div', { class: 'small muted mono ltr' }, b.slug)),
+          h('td', { 'data-label': 'الدوام' }, (b.working_days || []).map(i => DAY_AR[i]).join('، ') + ` · ${String(b.start_time || '').slice(0, 5)}–${String(b.end_time || '').slice(0, 5)}`),
+          h('td', { 'data-label': 'السعة' }, num(b.capacity) + ' / ' + num(b.duration_min) + ' دقيقة'),
+          h('td', { 'data-label': 'السعر والدفع' }, Number(b.price_amount) > 0 ? orbSar(b.price_amount) : 'مجاني',
+            h('div', { class: 'small muted' }, b.payment_mode_label || b.payment_mode)),
+          h('td', { 'data-label': 'الفروع' }, (b.branch_ids || []).length
+            ? branches.filter(br => b.branch_ids.includes(br.id)).map(br => br.name_ar).join('، ')
+            : 'كل الفروع'),
+          h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge' }, { draft: 'مسودة', published: 'منشورة', archived: 'مؤرشفة' }[b.status] || b.status)),
+          h('td', null, h('button', { class: 'btn sm', type: 'button', onclick: () => fill(b) }, 'تعديل'))))))));
+      else main.appendChild(h('div', { class: 'card' },
+        emptyState('calendar', 'لا خدمات حجز بعد', 'أضف أول خدمة حجز من النموذج أعلاه.')));
+      return;
+    }
+
+    if (tab === 'branches') {
+      const f = {
+        id: h('input', { type: 'hidden' }),
+        slug: h('input', { type: 'text', class: 'ltr', placeholder: 'branch-slug' }),
+        name_ar: h('input', { type: 'text', placeholder: 'اسم الفرع بالعربية' }),
+        name_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Branch name (English)' }),
+        address_ar: h('input', { type: 'text', placeholder: 'العنوان بالعربية' }),
+        address_en: h('input', { type: 'text', class: 'ltr', placeholder: 'Address (English)' }),
+        phone: h('input', { type: 'text', class: 'ltr', placeholder: '9665XXXXXXXX' }),
+        start: h('input', { type: 'time', value: '09:00', class: 'ltr' }),
+        end: h('input', { type: 'time', value: '17:00', class: 'ltr' }),
+        blackout: h('textarea', { rows: 2, class: 'ltr', placeholder: '2026-12-31\n2027-01-01' }),
+        status: h('select', null, [['published', 'منشور — يظهر للزوار'], ['draft', 'مسودة — لا يظهر'], ['archived', 'مؤرشف']].map(([k, l]) => h('option', { value: k }, l))),
+      };
+      const dayBoxes = dayBoxesOf(null);
+      const form = h('div', { class: 'card' }, h('h3', null, icon('building-store'), ' إضافة فرع أو تعديله'),
+        h('p', { class: 'small muted' }, 'لكل فرع مواعيده وأيامه المغلقة وخدماته وحجوزاته؛ الزائر يختار الفرع في صفحة الحجز فتظهر مواعيد هذا الفرع فقط، وحجوزات فرع لا تستهلك سعة فرع آخر.'),
+        h('div', { class: 'grid2' }, fld('الرابط (slug)', f.slug), fld('الحالة', f.status),
+          fld('الاسم بالعربية', f.name_ar), fld('الاسم بالإنجليزية', f.name_en),
+          fld('العنوان بالعربية', f.address_ar), fld('العنوان بالإنجليزية', f.address_en),
+          fld('جوال الفرع', f.phone), fld('بداية الدوام', f.start), fld('نهاية الدوام', f.end)),
+        h('div', { class: 'f' }, h('span', null, 'أيام العمل'), h('div', { class: 'row' }, dayBoxes.map(d => d.el))),
+        fld('أيام مغلقة (تاريخ في كل سطر)', f.blackout),
+        h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+          const body = { id: f.id.value ? Number(f.id.value) : undefined,
+            slug: f.slug.value.trim(), name_ar: f.name_ar.value.trim(), name_en: f.name_en.value.trim(),
+            address_ar: f.address_ar.value.trim(), address_en: f.address_en.value.trim(),
+            phone: f.phone.value.trim(), working_days: dayBoxes.filter(d => d.box.checked).map(d => d.i),
+            start_time: f.start.value, end_time: f.end.value,
+            blackout_dates: f.blackout.value.split('\n').map(x => x.trim()).filter(Boolean),
+            status: f.status.value };
+          if (await act(() => api('PUT', '/api/app/booking-branches', body), 'حُفظ الفرع', out)) route();
+        } }, 'حفظ الفرع'));
+      main.appendChild(form);
+      const fill = (br) => { f.id.value = br.id; f.slug.value = br.slug;
+        f.name_ar.value = br.name_ar || ''; f.name_en.value = br.name_en || '';
+        f.address_ar.value = br.address_ar || ''; f.address_en.value = br.address_en || '';
+        f.phone.value = br.phone || ''; f.start.value = String(br.start_time || '').slice(0, 5);
+        f.end.value = String(br.end_time || '').slice(0, 5); f.status.value = br.status;
+        f.blackout.value = (br.blackout_dates || []).join('\n');
+        dayBoxes.forEach(d => { d.box.checked = (br.working_days || []).includes(d.i); });
+        form.scrollIntoView({ behavior: 'smooth' }); };
+      if (branches.length) main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
+        h('thead', null, h('tr', null, ['الفرع', 'الدوام', 'العنوان', 'الحالة', ''].map(t => h('th', null, t)))),
+        h('tbody', null, branches.map(br => h('tr', null,
+          h('td', { 'data-label': 'الفرع' }, h('b', null, br.name_ar), h('div', { class: 'small muted mono ltr' }, br.slug)),
+          h('td', { 'data-label': 'الدوام' }, (br.working_days || []).map(i => DAY_AR[i]).join('، ') + ` · ${String(br.start_time || '').slice(0, 5)}–${String(br.end_time || '').slice(0, 5)}`),
+          h('td', { 'data-label': 'العنوان' }, br.address_ar || '—'),
+          h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge' }, { draft: 'مسودة', published: 'منشور', archived: 'مؤرشف' }[br.status] || br.status)),
+          h('td', null, h('button', { class: 'btn sm', type: 'button', onclick: () => fill(br) }, 'تعديل'))))))));
+      else main.appendChild(h('div', { class: 'card' },
+        emptyState('building-store', 'لا فروع بعد', 'أضف أول فرع من النموذج أعلاه حتى يختاره الزائر في صفحة الحجز.')));
+      return;
+    }
+
+    if (tab === 'policy') {
+      const tokenMeta = settings.whatsapp_token || {};
+      const f = {
+        deadline: h('input', { type: 'number', min: 0, step: 1, value: settings.refund_deadline_hours ?? 24 }),
+        percent: h('input', { type: 'number', min: 0, max: 100, step: 1, value: settings.refund_percent ?? 100 }),
+        late: h('input', { type: 'number', min: 0, max: 100, step: 1, value: settings.late_refund_percent ?? 0 }),
+        reminder_hours: h('input', { type: 'number', min: 0, max: 720, step: 1, value: settings.reminder_hours_before ?? 24 }),
+        reminder_enabled: h('input', { type: 'checkbox', checked: settings.reminder_enabled !== false ? 'checked' : null }),
+        wa_enabled: h('input', { type: 'checkbox', checked: settings.whatsapp_enabled ? 'checked' : null }),
+        wa_phone_id: h('input', { type: 'text', class: 'ltr', value: settings.whatsapp_phone_number_id || '', placeholder: 'Meta phone number ID' }),
+        wa_template: h('input', { type: 'text', class: 'ltr', value: settings.whatsapp_template || '', placeholder: 'booking_reminder' }),
+        wa_language: h('input', { type: 'text', class: 'ltr', value: settings.whatsapp_language || 'ar', placeholder: 'ar' }),
+        wa_token: h('input', { type: 'password', class: 'ltr', autocomplete: 'off',
+          placeholder: tokenMeta.set ? `محفوظ ••••${tokenMeta.last4 || ''} — اتركه فارغًا للإبقاء` : 'توكن واتساب الخاص بالمنشأة' }),
+        wa_clear: h('input', { type: 'checkbox' }),
+      };
+      main.appendChild(h('div', { class: 'card' }, h('h3', null, icon('shield-check'), ' سياسة الإلغاء والاسترداد'),
+        h('p', { class: 'small muted' },
+          'تُنسخ السياسة على كل حجز وقت إنشائه وتُطبق فعليًا عند الإلغاء: داخل المهلة يُسترد من المدفوع بالنسبة المضبوطة عبر Tap تلقائيًا، وخارجها تُطبق نسبة التأخير (٠ = لا استرداد تلقائي ويظهر السبب في الحجز). حجز البطاقة يُلغى ويُحرّر بدل الاسترداد.'),
+        h('div', { class: 'grid2' },
+          fld('مهلة الاسترداد قبل الموعد (ساعة)', f.deadline),
+          fld('نسبة الاسترداد داخل المهلة ٪', f.percent),
+          fld('نسبة الاسترداد خارج المهلة ٪', f.late),
+          fld('التذكير قبل الموعد (ساعة)', f.reminder_hours)),
+        h('label', { class: 'orb-day' }, f.reminder_enabled, ' تفعيل تذكير الحجز'),
+        h('h3', null, icon('brand-whatsapp'), ' تذكير واتساب (تكامل المنشأة)'),
+        h('p', { class: 'small muted' },
+          'يُرسل التذكير من رقم واتساب المنشأة عبر Meta Cloud API ببياناتها هي، بقالب رسالة معتمد متغيراته: اسم العميل، الخدمة، الفرع، الموعد. إن لم يُهيأ فالبديل البريد إن كان مهيأ وتنبيه داخل اللوحة، ولا يُرسل شيء من رقم المنصة.'),
+        h('label', { class: 'orb-day' }, f.wa_enabled, ' تفعيل تذكير واتساب'),
+        h('div', { class: 'grid2' },
+          fld('رقم الهاتف التعريفي عند Meta', f.wa_phone_id),
+          fld('اسم قالب الرسالة المعتمد', f.wa_template),
+          fld('لغة القالب', f.wa_language),
+          fld('توكن الوصول', f.wa_token)),
+        h('label', { class: 'orb-day' }, f.wa_clear, ' حذف التوكن المحفوظ'),
+        h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+          const body = { refund_deadline_hours: Number(f.deadline.value) || 0,
+            refund_percent: Number(f.percent.value) || 0,
+            late_refund_percent: Number(f.late.value) || 0,
+            reminder_hours_before: Number(f.reminder_hours.value) || 0,
+            reminder_enabled: f.reminder_enabled.checked,
+            whatsapp_enabled: f.wa_enabled.checked,
+            whatsapp_phone_number_id: f.wa_phone_id.value.trim(),
+            whatsapp_template: f.wa_template.value.trim(),
+            whatsapp_language: f.wa_language.value.trim() || 'ar',
+            whatsapp_token: f.wa_token.value.trim() || undefined,
+            clear_whatsapp_token: f.wa_clear.checked };
+          if (await act(() => api('PUT', '/api/app/booking-settings', body), 'حُفظت السياسة والتذكير', out)) route();
+        } }, 'حفظ السياسة والتذكير'))));
+      return;
+    }
+
+    // bookings tab
+    const branchSel = h('select', { 'aria-label': 'الفرع' },
+      h('option', { value: '' }, 'كل الفروع'),
+      branches.map(br => h('option', { value: br.id }, br.name_ar)));
+    branchSel.value = qs.get('branch_id') || '';
+    branchSel.addEventListener('change', () => {
+      const q = new URLSearchParams(qs);
+      if (branchSel.value) q.set('branch_id', branchSel.value); else q.delete('branch_id');
+      location.hash = '#/bookings?' + q;
+    });
+    main.appendChild(h('div', { class: 'row' }, fld('الفرع', branchSel)));
+    const chip = (v, l) => { const q = new URLSearchParams(qs); q.set('tab', 'bookings');
+      if (v) q.set('status', v); else q.delete('status');
       return h('a', { class: 'btn sm' + ((qs.get('status') || '') === v ? ' primary' : ''), href: '#/bookings?' + q }, l); };
     main.appendChild(h('div', { class: 'row rq-chips' }, chip('', 'الكل'), chip('confirmed', 'مؤكد'),
       chip('cancelled', 'ملغي'), chip('attended', 'تم الحضور'), chip('no_show', 'لم يحضر')));
-    if (!(bookings.items || []).length) main.appendChild(h('div', { class: 'card' },
+    if (!bookings.items.length) main.appendChild(h('div', { class: 'card' },
       emptyState('calendar', 'لا حجوزات بعد', 'حجوزات العملاء تظهر هنا مجمعة بالتاريخ، وتدخل صندوق الطلبات أيضًا.')));
     else {
       const byDate = new Map();
@@ -1605,29 +1803,59 @@
       for (const [dateLabel, list] of byDate) {
         main.appendChild(h('h3', null, dateLabel));
         main.appendChild(h('div', { class: 'table-wrap' }, h('table', { class: 'cards' },
-          h('thead', null, h('tr', null, ['الوقت', 'الخدمة', 'العميل', 'الحالة', 'إجراء'].map(t => h('th', null, t)))),
+          h('thead', null, h('tr', null, ['الوقت', 'الخدمة والفرع', 'العميل', 'الدفع', 'التذكير', 'الحالة', 'إجراء'].map(t => h('th', null, t)))),
           h('tbody', null, list.map(b => {
             const sel = h('select', { 'aria-label': 'حالة الحجز' },
               [['confirmed', 'مؤكد'], ['cancelled', 'ملغي'], ['attended', 'تم الحضور'], ['no_show', 'لم يحضر']]
                 .map(([k, l]) => h('option', { value: k }, l)));
             sel.value = b.status;
+            const payLines = [b.payment_mode_label || b.payment_mode];
+            if (Number(b.due_amount) > 0) payLines.push(`المستحق الآن ${orbSar(b.due_amount)}`);
+            if (Number(b.paid_amount) > 0) payLines.push(`المدفوع ${orbSar(b.paid_amount)}`);
+            if (Number(b.hold_amount) > 0) payLines.push(`حجز بطاقة ${orbSar(b.hold_amount)} — ${b.hold_status_label}`);
+            if (b.refund_status && b.refund_status !== 'none') {
+              payLines.push(`${b.refund_status_label}${Number(b.refund_amount) > 0 ? ' ' + orbSar(b.refund_amount) : ''}`);
+            }
+            const actions = [sel,
+              h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+                const r = await act(() => api('PATCH', `/api/app/bookings/${b.id}`, { status: sel.value }), null, out);
+                if (r) { if (r.message_ar) out.appendChild(h('div', { class: 'card' }, r.message_ar)); route(); }
+              } }, 'حفظ')];
+            if (b.hold_status === 'authorized') {
+              actions.push(moneyBtn('تحصيل الحجز', `/api/app/bookings/${b.id}/capture-hold`));
+              actions.push(moneyBtn('إلغاء حجز البطاقة', `/api/app/bookings/${b.id}/void-hold`));
+            }
+            if (Number(b.paid_amount) > 0 && b.refund_status !== 'refunded') {
+              actions.push(moneyBtn('استرداد حسب السياسة', `/api/app/bookings/${b.id}/refund`));
+            }
+            if (b.status === 'confirmed') {
+              actions.push(h('button', { class: 'btn sm', type: 'button',
+                title: waReady ? null : 'واتساب غير مهيأ: سيُستخدم البريد إن كان مهيأ وتنبيه اللوحة',
+                onclick: async () => {
+                  const r = await act(() => api('POST', `/api/app/bookings/${b.id}/remind`, {}), null, out);
+                  if (r) route();
+                } }, 'إرسال تذكير الآن'));
+            }
             return h('tr', null,
               h('td', { 'data-label': 'الوقت' }, new Date(b.starts_at).toLocaleTimeString('ar-SA-u-nu-latn',
                 { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit' }),
                 b.ref ? h('div', { class: 'small muted mono' }, b.ref) : null),
-              h('td', { 'data-label': 'الخدمة' }, b.service_ar),
+              h('td', { 'data-label': 'الخدمة والفرع' }, b.service_ar,
+                h('div', { class: 'small muted' }, b.branch_ar ? `فرع ${b.branch_ar}` : 'بدون فرع')),
               h('td', { 'data-label': 'العميل' }, h('b', null, b.customer_name),
                 h('div', { class: 'small muted' }, b.customer_phone), h('div', { class: 'small muted ltr' }, b.customer_email)),
+              h('td', { 'data-label': 'الدفع' }, payLines.map((l, i) =>
+                h('div', { class: i ? 'small muted' : null }, l)),
+                b.refund_reason ? h('div', { class: 'small muted' }, b.refund_reason) : null),
+              h('td', { 'data-label': 'التذكير' }, b.reminder_status_label || b.reminder_status,
+                b.reminder_channel ? h('div', { class: 'small muted' },
+                  b.reminder_channel === 'whatsapp' ? 'عبر واتساب' : 'عبر البريد') : null,
+                b.reminder_error ? h('div', { class: 'small muted' }, b.reminder_error) : null),
               h('td', { 'data-label': 'الحالة' }, h('span', { class: 'badge' }, b.status_label)),
-              h('td', { 'data-label': 'إجراء' }, h('span', { class: 'row' }, sel,
-                h('button', { class: 'btn sm', type: 'button', onclick: async () => {
-                  if (await act(() => api('PATCH', `/api/app/bookings/${b.id}`, { status: sel.value }), 'حُفظت حالة الحجز', out)) route();
-                } }, 'حفظ'))));
+              h('td', { 'data-label': 'إجراء' }, h('span', { class: 'row' }, actions)));
           })))));
       }
     }
-    main.appendChild(h('p', { class: 'small muted' },
-      'حجز البطاقة والعربون والاسترداد التلقائي وتذكير واتساب والفروع المتعددة مؤجلة بقرار المالك، فلا تظهر هنا كأزرار.'));
   }
   function catalogueView(kind) {
     if (kind === 'physical') return viewOrbitPhysical();

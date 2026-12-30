@@ -43,6 +43,9 @@ codes, tracking-link codes, order/invoice references).
 | `tenant_marketer_sessions` | Portal sessions: hashed token, expiry, pending-MFA flag/attempts, idle tracking. Deleted on suspension/password reset/MFA reset. |
 | `tenant_marketer_recovery_codes` | Hashed single-use two-factor recovery codes per portal account. |
 | `tenant_marketer_tokens` | One-time set-password links (tenant-issued activation 7 days, forgot-password email 1 hour): hashed, single use. |
+| `orbit_booking_branches` | Booking branches per business (097): slug unique per tenant, own working days/hours/blackouts, address, status. |
+| `orbit_booking_service_branches` | Service↔branch assignment (097); no rows = offered at every published branch. |
+| `orbit_booking_settings` | Per-business booking policy (097): refund deadline/percent/late percent, reminder timing, own WhatsApp Cloud API config (token sealed, never returned). Platform tenant row included so admin/tenant share shape. |
 | `saas_audit` | Tenant-scoped audit log (actor, action, detail, at). |
 | `tenant_designs` | Radical AI design per tenant: draft + published JSON spec, draft/published versions, hashed preview token + expiry (071); sealed client AI-key columns for the design chat (072). |
 | `tenant_design_versions` | Immutable published design versions for rollback: version, spec JSON, source (`panel`/`mcp`), actor, note (071). |
@@ -50,7 +53,11 @@ codes, tracking-link codes, order/invoice references).
 ## Business tables carrying `tenant_id`
 
 Storefront: `orbit_products`, `orbit_product_addons` (via product),
-`orbit_plans`, `orbit_booking_services`, `orbit_bookings`, `orbit_orders`
+`orbit_plans`, `orbit_booking_services` (+ `payment_mode`
+none/full/deposit/card_hold, deposit/hold amounts), `orbit_bookings`
+(+ branch, due/paid/hold/refund amounts and statuses, policy snapshot,
+reminder schedule/status/channel), `orbit_booking_branches`,
+`orbit_booking_settings`, `orbit_orders`
 (+ items/payments via submission), `orbit_clients`,
 `orbit_client_subscriptions`, `form_submissions` (inquiries + orders,
 one inbox two kinds). Panel parity (070): `content_items` (blog articles
@@ -81,3 +88,8 @@ The full migration list is indexed in `CHANGELOG.md`; the docs-sync test
 fails if a migration or the package version is missing there.
 - `071_tenant_ai_design` — tenant design draft/published + versions, `design` module on plans.
 - `072_tenant_design_v2` — sealed client AI-key columns on `tenant_designs` for the in-editor design chat.
+- `097_booking_branches_payments` — booking branches + service↔branch
+  assignment, per-business booking policy/WhatsApp settings, service
+  payment mode (deposit/card hold), booking branch/money/refund/
+  reminder columns, Tap payment kinds (charge/card_hold/capture/refund
+  with authorize/refund ids).

@@ -1,5 +1,68 @@
 # Changelog
 
+## [Unreleased] — 2026-12-30 (booking completion: branches, card hold, deposit, auto-refund, WhatsApp reminders)
+
+- Bookings are complete and identical in the platform admin panel and
+  every tenant panel (same tabs — الحجوزات / خدمات الحجز / الفروع /
+  السياسة والتذكير — same place, buttons and workflow; only business
+  data and plan permissions differ), closing the named deferred gap
+  "card hold/deposit/auto-refund/WhatsApp reminders/multi-branch"
+  (migration `097_booking_branches_payments`, shared core in
+  `modules/orbit/service.js`, admin.js v70, subscriber.js v22,
+  storefront app.js v12).
+- Multi-branch: each branch has its own working days/hours/blackouts,
+  address and services (service↔branch assignment; unassigned = every
+  published branch); capacity is counted per branch, the public booking
+  page asks for the branch first and shows that branch's slots only,
+  and a branch/booking id of another business answers 404.
+- Money, honest limits: a booking service takes no payment, full
+  payment, a deposit (fixed or percent) or a card hold (Tap authorize,
+  capture/void from the bookings list). Deposit/hold/capture/void/
+  refund run only on the business's own Tap keys (platform admin on the
+  platform keys); unconfigured shows disabled with an Arabic
+  explanation in both panels and on the public page, and the server
+  refuses (503 `payment_not_configured`). A hold is never a payment,
+  test-mode authorizes/captures confirm nothing, and a failed hold
+  cancels the booking and frees the slot.
+- Cancellation policy per business (deadline hours + refund percent +
+  late percent), snapshotted onto each booking and applied for real on
+  cancel: inside the policy the paid deposit/full amount is refunded
+  automatically through Tap, outside it the late percent applies
+  (0 = no automatic refund, reason shown on the booking); an authorized
+  hold is voided instead. Nothing is claimed refunded unless Tap
+  accepted it (`REFUNDED` vs `refund_pending` are distinct states).
+- WhatsApp reminders run only on the business's own Meta Cloud API
+  integration (phone-number id + sealed token + approved template,
+  configured in the policy tab of both panels; token never returned).
+  Unconfigured or failed WhatsApp falls back to the existing email
+  sender and always lands a panel notice; the stored reminder status
+  says exactly what happened (`sent` whatsapp/email,
+  `skipped_not_configured`, `failed`) and nothing is sent from a
+  platform number. The existing mail sender address is unchanged
+  (tenant-domain From remains a separate item).
+- API: admin `/api/hub/orbit/booking-page|booking-branches|
+  booking-settings|bookings/{id}` (+ `capture-hold|void-hold|refund|
+  remind`), tenant twins under `/api/app/booking-page|booking-branches|
+  booking-settings|bookings/{id}` (+ same actions, owner/admin for
+  money/settings), public `GET /api/orbit/booking-branches`, slots take
+  `branch_id`, booking create takes `branch_id`, and the Tap webhook
+  also verifies/re-reads `auth_…` authorize events. Docs: API.md,
+  openapi.json, DATABASE.md, PANEL-PARITY.md and the generated
+  references updated in the same batch.
+- Tests: `booking-completion` 10/10 + `booking-completion-static` 2/2
+  on isolated PostgreSQL with fake Tap and fake WhatsApp (branch
+  hours/capacity/isolation, unconfigured-Tap refusal, deposit paid →
+  inside-policy auto-refund, outside-policy no refund with reason,
+  card hold authorize→capture, failed hold frees slot, void on cancel,
+  WhatsApp reminder sent through the tenant fake only, unconfigured
+  reminder honest skipped + panel notice, admin/tenant payload shape).
+  Related suites: hub-orbit + hub-saas + tenant-separation +
+  panel-parity-static 35/35. Screenshots:
+  `screenshots/booking-completion-2026-12-30/` (admin vs tenant
+  bookings/branches/policy + public branch choice, 1440 + 390,
+  labelled demo data, zero console errors and zero horizontal
+  overflow).
+
 ## [Unreleased] — 2026-12-30 (tenant marketer portal)
 
 - A tenant's marketer now has their own sign-in at

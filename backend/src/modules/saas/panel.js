@@ -373,19 +373,16 @@ function mount(app, A) {
     return { ok: true, item: presentLead(row) };
   }));
   // Request status + order fulfilment live in ./requests-panel (admin inbox parity).
+  // Booking status (097): shared core with the admin panel, so cancelling
+  // releases a card hold or auto-refunds by the tenant policy identically.
   const bookingStatus = async (req) => {
+    const ORB = require('../orbit/service');
+    await ORB.bookingDetailFor(req.tenant.id, req.params.id);
     gate(req, 'bookings');
-    const status = ['confirmed', 'cancelled', 'attended', 'no_show']
-      .includes((req.body || {}).status) ? req.body.status : null;
-    if (!status) S.fail(400, 'valid status is required');
-    const row = (await query(
-      `UPDATE orbit_bookings SET status=$3, updated_at=now()
-        WHERE tenant_id=$1 AND id=$2 RETURNING id, status`,
-      [req.tenant.id, idOf(req.params.id) || 0, status])).rows[0];
-    if (!row) notFound('booking');
-    await auditTenant(req, 'booking.status', 'booking', row.id,
-      { after: { status: row.status } });
-    return { ok: true, id: Number(row.id), status: row.status };
+    const out = await ORB.updateBookingStatusFor(req.tenant.id, req.params.id,
+      (req.body || {}).status, `tenant:${req.tenantUser.email}`);
+    await auditTenant(req, 'booking.status', 'booking', out.id, { status: out.status });
+    return out;
   };
   app.put('/bookings/:id/status', A(bookingStatus));
   app.patch('/bookings/:id', A(bookingStatus));

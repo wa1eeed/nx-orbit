@@ -61,5 +61,6 @@ at rest. The docs-sync test fails if code reads a variable missing here.
 - `SITE_URL` — Public origin, e.g. `https://orbit.nx.sa`; used in links, webhooks, invite/reset URLs.
 - `STANDARDS_DIR` — Design-standards directory read by admin tooling.
 - `TAP_API_BASE` — Tap API base override (tests point it at a local fake).
+- `WHATSAPP_API_BASE` — Meta WhatsApp Cloud API base override (default `https://graph.facebook.com/v21.0`; tests point it at a local fake). Per-business phone-number id/token/template live in booking settings, never in env.
 - `TRUST_PROXY` — Trust proxy headers (Coolify/Traefik).
 - `WEBHOOK_SECRET` — Generic webhook signing secret.
