@@ -588,6 +588,16 @@ async function seoContext(tenant = null) {
   return { store, base, name, title, desc, tenant: own, pixels,
     prefix: own && !customBase ? `/${own.slug}` : '' };
 }
+
+/* Published platform plans for schema/llms: same rows the plans section
+   renders (GET /api/saas/plans-public), demo prices labelled as demo. */
+async function platformPlans() {
+  try {
+    const rows = (await query(
+      "SELECT * FROM saas_plans WHERE status='active' ORDER BY sort, id")).rows;
+    return rows.map(r => SAAS.presentPlan(r));
+  } catch (_) { return []; }
+}
 async function jsonLd(lang, ctx) {
   const { store, base, name, desc, tenant } = ctx;
   const graph = [
@@ -598,18 +608,27 @@ async function jsonLd(lang, ctx) {
       inLanguage: lang === 'ar' ? 'ar-SA' : 'en', publisher: { '@id': `${base}/#org` } },
   ];
   if (!tenant) {
+    const plans = await platformPlans();
     graph.push({ '@type': 'SoftwareApplication', '@id': `${base}/#app`,
       name: 'NX Orbit', url: `${base}/`, applicationCategory: 'BusinessApplication',
       operatingSystem: 'Web', description: desc[lang],
       audience: { '@type': 'BusinessAudience',
         audienceType: lang === 'ar' ? 'المنشآت ورواد الأعمال' : 'Establishments and entrepreneurs' },
-      featureList: lang === 'ar'
-        ? ['صفحة باسم المنشأة', 'الطلبات والاستفسارات', 'الحجوزات', 'الاشتراكات والباقات',
-           'سمعة قوقل', 'المدونة', 'السوشال ميديا', 'العملاء والمحتملون', 'الإحصائيات',
-           'شركاء التسويق', 'الدومين الخاص']
-        : ['Business page', 'Orders and inquiries', 'Bookings', 'Subscriptions and plans',
-           'Google reputation', 'Blog', 'Social media', 'Customers and leads', 'Analytics',
-           'Affiliates', 'Custom domain'] });
+      /* Every platform module, named in the page language only — the
+         same registry the plan cards distribute across plans. */
+      featureList: Object.values(SAAS.MODULES).map(m =>
+        lang === 'ar' ? m.name_ar : m.name_en),
+      ...(plans.length ? { offers: plans.map(pl => ({
+        '@type': 'Offer',
+        name: (lang === 'ar' ? pl.name_ar : pl.name_en) || pl.name_ar,
+        description: lang === 'ar'
+          ? 'سعر تجريبي موسوم حتى الإطلاق الرسمي'
+          : 'Demo price, labelled as demo until the official launch',
+        url: `${base}${lang === 'en' ? '/en/' : '/'}#saas-plans`,
+        price: pl.price_monthly, priceCurrency: pl.currency,
+        priceSpecification: { '@type': 'UnitPriceSpecification',
+          price: pl.price_monthly, priceCurrency: pl.currency,
+          billingDuration: 'P1M' } })) } : {}) });
   } else {
     try {
       const [cat, plans] = await Promise.all([O.catalog(tenant), O.publicPlans(tenant)]);
@@ -703,6 +722,15 @@ async function llmsBody(ctx) {
       '- Nothing publishes in a business name without owner approval; auto-reply is off by default.',
       '- Demo plan prices are labelled as demo until the official launch; the estimate calculator uses illustrative sample numbers, not a quote.',
       '', '## Full index', `- [llms-full.txt](${base}/llms-full.txt)`);
+    const plans = await platformPlans();
+    if (plans.length) {
+      lines.push('', '## Platform plans (demo prices, labelled as demo until the official launch)');
+      for (const pl of plans) {
+        const mods = Object.keys(pl.modules || {}).filter(k => pl.modules[k] === true);
+        lines.push(`- ${pl.name_en} / ${pl.name_ar}: ${pl.price_monthly} ${pl.currency}/month, ${mods.length} modules (${mods.join(', ')}) — ${base}/#saas-plans`);
+      }
+      lines.push('- Each plan card shows its top five features; the More button reveals every remaining module and limit the plan enables, in the page language only.');
+    }
     const edited = (store.seo.faq || []).filter(f => f.q_ar);
     const faq = edited.length ? edited : PLATFORM_FAQ;
     lines.push('', '## FAQ');

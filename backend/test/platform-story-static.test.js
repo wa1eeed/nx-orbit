@@ -90,9 +90,11 @@ test('nav separation: platform anchors only, tenant items tenant-only', () => {
   const tenantBranch = chrome.slice(chrome.indexOf('} else {', navAt));
   assert.ok(tenantBranch.includes('moduleItems'), 'tenant nav from modules');
   assert.ok(tenantBranch.includes('sectionOrder'), 'tenant nav from section order');
-  // footer: platform column links to platform anchors, not tenant catalogue
-  const platformFooter = chrome.slice(chrome.indexOf("col(arF ? 'المنصة'"),
-    chrome.indexOf("col(arF ? 'الحلول والقطاعات'"));
+  // footer: unified NX footer (quoted from nx.sa), never tenant catalogue
+  const platformFooter = chrome.slice(chrome.indexOf('Unified NX footer'),
+    chrome.indexOf('var topBtn', chrome.indexOf('Unified NX footer')));
+  assert.ok(platformFooter.includes('sft-main'), 'unified NX footer structure');
+  assert.ok(platformFooter.includes('https://nx.sa/assets/images/vat-ksa.webp'), 'VAT logo in footer');
   for (const banned of ['/products', '/subscriptions', '/booking', '#services']) {
     assert.ok(!platformFooter.includes(banned), `platform footer must not link ${banned}`);
   }
@@ -155,8 +157,8 @@ test('SEO/llms: platform surfaces describe platform, never tenant catalogue', ()
     assert.ok(pub.includes(`/en/solutions/${slug}`), `en ${slug}`);
   }
   const idx = read('frontend/index.html');
-  assert.ok(idx.includes('/orbit-assets/app.js?v=15'));
-  assert.ok(idx.includes('/orbit-assets/modern.css?v=4'));
+  assert.ok(idx.includes('/orbit-assets/app.js?v=16'));
+  assert.ok(idx.includes('/orbit-assets/modern.css?v=5'));
   assert.ok(idx.includes('/orbit-assets/modern.js?v=4'));
   assert.ok(idx.includes('<html lang="ar" dir="rtl">'), 'html line literal');
   assert.ok(idx.includes('منصة إدارة المنشآت ورواد الأعمال'), 'index title');

@@ -181,7 +181,32 @@ var STR = {
     saasEyebrow: 'باقات المنصة', saasTitle: 'باقات معلنة، على حجمك اليوم وبكرة',
     saasLead: 'سواء كنت رائد أعمال تبدأ أول نشاطك أو منشأة بفروع: أنشئ حسابك واختر باقتك، وكل وحدة تفعّلها باقتك تظهر في لوحتك فورًا. الأسعار التجريبية موسومة كما هي حتى الإطلاق الرسمي.',
     saasCta: 'ابدأ بإنشاء حساب منشأتك', saasLogin: 'لديك حساب منشأة؟ ادخل لوحتك',
-    saasModules: { services: 'الخدمات والمنتجات', products: 'الخدمات والمنتجات', orders: 'الطلبات', bookings: 'الحجوزات', booking: 'الحجوزات', plans: 'الاشتراكات', subscriptions: 'الاشتراكات', content: 'المحتوى والمدونة', blog: 'المحتوى والمدونة', reputation: 'سمعة قوقل', emails: 'البريد', forms: 'النماذج', integrations: 'التكاملات', ai: 'مساعد الذكاء', domain: 'الدومين الخاص', affiliates: 'شركاء التسويق', analytics: 'الإحصائيات', customers: 'العملاء والمحتملون', social: 'السوشال ميديا' },
+    saasMore: 'المزيد', saasLess: 'أقل',
+    saasModules: {
+      services: 'بيع خدماتك بأسعار معلنة وطلبات منظمة',
+      digital: 'بيع منتجات رقمية وتسليمها لعملائك',
+      physical: 'بيع منتجات ملموسة مع المخزون والشحن',
+      subscriptions: 'باقات اشتراك شهرية وتجديد ومتابعة دفع',
+      bookings: 'حجوزات مواعيد بأوقات متاحة وتأكيد فوري',
+      blog: 'مدونة تنشر مقالاتك وتصل لعملائك',
+      'content-calendar': 'تقويم محتوى يجدول منشوراتك باعتمادك',
+      social: 'إدارة حسابات التواصل ونشر مجدول باعتمادك',
+      affiliate: 'شركاء تسويق بروابط تتبع وعمولات عند التحصيل',
+      mcp: 'ربط مساعد الذكاء بلوحتك بأوامر آمنة',
+      design: 'تصميم صفحتك بالذكاء بألوانك وشعارك',
+      verification: 'مركز تحقق ورصد للسجلات والحسابات',
+      analytics: 'تحليلات وإحصاءات لطلباتك ومبيعاتك',
+      media: 'مكتبة صور ومقاطع لصفحتك ومحتواك',
+      customers: 'عملاء وعملاء محتملون في مكان واحد',
+      finance: 'مالية وفواتير ومتابعة مدفوعاتك',
+      tracking: 'روابط تتبع تعرف منها مصدر كل عميل',
+      campaigns: 'حملات تسويقية موجهة لعملائك',
+      emails: 'مراسلات بريدية لعملائك من لوحتك',
+      forms: 'نماذج تجمع طلبات واستفسارات عملائك',
+      integrations: 'ربط أدوات القياس والتسويق الخارجية',
+      commands: 'أوامر سريعة تنفذ مهامك من لوحتك',
+      reputation: 'سمعة قوقل: تقييمات وردود باعتمادك'
+    },
     subsTitle: 'اشتراكات شهرية', subsLead: 'باقات شهرية بسعر معلن ومزايا واضحة؛ اشترك وتابع حالة اشتراكك من حسابك.',
     subsEmpty: 'لا باقات اشتراك منشورة بعد. أرسل استفسارك وسنرد عليك بالمتاح.',
     perMonth: '/ شهريًا', subscribeNow: 'اشترك الآن',
@@ -339,9 +364,34 @@ var STR = {
     productsTitle: 'Physical products, shipped to you', productsLead: 'Real products with published stock and a clear shipping fee before you confirm, delivered to your address.',
     productsEmpty: 'No products published yet. Send an inquiry and we will reply with what is available.',
     saasEyebrow: 'Platform plans', saasTitle: 'Published plans, sized for today and tomorrow',
-    saasLead: 'Create your business account and pick a plan: services, products, orders, bookings, subscriptions and content — every module your plan enables appears in your panel at once.',
+    saasLead: 'Create your business account and pick a plan: every module your plan enables appears in your panel at once. Demo prices are labelled as demo until the official launch.',
     saasCta: 'Start by creating your business account', saasLogin: 'Already have a business account? Open your panel',
-    saasModules: { services: 'Services & products', products: 'Services & products', orders: 'Orders', bookings: 'Bookings', booking: 'Bookings', plans: 'Subscriptions', subscriptions: 'Subscriptions', content: 'Content & blog', blog: 'Content & blog', reputation: 'Google reputation', emails: 'Email', forms: 'Forms', integrations: 'Integrations', ai: 'AI assistant', domain: 'Custom domain', affiliates: 'Affiliates', analytics: 'Analytics', customers: 'Customers & leads', social: 'Social media' },
+    saasMore: 'More', saasLess: 'Less',
+    saasModules: {
+      services: 'Sell your services with published prices and organised orders',
+      digital: 'Sell digital products and deliver them to your customers',
+      physical: 'Sell physical products with stock and shipping',
+      subscriptions: 'Monthly subscription plans with renewal and payment tracking',
+      bookings: 'Appointment bookings with live availability and instant confirmation',
+      blog: 'A blog that publishes your articles to your customers',
+      'content-calendar': 'A content calendar that schedules posts with your approval',
+      social: 'Social accounts with scheduled publishing on your approval',
+      affiliate: 'Affiliate partners with tracked links and commission on collection',
+      mcp: 'Connect an AI assistant to your panel with safe commands',
+      design: 'AI page design in your colours and logo',
+      verification: 'A verification and monitoring centre for records and accounts',
+      analytics: 'Analytics and statistics for your orders and sales',
+      media: 'A media library for your page and content',
+      customers: 'Customers and leads in one place',
+      finance: 'Finance, invoices and payment tracking',
+      tracking: 'Tracking links that show where each customer came from',
+      campaigns: 'Marketing campaigns aimed at your customers',
+      emails: 'Email messages to your customers from your panel',
+      forms: 'Forms that collect customer requests and inquiries',
+      integrations: 'Connect external measurement and marketing tools',
+      commands: 'Quick commands that run your tasks from your panel',
+      reputation: 'Google reputation: reviews and replies on your approval'
+    },
     subsTitle: 'Monthly subscriptions', subsLead: 'Monthly plans with a published price and clear features; subscribe and track your status from your account.',
     subsEmpty: 'No subscription plans published yet. Send an inquiry and we will reply with what is available.',
     perMonth: '/ month', subscribeNow: 'Subscribe now',
@@ -756,68 +806,121 @@ function renderChrome(route) {
             '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></a>' +
         '</div>' +
       '</div>';
-    } else footer.innerHTML =
-      '<div class="container">' +
-        '<div class="footer-cta"><div><span class="eyebrow">' + ico('spark') + esc(arF ? 'لنبدأ نشاطك' : 'Let us start') + '</span>' +
-          '<h2>' + esc(arF ? 'جاهز تدير منشأتك من مكان واحد؟' : 'Ready to run your business from one place?') + '</h2>' +
-          '<p>' + esc(arF ? 'سواء تبدأ أول نشاطك أو تدير فروعًا: سجّل، اختر اسمك، وشغّل وحداتك من أول يوم.' : 'Starting your first business or running branches: register, pick your name, and switch your modules on from day one.') + '</p></div>' +
-          '<div class="footer-cta-actions">' +
-            '<a class="btn btn--teal" href="/app#/register">' + esc(arF ? 'ابدأ مجانًا' : 'Start free') + '</a>' +
-            '<a class="btn btn--ghost footer-ghost" href="' + pfx + '/inquiry" data-nav>' + esc(t.navInquiry) + '</a>' +
+    } else {
+      /* Unified NX footer (owner request 2026-12-31): quoted from the
+         live nx.sa footer — same structure, sections, order, copy and
+         styling (.sft in modern.css), including the original NX logo
+         and VAT logo files referenced directly from nx.sa (the same
+         files, never redrawn or copied). Links stay
+         on nx.sa where they are NX offerings/legal pages; only links
+         with a real Orbit equivalent point at Orbit (logo home,
+         sectors, blog, contact). Tenant footers above are untouched. */
+      var nx = 'https://nx.sa/' + L;
+      var mailSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg>';
+      var pinSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>';
+      var sftCol = function (title, links) {
+        return '<div class="sft-col"><h2 class="sft-h">' + esc(title) + '</h2><ul>' +
+          links.map(function (x) {
+            return '<li><a href="' + esc(x[0]) + '"' + (x[2] ? ' data-nav' : '') + '>' +
+              esc(x[1]) + '</a></li>';
+          }).join('') + '</ul></div>';
+      };
+      var F = arF ? {
+        eb: 'لنبدأ مشروعك', h: 'عندك فكرة أو نظام يحتاج تطوير؟',
+        p: 'أخبرنا بما تحتاجه، ونعود إليك لنحدد معاً الخطوة التالية بوضوح.',
+        btn: 'اطلب مشروعك', navLabel: 'روابط الموقع',
+        about: 'شريكك التقني في بناء المنصات الرقمية وتطويرها وربطها بالجهات التنظيمية في المملكة، من الفكرة حتى التوسّع.',
+        city: 'الرياض، المملكة العربية السعودية', reg: 'أطر تنظيمية نعمل وفقها',
+        services: 'الخدمات', solutions: 'الحلول', company: 'الشركة',
+        legalLabel: 'روابط قانونية', vatAlt: 'شعار ضريبة القيمة المضافة',
+        copy: '© ' + year + ' NX Solutions. جميع الحقوق محفوظة.', top: 'إلى الأعلى'
+      } : {
+        eb: 'Start your project', h: 'Have an idea, or a system that needs work?',
+        p: 'Tell us what you need, and we will get back to you to agree the next step together.',
+        btn: 'Request your project', navLabel: 'Site links',
+        about: "Your technology partner for building, evolving and integrating digital platforms with the Kingdom's regulators, from idea to scale.",
+        city: 'Riyadh, Kingdom of Saudi Arabia', reg: 'Frameworks we work within',
+        services: 'Services', solutions: 'Solutions', company: 'Company',
+        legalLabel: 'Legal', vatAlt: 'Value Added Tax (VAT) logo',
+        copy: '© ' + year + ' NX Solutions. All rights reserved.', top: 'Back to top'
+      };
+      footer.innerHTML =
+      '<div class="sft"><div class="wrap">' +
+        '<div class="sft-cta">' +
+          '<div class="sft-cta-t"><span class="sft-eb">' + esc(F.eb) + '</span>' +
+            '<p class="sft-cta-h">' + esc(F.h) + '</p>' +
+            '<p class="sft-cta-p">' + esc(F.p) + '</p></div>' +
+          '<div class="sft-cta-a">' +
+            '<a class="sft-btn" href="' + nx + '/contact/">' + esc(F.btn) +
+              '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>' +
+            '<a class="sft-mail" href="mailto:hello@nx.sa">' + mailSvg +
+              '<span dir="ltr">hello@nx.sa</span></a>' +
           '</div></div>' +
-        '<div class="footer-inner">' +
-          '<div class="footer-brand">' +
-            '<a class="brand" href="' + homePath(route.lang) + '" data-nav aria-label="NX Orbit">' +
-              orbitMarkSvg('brand-mark') +
-              '<span class="brand-text"><strong>' + esc(config.site_name || 'NX Orbit') + '</strong>' +
-              '<small>' + esc(t.tagline) + '</small></span></a>' +
-            '<p>' + esc(arF ? 'منصة للمنشآت ورواد الأعمال: صفحتك وطلباتك وحجوزاتك واشتراكاتك ومحتواك وسمعتك في قوقل، في لوحة واحدة وبقواعدك واعتمادك.' : 'A platform for establishments and entrepreneurs: your page, orders, bookings, subscriptions, content and Google reputation, in one panel on your rules and approval.') + '</p>' +
-            '<ul class="footer-contact">' +
-              (config.contact_email ? '<li>' + ico('mail') + '<a href="mailto:' + esc(config.contact_email) + '" dir="ltr">' + esc(config.contact_email) + '</a></li>' : '') +
-              '<li>' + ico('pin') + '<span>' + esc(arF ? 'الرياض، المملكة العربية السعودية' : 'Riyadh, Saudi Arabia') + '</span></li>' +
-            '</ul>' +
-            '<div class="footer-socials">' + social + '</div>' +
-            '<ul class="footer-trust"><li>' + ico('shield') + esc(arF ? 'دفع آمن' : 'Secure payment') + '</li><li>' + ico('check') + esc(t.trust1) + '</li><li>' + ico('receipt') + esc(t.trust2) + '</li></ul>' +
+        '<nav class="sft-main" aria-label="' + esc(F.navLabel) + '">' +
+          '<div class="sft-brand">' +
+            '<a href="' + homePath(route.lang) + '" class="sft-logo" data-nav>' +
+              '<img src="https://nx.sa/assets/images/logo.png" alt="NX Solutions" width="132" height="72" loading="lazy"></a>' +
+            '<p>' + esc(F.about) + '</p>' +
+            '<ul class="sft-contact">' +
+              '<li>' + mailSvg + '<a href="mailto:hello@nx.sa" dir="ltr">hello@nx.sa</a></li>' +
+              '<li>' + pinSvg + '<span>' + esc(F.city) + '</span></li></ul>' +
+            '<p class="sft-reg">' + esc(F.reg) + '</p>' +
+            '<ul class="sft-seals"><li>SAMA</li><li>ZATCA</li><li>NCA ECC</li><li>PDPL</li><li>PCI-DSS</li></ul>' +
           '</div>' +
-          col(arF ? 'المنصة' : 'Platform', [
-            li(homePath(route.lang), t.navHome, true),
-            li(homePath(route.lang) + '#modules', arF ? 'الوحدات' : 'Modules'),
-            li(homePath(route.lang) + '#sectors', arF ? 'القطاعات' : 'Sectors'),
-            li(homePath(route.lang) + '#reputation', arF ? 'سمعة قوقل' : 'Google reputation'),
-            li(homePath(route.lang) + '#saas-plans', arF ? 'الباقات' : 'Plans'),
-            li(homePath(route.lang) + '#faq', arF ? 'الأسئلة الشائعة' : 'FAQ')
-          ]) +
-          col(arF ? 'الحلول والقطاعات' : 'Solutions', TENANT_SLUG ? [
-            li(pfx + '/inquiry', t.navInquiry, true),
-            blogUrl && moduleOn('blog') ? '<li><a href="' + esc(blogUrl) + '" target="_blank" rel="noopener">' + esc(t.navBlog) + '</a></li>' : ''
+          sftCol(F.services, arF ? [
+            [nx + '/services/launch/', 'تطوير المنصات والأنظمة'],
+            [nx + '/services/grow/', 'تحديث الأنظمة القائمة'],
+            [nx + '/services/automation360/', 'أتمتة العمليات'],
+            [nx + '/services/connect/', 'الربط الحكومي والامتثال'],
+            [nx + '/services/scale/', 'الجاهزية للاستثمار والتوسع'],
+            [nx + '/services/agent-ready/', 'تهيئة خدماتك ومنتجاتك لوكلاء العملاء']
           ] : [
-            li((arF ? '' : '/en') + '/solutions/services', arF ? 'الخدمات' : 'Services', true),
-            li((arF ? '' : '/en') + '/solutions/stores', arF ? 'المتاجر' : 'Stores', true),
-            li((arF ? '' : '/en') + '/solutions/clinics', arF ? 'العيادات والحجوزات' : 'Clinics & bookings', true),
-            li((arF ? '' : '/en') + '/solutions/subscriptions', arF ? 'الاشتراكات' : 'Subscriptions', true)
+            [nx + '/services/launch/', 'Platform development'],
+            [nx + '/services/grow/', 'System modernization'],
+            [nx + '/services/automation360/', 'Process automation'],
+            [nx + '/services/connect/', 'Government integration and compliance'],
+            [nx + '/services/scale/', 'Investment and scale readiness'],
+            [nx + '/services/agent-ready/', 'Preparing your services and products for customer agents']
           ]) +
-          col(arF ? 'الشركة والدعم' : 'Company & support', [
-            blogUrl && moduleOn('blog') ? '<li><a href="' + esc(blogUrl) + '" target="_blank" rel="noopener">' + esc(t.navBlog) + '</a></li>' : '',
-            li(pfx + '/inquiry', arF ? 'تواصل معنا' : 'Contact us', true),
-            li('/app#/login', arF ? 'دخول المشتركين' : 'Subscriber login'),
-            li('/app#/register', arF ? 'إنشاء حساب منشأة' : 'Create business account'),
-            '<li><a href="' + esc(otherLangPath(route)) + '" data-nav lang="' + t.otherLang + '">' + esc(t.langName) + '</a></li>'
+          sftCol(F.solutions, arF ? [
+            [nx + '/solutions/commerce/', 'نظام البيع الذكي'],
+            [nx + '/solutions/plate-market/', 'منصة مزادات اللوحات'],
+            [nx + '/solutions/delivery/', 'منصة التوصيل'],
+            [nx + '/solutions/', 'كل الحلول']
+          ] : [
+            [nx + '/solutions/commerce/', 'Smart commerce'],
+            [nx + '/solutions/plate-market/', 'Plate auctions platform'],
+            [nx + '/solutions/delivery/', 'Delivery platform'],
+            [nx + '/solutions/', 'All solutions']
           ]) +
+          sftCol(F.company, arF ? [
+            [homePath(route.lang) + '#sectors', 'القطاعات'],
+            ['/ar/blog/', 'المدونة'],
+            ['https://nx.sa/affiliate/', 'برنامج التسويق بالعمولة'],
+            [pfx + '/inquiry', 'تواصل معنا', true]
+          ] : [
+            [homePath(route.lang) + '#sectors', 'Sectors'],
+            ['/en/blog/', 'Blog'],
+            ['https://nx.sa/affiliate/en/', 'Affiliate program'],
+            [pfx + '/inquiry', 'Contact us', true]
+          ]) +
+        '</nav>' +
+        '<div class="sft-bar">' +
+          '<div class="sft-id">' +
+            '<img class="sft-vat" src="https://nx.sa/assets/images/vat-ksa.webp" alt="' + esc(F.vatAlt) + '" width="44" height="56" loading="lazy" decoding="async">' +
+            '<p class="sft-copy">' + esc(F.copy) +
+              ' <span class="sft-cr"><bdi dir="ltr">C.R: 7053481185</bdi></span></p></div>' +
+          '<ul class="sft-legal" aria-label="' + esc(F.legalLabel) + '">' +
+            '<li><a href="' + nx + '/legal/privacy/">' + esc(arF ? 'الخصوصية' : 'Privacy') + '</a></li>' +
+            '<li><a href="' + nx + '/legal/terms/">' + esc(arF ? 'الشروط والأحكام' : 'Terms') + '</a></li>' +
+            '<li><a href="' + nx + '/legal/refunds/">' + esc(arF ? 'سياسة الاسترداد' : 'Refund policy') + '</a></li>' +
+            '<li><a href="' + nx + '/legal/sla/">' + esc(arF ? 'اتفاقية مستوى الخدمة' : 'Service level agreement') + '</a></li>' +
+          '</ul>' +
+          '<a class="sft-top" href="#main" data-back-top aria-label="' + esc(F.top) + '">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></a>' +
         '</div>' +
-        '<div class="footer-pay"><span>' + esc(arF ? 'وسائل دفع آمنة' : 'Secure payments') + '</span>' +
-          ['Tap','مدى','Visa','Mastercard','Apple Pay','STC Pay'].map(function (x) { return '<span class="pay-mark">' + esc(x) + '</span>'; }).join('') +
-        '</div>' +
-        '<div class="footer-bottom"><span>' + esc(t.footerRights(year, config.site_name || 'NX Orbit')) + '</span>' +
-          '<nav class="footer-legal" aria-label="' + esc(arF ? 'روابط قانونية' : 'Legal') + '">' +
-            '<a href="/' + L + '/legal/privacy/">' + esc(arF ? 'سياسة الخصوصية' : 'Privacy') + '</a>' +
-            '<a href="/' + L + '/legal/terms/">' + esc(arF ? 'شروط الاستخدام' : 'Terms') + '</a>' +
-            '<a href="/' + L + '/legal/refunds/">' + esc(arF ? 'سياسة الاسترداد' : 'Refunds') + '</a>' +
-            '<a href="/' + L + '/legal/sla/">' + esc(arF ? 'اتفاقية مستوى الخدمة' : 'SLA') + '</a>' +
-          '</nav>' +
-          '<a class="footer-top-btn" href="#main" data-back-top aria-label="' + esc(t.backToTop) + '">' +
-            '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></a>' +
-        '</div>' +
-      '</div>';
+      '</div></div>';
+    }
     var topBtn = $('[data-back-top]', footer);
     if (topBtn) topBtn.addEventListener('click', function (e) {
       e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1202,34 +1305,137 @@ function planCard(plan, route) {
     '</div></article>';
 }
 /* SaaS business plans (GET /api/saas/plans-public). The section is removed
-   entirely when the endpoint is absent or returns no plans. */
-function saasPlanCard(plan, route) {
+   entirely when the endpoint is absent or returns no plans.
+   Plan cards (owner request 2026-12-31): uniform folded size, top five
+   features visible, a More/Less button revealing the rest inside the
+   same card. Features are derived only from plan.modules (exactly what
+   the plan enables, same registry the admin plan editor toggles) plus
+   plan.limits lines; a zero limit is never shown as available and a
+   null limit reads as unlimited. Language purity: Arabic lines carry
+   no Latin letters and English lines carry no Arabic letters — module
+   copy is the descriptive dictionary above, and any registry or plan
+   name fallback is stripped of the other script before display. */
+var SAAS_FEATURE_ORDER = ['reputation', 'physical', 'affiliate', 'verification',
+  'mcp', 'services', 'bookings', 'subscriptions', 'social', 'digital', 'blog',
+  'customers', 'analytics', 'design', 'content-calendar', 'media', 'finance',
+  'campaigns', 'emails', 'forms', 'integrations', 'tracking', 'commands'];
+function saasCleanText(text, lang) {
+  var out = String(text == null ? '' : text);
+  if (lang === 'ar') out = out.replace(/[A-Za-z]+/g, ' ');
+  else out = out.replace(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]+/g, ' ');
+  return out.replace(/\(\s*\)/g, ' ').replace(/\s{2,}/g, ' ')
+    .replace(/\s+([:،,.])/g, '$1').trim();
+}
+function saasLimitLine(key, value, lang) {
+  if (value === 0) return null; /* zero = not included, never advertised */
+  var ar = lang === 'ar';
+  var n = value == null ? null : Number(value);
+  var num = n == null ? '' : n.toLocaleString(ar ? 'ar-SA-u-nu-latn' : 'en-US');
+  var lines = {
+    users: ar ? (n == null ? 'أعضاء الفريق بلا حد' : n === 1 ? 'عضو فريق واحد' : 'حتى ' + num + ' من أعضاء الفريق')
+      : (n == null ? 'Unlimited team members' : n === 1 ? '1 team member' : 'Up to ' + num + ' team members'),
+    products: ar ? (n == null ? 'الخدمات والمنتجات بلا حد' : 'حتى ' + num + ' من الخدمات والمنتجات')
+      : (n == null ? 'Unlimited services and products' : 'Up to ' + num + ' services and products'),
+    selling_plans: ar ? (n == null ? 'باقات اشتراك للبيع بلا حد' : 'حتى ' + num + ' من باقات الاشتراك للبيع')
+      : (n == null ? 'Unlimited subscription plans for sale' : 'Up to ' + num + ' subscription plans for sale'),
+    booking_services: ar ? (n == null ? 'خدمات الحجز بلا حد' : 'حتى ' + num + ' من خدمات الحجز')
+      : (n == null ? 'Unlimited booking services' : 'Up to ' + num + ' booking services'),
+    orders_per_month: ar ? (n == null ? 'طلبات شهرية بلا حد' : 'حتى ' + num + ' طلبًا شهريًا')
+      : (n == null ? 'Unlimited orders per month' : 'Up to ' + num + ' orders per month'),
+    bookings_per_month: ar ? (n == null ? 'حجوزات شهرية بلا حد' : 'حتى ' + num + ' حجزًا شهريًا')
+      : (n == null ? 'Unlimited bookings per month' : 'Up to ' + num + ' bookings per month'),
+    content_items: ar ? (n == null ? 'عناصر المحتوى بلا حد' : 'حتى ' + num + ' من عناصر المحتوى')
+      : (n == null ? 'Unlimited content items' : 'Up to ' + num + ' content items'),
+    media_items: ar ? (n == null ? 'الصور والمقاطع بلا حد' : 'حتى ' + num + ' من الصور والمقاطع')
+      : (n == null ? 'Unlimited media items' : 'Up to ' + num + ' media items'),
+    affiliate_partners: ar ? (n == null ? 'شركاء التسويق بلا حد' : 'حتى ' + num + ' من شركاء التسويق')
+      : (n == null ? 'Unlimited affiliate partners' : 'Up to ' + num + ' affiliate partners'),
+    api_tokens: ar ? (n == null ? 'رموز ربط مساعد الذكاء بلا حد' : 'حتى ' + num + ' من رموز ربط مساعد الذكاء')
+      : (n == null ? 'Unlimited AI connection tokens' : 'Up to ' + num + ' AI connection tokens'),
+    verify_runs_month: ar ? (n == null ? 'تشغيلات تحقق شهرية بلا حد' : 'حتى ' + num + ' من تشغيلات التحقق شهريًا')
+      : (n == null ? 'Unlimited verification runs per month' : 'Up to ' + num + ' verification runs per month')
+  };
+  return lines[key] || null;
+}
+var SAAS_LIMIT_ORDER = ['users', 'products', 'selling_plans', 'booking_services',
+  'orders_per_month', 'bookings_per_month', 'content_items', 'media_items',
+  'affiliate_partners', 'api_tokens', 'verify_runs_month'];
+function saasPlanFeatures(plan, route, registry) {
   var t = STR[route.lang], lang = route.lang;
-  var name = localField(plan, 'name', lang) || plan.slug || '';
-  var desc = localField(plan, 'description', lang);
-  var features = String(localField(plan, 'features', lang) || '').split('\n')
-    .map(function (x) { return x.trim(); }).filter(Boolean);
-  if (!features.length && plan.modules && typeof plan.modules === 'object') {
-    features = Object.keys(plan.modules).filter(function (k) {
-      var m = plan.modules[k]; return m === true || (m && m.enabled !== false);
-    }).map(function (k) { return t.saasModules[k] || k; })
-      .filter(function (v, i, a) { return a.indexOf(v) === i; });
-  }
+  var mods = (plan && plan.modules) || {};
+  /* Same rule as entitlementsFor on the server: only === true opens. */
+  var enabled = Object.keys(mods).filter(function (k) { return mods[k] === true; });
+  enabled.sort(function (a, b) {
+    var ia = SAAS_FEATURE_ORDER.indexOf(a), ib = SAAS_FEATURE_ORDER.indexOf(b);
+    return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+  });
+  var features = enabled.map(function (k) {
+    if (t.saasModules[k]) return t.saasModules[k];
+    var reg = registry && registry[k];
+    var fallback = reg ? (lang === 'ar' ? reg.name_ar : reg.name_en) : '';
+    return saasCleanText(fallback, lang);
+  }).filter(Boolean);
+  var limits = (plan && plan.limits) || {};
+  SAAS_LIMIT_ORDER.forEach(function (key) {
+    if (!(key in limits)) return;
+    var line = saasLimitLine(key, limits[key], lang);
+    if (line) features.push(line);
+  });
+  return features;
+}
+function saasPlanCard(plan, route, registry) {
+  var t = STR[route.lang], lang = route.lang;
+  var name = saasCleanText(localField(plan, 'name', lang), lang) ||
+    (lang === 'ar' ? 'باقة المنصة' : 'Platform plan');
+  var features = saasPlanFeatures(plan, route, registry);
+  var top = features.slice(0, 5), rest = features.slice(5);
   var price = plan.price_monthly != null ? plan.price_monthly : plan.price;
   var href = '/app#/register' + (plan.slug ? '?plan=' + encodeURIComponent(plan.slug) : '');
-  return '<article class="service-card plan-card saas-plan-card"><div class="service-card-body">' +
-    '<p style="margin:0">' + kindBadge('subscription', t) + '</p>' +
+  var uid = 'saas-plan-more-' + String(plan.slug || plan.id || name)
+    .replace(/[^a-z0-9-]/gi, '-');
+  var li = function (f) { return '<li>' + esc(f) + '</li>'; };
+  return '<article class="service-card plan-card saas-plan-card" data-plan-card>' +
+    '<div class="service-card-body">' +
+    '<p class="saas-plan-badge">' + kindBadge('subscription', t) + '</p>' +
     '<h3>' + esc(name) + '</h3>' +
-    (desc ? '<p class="service-summary">' + esc(desc) + '</p>' : '<p class="service-summary"></p>') +
-    (features.length ? '<ul class="plan-features">' + features.map(function (f) {
-      return '<li>' + esc(f) + '</li>'; }).join('') + '</ul>' : '') +
     (price != null
-      ? '<div class="service-price-row"><span class="price">' + esc(money(price, plan.currency, lang)) +
-        '</span><span class="per-month">' + esc(t.perMonth) + '</span></div>' : '') +
-    '<div class="service-card-actions"><a class="btn btn--gold" href="' + href + '">' +
+      ? '<div class="service-price-row saas-plan-price"><span class="price">' +
+        esc(money(price, plan.currency, lang)) + '</span>' +
+        '<span class="per-month">' + esc(t.perMonth) + '</span></div>' : '') +
+    '<ul class="plan-features saas-plan-top">' + top.map(li).join('') + '</ul>' +
+    (rest.length
+      ? '<div class="saas-plan-more" id="' + uid + '" data-plan-more-region aria-hidden="true">' +
+        '<div class="saas-plan-more-inner"><ul class="plan-features saas-plan-rest">' +
+        rest.map(li).join('') + '</ul></div></div>' +
+        '<button type="button" class="saas-plan-toggle" data-plan-more ' +
+        'aria-expanded="false" aria-controls="' + uid + '" ' +
+        'data-more-label="' + esc(t.saasMore) + '" data-less-label="' + esc(t.saasLess) + '" ' +
+        'aria-label="' + esc((lang === 'ar' ? 'عرض باقي ميزات ' : 'Show the remaining features of ') + name) + '">' +
+        '<span data-plan-more-text>' + esc(t.saasMore) + '</span>' +
+        '<span class="saas-plan-count">+' + rest.length + '</span>' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg>' +
+        '</button>'
+      : '') +
+    '<div class="service-card-actions saas-plan-actions"><a class="btn btn--gold" href="' + href + '">' +
     esc(t.saasCta) + '</a></div>' +
     '</div></article>';
 }
+/* More/Less inside the plan card only: expanding one card never forces
+   its neighbours taller (the plans grid aligns cards to the start). */
+document.addEventListener('click', function (e) {
+  var btn = e.target.closest ? e.target.closest('[data-plan-more]') : null;
+  if (!btn) return;
+  var card = btn.closest('[data-plan-card]');
+  var region = card ? card.querySelector('[data-plan-more-region]') : null;
+  if (!card || !region) return;
+  var open = btn.getAttribute('aria-expanded') !== 'true';
+  btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  region.setAttribute('aria-hidden', open ? 'false' : 'true');
+  card.classList.toggle('is-expanded', open);
+  var text = btn.querySelector('[data-plan-more-text]');
+  if (text) text.textContent = open ? btn.getAttribute('data-less-label')
+    : btn.getAttribute('data-more-label');
+});
 function bookingCard(svc, route) {
   var t = STR[route.lang], lang = route.lang;
   var name = localField(svc, 'name', lang);
@@ -1556,7 +1762,7 @@ function loadSaasPlans(main,token,route){
     items=items.filter(function(p){return p&&p.status!=='draft'&&p.status!=='archived';});
     if(!items.length){drop();return;}
     region.innerHTML='<div class="cards-grid pf-plans-grid">'+
-      items.map(function(p){return saasPlanCard(p,route);}).join('')+'</div>'+
+      items.map(function(p){return saasPlanCard(p,route,data&&data.modules);}).join('')+'</div>'+
       '<p class="saas-login-note"><a href="/app#/login">'+esc(t.saasLogin)+'</a></p>';
   }).catch(function(){if(token===renderToken)drop();});
 }

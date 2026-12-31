@@ -170,7 +170,10 @@ Full list with summaries in [openapi.json](openapi.json):
   customer name/phone/email/message. The tenant manages the account
   from `/api/app/affiliates/{id}/portal` (+ `link` one-time activation/
   reset link shown once, `sessions/end`, `mfa-reset`, `unlock`).
-- **Tenant auth** `/api/saas/*` — plans-public, username-available,
+- **Tenant auth** `/api/saas/*` — plans-public (published plans with
+  `modules`/`limits` plus the 23-module registry; the platform plan
+  cards derive their feature lines from exactly these fields),
+  username-available,
   register, login, logout, me, forgot/reset password, invite accept,
   resolve, billing webhook.
 - **Tenant panel** `/api/app/*` — dashboard/overview, analytics,

@@ -53,7 +53,7 @@ const MODULES = {
   'content-calendar': { name_ar: 'تقويم المحتوى', name_en: 'Content calendar' },
   social:             { name_ar: 'السوشال ميديا', name_en: 'Social media' },
   affiliate:          { name_ar: 'شركاء التسويق', name_en: 'Affiliate marketing' },
-  mcp:                { name_ar: 'ربط الذكاء الاصطناعي (MCP)', name_en: 'AI connection (MCP)' },
+  mcp:                { name_ar: 'ربط مساعد الذكاء', name_en: 'AI connection (MCP)' },
   design:             { name_ar: 'تصميم الصفحة بالذكاء', name_en: 'AI page design' },
   verification:       { name_ar: 'مركز التحقق والرصد', name_en: 'Verification center' },
   analytics:          { name_ar: 'التحليلات والإحصاءات', name_en: 'Analytics & statistics' },

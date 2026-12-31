@@ -1192,3 +1192,87 @@ body.platform-page .sim-feed-lines>span:nth-child(4){animation-delay:12s}
   body.platform-page .sim-feed-lines>span:first-child{display:block;opacity:1}
   body.platform-page .sim-feed .sim-live-dot{animation:none}
 }
+
+/* ===== Plan cards + unified NX footer (2026-12-31) =====
+   Plans: three equal columns, one folded height for every card; the
+   grid aligns cards to the start so expanding one card (More) grows
+   only that card and never stretches its neighbours. Mobile: one
+   column, one width. */
+body.platform-page .pf-plans-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;align-items:start}
+body.platform-page .saas-plan-card{min-height:640px;width:100%}
+body.platform-page .saas-plan-card .service-card-body{display:flex;flex-direction:column;height:100%}
+body.platform-page .saas-plan-badge{margin:0}
+body.platform-page .saas-plan-price{border-top:0;padding-top:4px;margin-top:0}
+body.platform-page .pf-plans-sec .saas-plan-top{flex:none;margin-top:8px;align-content:start}
+body.platform-page .pf-plans-sec .saas-plan-rest{flex:none;padding-top:8px;align-content:start}
+body.platform-page .saas-plan-more{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .38s ease,visibility .38s}
+body.platform-page .saas-plan-more-inner{overflow:hidden;min-height:0}
+body.platform-page .saas-plan-card.is-expanded .saas-plan-more{grid-template-rows:1fr;visibility:visible}
+body.platform-page .saas-plan-toggle{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:44px;margin-top:auto;padding:10px 16px;background:var(--pp-mist);border:1px solid var(--pp-line);border-radius:12px;color:var(--pp-petrol);font:inherit;font-weight:800;cursor:pointer;transition:border-color .2s,background .2s}
+body.platform-page .saas-plan-toggle:hover{border-color:var(--pp-petrol);background:#ffffff}
+body.platform-page .saas-plan-toggle:focus-visible{outline:3px solid var(--pp-petrol);outline-offset:2px}
+body.platform-page .saas-plan-toggle svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;transition:transform .3s ease}
+body.platform-page .saas-plan-card.is-expanded .saas-plan-toggle svg{transform:rotate(180deg)}
+body.platform-page .saas-plan-count{font-size:13px;font-weight:800;color:var(--pp-muted)}
+body.platform-page .saas-plan-actions{margin-top:16px;padding-top:0}
+body.platform-page .saas-plan-card:not(:has(.saas-plan-toggle)) .saas-plan-actions{margin-top:auto}
+@media (max-width:1023px){
+  body.platform-page .pf-plans-grid{grid-template-columns:minmax(0,1fr);max-width:560px;margin-inline:auto}
+  body.platform-page .saas-plan-card{min-height:640px}
+}
+@media (prefers-reduced-motion:reduce){
+  body.platform-page .saas-plan-more,body.platform-page .saas-plan-toggle,
+  body.platform-page .saas-plan-toggle svg{transition:none}
+}
+
+/* Unified NX footer, quoted from nx.sa (structure, sections, order and
+   styling values copied from its public footer CSS; Orbit links only
+   where Orbit has the real equivalent page). Platform page only:
+   tenant storefronts keep their own footer untouched. */
+body.platform-page .site-footer{background:#071427;border-top:0;padding:0}
+body.platform-page .sft{--f-bg:#071427;--f-ink:#EAF1FA;--f-2:rgba(234,241,250,.72);--f-3:rgba(234,241,250,.5);--f-line:rgba(234,241,250,.1);--mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;position:relative;overflow:hidden;background:radial-gradient(900px 420px at 85% -10%,rgba(44,116,179,.28),transparent 60%),radial-gradient(700px 380px at 0% 110%,rgba(183,144,46,.12),transparent 60%),var(--f-bg);color:var(--f-2);padding:0 0 28px;font-size:.92rem;text-align:start}
+body.platform-page .sft::before{content:"";position:absolute;inset:0;background-image:linear-gradient(var(--f-line) 1px,transparent 1px),linear-gradient(90deg,var(--f-line) 1px,transparent 1px);background-size:56px 56px;mask-image:linear-gradient(180deg,rgba(0,0,0,.5),transparent 55%);-webkit-mask-image:linear-gradient(180deg,rgba(0,0,0,.5),transparent 55%);pointer-events:none}
+body.platform-page .sft .wrap{max-width:1140px;margin:0 auto;padding:0 28px;position:relative}
+body.platform-page .sft a{color:inherit;text-decoration:none;transition:color .2s}
+body.platform-page .sft svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+body.platform-page .sft ul{list-style:none;margin:0;padding:0}
+body.platform-page .sft-cta{display:flex;align-items:center;justify-content:space-between;gap:28px;flex-wrap:wrap;padding:56px 0 48px;border-bottom:1px solid var(--f-line)}
+body.platform-page .sft-cta-t{max-width:38rem}
+body.platform-page .sft-eb{display:inline-block;font-family:var(--mono);font-size:.72rem;letter-spacing:.16em;text-transform:uppercase;color:#E9D49A;margin-bottom:.8rem}
+html[dir="rtl"] body.platform-page .sft-eb{letter-spacing:0;font-family:inherit;font-size:.82rem;font-weight:600}
+body.platform-page .sft-cta-h{font-size:clamp(1.5rem,2.6vw,2.1rem);line-height:1.25;font-weight:700;color:var(--f-ink);letter-spacing:-.01em;margin:0 0 .6rem}
+body.platform-page .sft-cta-p{margin:0;color:var(--f-2);line-height:1.7}
+body.platform-page .sft-cta-a{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+body.platform-page .sft-btn{display:inline-flex;align-items:center;gap:.6rem;background:#fff;color:#0A1A2F !important;font-weight:700;padding:.95rem 1.5rem;border-radius:12px;box-shadow:0 14px 34px -14px rgba(91,163,223,.7);transition:transform .25s,box-shadow .25s}
+body.platform-page .sft-btn:hover{transform:translateY(-2px);box-shadow:0 18px 40px -14px rgba(91,163,223,.9)}
+html[dir="rtl"] body.platform-page .sft-btn svg{transform:scaleX(-1)}
+body.platform-page .sft-mail{display:inline-flex;align-items:center;gap:.5rem;padding:.9rem 1.2rem;border:1px solid var(--f-line);border-radius:12px;color:var(--f-ink) !important}
+body.platform-page .sft-mail:hover{border-color:rgba(234,241,250,.35)}
+body.platform-page .sft-main{display:grid;grid-template-columns:1.5fr repeat(3,1fr);gap:40px;padding:52px 0 44px}
+body.platform-page .sft-logo img{height:52px;width:auto;filter:brightness(0) invert(1);opacity:.95}
+body.platform-page .sft-brand>p{margin:1.1rem 0 1.2rem;line-height:1.8;max-width:26rem;color:var(--f-2)}
+body.platform-page .sft-contact li{display:flex;align-items:center;gap:.6rem;margin-bottom:.55rem;color:var(--f-2)}
+body.platform-page .sft-contact svg{color:#5BA3DF}
+body.platform-page .sft-contact a:hover{color:#fff}
+body.platform-page .sft-reg{margin:1.4rem 0 .6rem;font-size:.78rem;color:var(--f-3)}
+body.platform-page .sft-seals{display:flex;flex-wrap:wrap;gap:.45rem}
+body.platform-page .sft-seals li{font-family:var(--mono);font-size:.68rem;color:var(--f-2);border:1px solid var(--f-line);background:rgba(255,255,255,.03);border-radius:7px;padding:.32rem .6rem}
+body.platform-page .sft-h{font-size:.95rem;font-weight:700;color:var(--f-ink);margin:0 0 1.1rem;letter-spacing:0}
+body.platform-page .sft-col li{margin-bottom:.7rem}
+body.platform-page .sft-col a{position:relative;display:inline-block;line-height:1.5}
+body.platform-page .sft-col a::after{content:"";position:absolute;inset-inline-start:0;bottom:-2px;width:0;height:1px;background:#5BA3DF;transition:width .25s}
+body.platform-page .sft-col a:hover{color:#fff}
+body.platform-page .sft-col a:hover::after{width:100%}
+body.platform-page .sft-bar{position:relative;display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap;padding-top:22px;border-top:1px solid var(--f-line);font-size:.8rem;color:var(--f-3)}
+body.platform-page .sft-copy{margin:0;color:var(--f-3)}
+body.platform-page .sft-id{display:flex;align-items:center;gap:14px}
+body.platform-page .sft-vat{display:block;flex:none;box-sizing:border-box;width:52px;height:auto;padding:4px;background:#fff;border-radius:8px;box-shadow:0 0 0 1px var(--f-line)}
+body.platform-page .sft-cr{margin-inline-start:.6rem;padding-inline-start:.6rem;border-inline-start:1px solid var(--f-line)}
+body.platform-page .sft-legal{display:flex;flex-wrap:wrap;gap:6px 20px}
+body.platform-page .sft-legal a:hover{color:#fff}
+body.platform-page .sft-top{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;border:1px solid var(--f-line);color:var(--f-ink) !important;transition:transform .25s,border-color .25s}
+body.platform-page .sft-top:hover{transform:translateY(-3px);border-color:rgba(234,241,250,.4)}
+body.platform-page .sft a:focus-visible{outline:2px solid #5BA3DF;outline-offset:3px;border-radius:4px}
+@media(max-width:960px){body.platform-page .sft-main{grid-template-columns:1fr 1fr}body.platform-page .sft-brand{grid-column:1/-1}}
+@media(max-width:560px){body.platform-page .sft-main{grid-template-columns:1fr 1fr;gap:30px 20px}body.platform-page .sft-col:last-child{grid-column:1/-1}body.platform-page .sft-cta{padding:44px 0 36px}body.platform-page .sft-cta-a,body.platform-page .sft-btn,body.platform-page .sft-mail{width:100%;justify-content:center}body.platform-page .sft-bar{flex-direction:column;align-items:flex-start}body.platform-page .sft-top{position:absolute;inset-inline-end:0;bottom:0}}
+@media(prefers-reduced-motion:reduce){body.platform-page .sft *{transition:none !important}}

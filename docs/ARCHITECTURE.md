@@ -154,7 +154,10 @@ and tenant storefronts (`orbit.nx.sa/{username}`, tenant subdomains,
 custom domains). Presentation is separated in `frontend/app.js`
 (`tenantPage()`): platform marketing — SaaS plans, start-free CTA,
 sector solution pages, platform footer/auth framing — renders only on
-the platform landing. Tenant pages show only that business's hero,
+the platform landing. The platform footer is the unified NX footer
+quoted from nx.sa (`.sft` structure/styling, original NX + VAT logo
+files referenced from nx.sa; NX service/legal links stay on nx.sa, only
+logo/sectors/blog/contact point at Orbit pages). Tenant pages show only that business's hero,
 catalogue, bookings, subscriptions it sells, blog, inquiry, footer
 identity/contact from tenant settings, and tenant-scoped customer
 account access. Module visibility on tenant pages follows the tenant's

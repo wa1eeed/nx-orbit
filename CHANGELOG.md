@@ -1,5 +1,52 @@
 # Changelog
 
+## [Unreleased] — 2026-12-31 (uniform plan cards, More button, language purity, unified NX footer)
+
+- Plan cards on the platform home are one folded size (three equal
+  columns, shared min-height, grid aligned to the start so expanding
+  one card never stretches its neighbours; one column on mobile).
+  Each card shows the plan name, monthly price and its top five
+  features; «المزيد»/More (with the remaining count) reveals every
+  other feature inside the same card and «أقل»/Less folds it back,
+  with `aria-expanded`/`aria-controls`, a smooth height transition
+  and reduced-motion support.
+- Features are derived only from `plan.modules` — exactly what the
+  plan enables, the same 23-module registry the admin plan editor
+  toggles (only `=== true` opens, matching server entitlements) —
+  plus `plan.limits` lines. A zero limit is never advertised and a
+  null limit reads as unlimited («بلا حد» / "Unlimited …"). Live
+  distribution unchanged: Starter 5 modules (10 lines with limits),
+  Growth 19 incl. سمعة قوقل (27 lines), Pro all 23 (34 lines);
+  prices unchanged (0/99/249 SAR, demo-labelled).
+- No Arabic/English mixing in plan names or features: the feature
+  dictionary now covers all 23 modules descriptively in each
+  language (Arabic lines carry no Latin letters — the AI connection
+  reads «ربط مساعد الذكاء»; English lines carry no Arabic), registry
+  Arabic name for that module is Latin-free, fallbacks are stripped
+  of the other script, and migration
+  `100_plan_name_language_purity` fixes the demo plans' English
+  names (`Demo plan: … (demo)`) where they still carry the seeded
+  Arabic word — name only, idempotent.
+- Unified NX footer on the platform marketing page, quoted from the
+  live nx.sa footer: same structure (CTA band, brand + contact +
+  framework seals, Services/Solutions/Company columns, bottom bar),
+  order, copy and styling values, including the original NX logo
+  and VAT logo files referenced directly from nx.sa (the same
+  original files, never redrawn) with the VAT
+  logo in its nx.sa position beside the copyright/CR line. Links
+  stay on nx.sa for NX services/solutions/affiliate/legal pages
+  (the old Orbit legal links were dead 404s); only logo home,
+  sectors, blog and contact point at their real Orbit pages.
+  Tenant storefront footers are untouched.
+- SEO/AEO/GEO + llms in the same batch: platform JSON-LD
+  SoftwareApplication now carries an Offer per published plan
+  (monthly price, demo-labelled description, page-language name)
+  and a featureList from the full module registry; llms/llms-full
+  list the published plans with prices and module counts.
+- Assets: app.js v16, modern.css v5. Guard test
+  `orbit-plans-footer-static`; screenshots + measurements in
+  `screenshots/orbit-plans-2026-12-31/`.
+
 ## [Unreleased] — 2026-12-31 (landing creative pass: dead blank + light panel simulation)
 
 - Dead blank fixed at the root: the reveal observer used a 0.2 visibility
