@@ -1,0 +1,193 @@
+{
+ "390": {
+  "title": "NX Orbit — منصة إدارة المنشآت ورواد الأعمال",
+  "overflow": 0,
+  "height": 23724,
+  "secs": [
+   {
+    "cls": "hero pf-hero",
+    "y": 105,
+    "h": 1881,
+    "op": "1"
+   },
+   {
+    "cls": "pf-section pf-pain pf-reveal is-in",
+    "y": 2038,
+    "h": 1410,
+    "op": "1"
+   },
+   {
+    "cls": "pf-section pf-dark pf-sectors pf-reveal is-in",
+    "y": 3500,
+    "h": 1177,
+    "op": "1"
+   },
+   {
+    "cls": "pf-section pf-desk pf-reveal is-in",
+    "y": 4729,
+    "h": 1111,
+    "op": "1"
+   },
+   {
+    "cls": "pf-section pf-modules pf-reveal is-in",
+    "y": 5983,
+    "h": 7662,
+    "op": "1"
+   },
+   {
+    "cls": "pf-section pf-dark pf-control pf-reveal is-in",
+    "y": 13788,
+    "h": 1053,
+    "op": "1"
+   },
+   {
+    "cls": "pf-section pf-rules pf-reveal is-in",
+    "y": 14892,
+    "h": 1012,
+    "op": "1"
+   },
+   {
+    "cls": "pf-section pf-steps-sec pf-reveal is-in",
+    "y": 15956,
+    "h": 1350,
+    "op": "1"
+   },
+   {
+    "cls": "pf-section pf-calc pf-reveal is-in",
+    "y": 17359,
+    "h": 752,
+    "op": "1"
+   },
+   {
+    "cls": "pf-section pf-plans-sec pf-reveal is-in",
+    "y": 18163,
+    "h": 1554,
+    "op": "1"
+   },
+   {
+    "cls": "pf-section pf-faq pf-reveal is-in",
+    "y": 19769,
+    "h": 775,
+    "op": "1"
+   },
+   {
+    "cls": "pf-section pf-dark pf-paths pf-reveal is-in",
+    "y": 20595,
+    "h": 1000,
+    "op": "1"
+   }
+  ],
+  "gaps": [
+   {
+    "after": "pf-section pf-desk pf-reveal is-in",
+    "before": "pf-section pf-modules pf-reveal is-in",
+    "gap": 143
+   },
+   {
+    "after": "pf-section pf-modules pf-reveal is-in",
+    "before": "pf-section pf-dark pf-control pf-reveal is-in",
+    "gap": 143
+   }
+  ],
+  "simBg": "rgb(255, 255, 255)",
+  "feed": "تم تأكيد حجز الخميس 3:00 م وإرسال التذكير للعميلوصلت دفعة طلب #1042 عبر مدى — الفاتورة جاهزةتقييم جديد في قوقل: مسودة ال",
+  "bridges": 2,
+  "hasBooking": 0
+ },
+ "1440": {
+  "title": "NX Orbit — منصة إدارة المنشآت ورواد الأعمال",
+  "overflow": -15,
+  "height": 15614,
+  "secs": [
+   {
+    "cls": "hero pf-hero",
+    "y": 105,
+    "h": 1681,
+    "op": "1"
+   },
+   {
+    "cls": "pf-section pf-pain pf-reveal is-in",
+    "y": 1858,
+    "h": 659,
+    "op": "0.999377"
+   },
+   {
+    "cls": "pf-section pf-dark pf-sectors pf-reveal is-in",
+    "y": 2589,
+    "h": 753,
+    "op": "0.999377"
+   },
+   {
+    "cls": "pf-section pf-desk pf-reveal is-in",
+    "y": 3414,
+    "h": 1080,
+    "op": "0.999377"
+   },
+   {
+    "cls": "pf-section pf-modules pf-reveal is-in",
+    "y": 4653,
+    "h": 4862,
+    "op": "0.999377"
+   },
+   {
+    "cls": "pf-section pf-dark pf-control pf-reveal is-in",
+    "y": 9676,
+    "h": 790,
+    "op": "0.999377"
+   },
+   {
+    "cls": "pf-section pf-rules pf-reveal is-in",
+    "y": 10538,
+    "h": 521,
+    "op": "0.999377"
+   },
+   {
+    "cls": "pf-section pf-steps-sec pf-reveal is-in",
+    "y": 11131,
+    "h": 561,
+    "op": "0.999377"
+   },
+   {
+    "cls": "pf-section pf-calc pf-reveal is-in",
+    "y": 11765,
+    "h": 705,
+    "op": "0.999377"
+   },
+   {
+    "cls": "pf-section pf-plans-sec pf-reveal is-in",
+    "y": 12542,
+    "h": 796,
+    "op": "0.999377"
+   },
+   {
+    "cls": "pf-section pf-faq pf-reveal is-in",
+    "y": 13410,
+    "h": 646,
+    "op": "0.999377"
+   },
+   {
+    "cls": "pf-section pf-dark pf-paths pf-reveal is-in",
+    "y": 14128,
+    "h": 521,
+    "op": "0.999377"
+   }
+  ],
+  "gaps": [
+   {
+    "after": "pf-section pf-desk pf-reveal is-in",
+    "before": "pf-section pf-modules pf-reveal is-in",
+    "gap": 159
+   },
+   {
+    "after": "pf-section pf-modules pf-reveal is-in",
+    "before": "pf-section pf-dark pf-control pf-reveal is-in",
+    "gap": 161
+   }
+  ],
+  "simBg": "rgb(255, 255, 255)",
+  "feed": "تم تأكيد حجز الخميس 3:00 م وإرسال التذكير للعميلوصلت دفعة طلب #1042 عبر مدى — الفاتورة جاهزةتقييم جديد في قوقل: مسودة ال",
+  "bridges": 2,
+  "hasBooking": 0
+ },
+ "errors": []
+}

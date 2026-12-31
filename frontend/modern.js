@@ -230,9 +230,13 @@
   function pfVisible(el, cb) {
     if (!('IntersectionObserver' in window)) { cb(true); return function(){}; }
     var on = false;
+    /* threshold 0 + rootMargin, never a ratio: a tall section (the
+       ten-module list is several screens high) can never be 20% visible
+       at once, so a ratio threshold left it opacity:0 forever — the
+       dead blank the owner reported mid-page (2026-12-31). */
     var o = new IntersectionObserver(function (es) {
       es.forEach(function (en) { on = en.isIntersecting; cb(on); });
-    }, { threshold: 0.2 });
+    }, { threshold: 0, rootMargin: '0px 0px -6% 0px' });
     o.observe(el);
     return function () { o.disconnect(); };
   }
@@ -250,6 +254,9 @@
       if (!reduced) {
         sec.classList.add('pf-reveal');
         pfVisible(sec, function (on) { if (on) sec.classList.add('is-in'); });
+        /* Fail-safe: content must never stay hidden behind an animation.
+           If the observer somehow never fires, reveal anyway. */
+        setTimeout(function () { sec.classList.add('is-in'); }, 1600);
       } else sec.classList.add('is-in');
     });
     /* hero sim: auto-cycle tabs until the visitor interacts */

@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased] — 2026-12-31 (landing creative pass: dead blank + light panel simulation)
+
+- Dead blank fixed at the root: the reveal observer used a 0.2 visibility
+  ratio, which the several-screens-tall modules section can never reach,
+  so it stayed `opacity:0` — the empty stretch the owner saw between
+  «كل نشاطك. كل أرقامه. في شاشة وحدة.» and the control section. Reveal
+  now fires on any intersection (`threshold:0` + rootMargin) with a
+  fail-safe timer; content can never stay hidden behind an animation.
+  Story rhythm tightened (section margin 96→72px, mobile 64→52px) and
+  narrative bridges connect desk → modules → control with a sentence
+  and line, so sections read as one story.
+- Hero simulation is now light, styled as an excerpt from the actual
+  Orbit panel: window bar, side navigation, search/notifications/avatar
+  top bar, module tabs (orders/bookings/payments/Google reputation),
+  and a rotating activity feed of panel-voice sentences («تم تأكيد حجز
+  الخميس 3:00 م وإرسال التذكير للعميل» …). Still labelled illustrative
+  sample data; auto-cycles, stops on interaction/off-screen, honours
+  reduced motion. Formal business palette and tenant separation kept.
+- Assets: app.js v15, modern.css v4, modern.js v4. Guard test in
+  `platform-story-static`. Screenshots + motion in
+  `screenshots/orbit-landing-creative-2026-12-31/`. Visible copy, plans
+  and FAQ unchanged, so llms/SEO/AEO/GEO surfaces stay in sync.
+
 ## [Unreleased] — 2026-12-31 (platform marketing home radical rebuild)
 
 - Separation fix: the platform home mixed the marketing story with the

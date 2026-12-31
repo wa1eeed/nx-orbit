@@ -155,9 +155,9 @@ test('SEO/llms: platform surfaces describe platform, never tenant catalogue', ()
     assert.ok(pub.includes(`/en/solutions/${slug}`), `en ${slug}`);
   }
   const idx = read('frontend/index.html');
-  assert.ok(idx.includes('/orbit-assets/app.js?v=14'));
-  assert.ok(idx.includes('/orbit-assets/modern.css?v=3'));
-  assert.ok(idx.includes('/orbit-assets/modern.js?v=3'));
+  assert.ok(idx.includes('/orbit-assets/app.js?v=15'));
+  assert.ok(idx.includes('/orbit-assets/modern.css?v=4'));
+  assert.ok(idx.includes('/orbit-assets/modern.js?v=4'));
   assert.ok(idx.includes('<html lang="ar" dir="rtl">'), 'html line literal');
   assert.ok(idx.includes('منصة إدارة المنشآت ورواد الأعمال'), 'index title');
 });
@@ -203,4 +203,20 @@ test('formal palette pairs meet contrast (body target 7, floor 4.5)', () => {
   for (const [fg, bg, min] of pairs) {
     assert.ok(ratio(fg, bg) >= min, `${fg} on ${bg} = ${ratio(fg, bg).toFixed(2)} < ${min}`);
   }
+});
+
+test('creative pass: no dead blank, light real-panel hero simulation', () => {
+  const js = read('frontend/modern.js');
+  // A ratio threshold hid the tall modules section forever (owner blank).
+  assert.ok(!js.includes('threshold: 0.2 }'), 'no ratio reveal threshold');
+  assert.ok(js.includes("rootMargin: '0px 0px -6% 0px'"), 'reveal on any intersection');
+  assert.ok(js.includes('Fail-safe: content must never stay hidden'), 'reveal fail-safe');
+  const app = read('frontend/app.js');
+  assert.ok(app.includes('pf-sim--light'), 'light hero simulation');
+  assert.ok(app.includes('sim-feed-lines'), 'rotating activity feed sentences');
+  assert.ok(app.includes('تم تأكيد حجز الخميس'), 'panel-voice feed sentence');
+  assert.ok(app.includes('pfBridge'), 'narrative bridges between sections');
+  const css = read('frontend/modern.css');
+  assert.ok(css.includes('.pf-sim--light{background:#ffffff'), 'hero sim is light');
+  assert.ok(css.includes('.pf-bridge{'), 'bridge styling');
 });

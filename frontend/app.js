@@ -1095,13 +1095,36 @@ function heroVisual(t,lang){
     '<button type="button" class="sim-btn sim-btn--solid" data-sim-approve data-approved-label="'+esc(L.approved)+'">'+esc(L.approve)+'</button></div></div>';
   var panels={orders:orders,bookings:bookings,payments:payments,reputation:reputation};
   var panelHtml=keys.map(function(k,i){return '<div role="tabpanel" id="sim-panel-'+k+'" aria-labelledby="sim-tab-'+k+'" tabindex="0" data-sim-panel="'+k+'"'+(i===0?'':' hidden')+'>'+panels[k]+'</div>';}).join('');
-  return '<div class="hero-visual pf-hero-visual"><div class="sim pf-sim" data-sim data-pf-auto data-lang="'+lang+'">'+
-    '<span class="sim-ring" aria-hidden="true"></span><span class="sim-ring sim-ring--2" aria-hidden="true"></span>'+
-    '<div class="sim-head"><span class="sim-brand">'+orbitMarkSvg('sim-mark')+'<b>NX Orbit</b></span>'+
+  /* Light real-panel chrome (2026-12-31, owner request): the hero example
+     reads as an excerpt from the actual light Orbit panel — window bar,
+     side navigation, search/notifications, and a rotating activity feed
+     of sentences the panel itself would say. Still labelled sample data. */
+  var feed=ar?['تم تأكيد حجز الخميس 3:00 م وإرسال التذكير للعميل',
+               'وصلت دفعة طلب #1042 عبر مدى — الفاتورة جاهزة',
+               'تقييم جديد في قوقل: مسودة الرد بانتظار اعتمادك',
+               'اكتمل طلب #1041 وأُغلق تلقائيًا بعد التسليم']
+             :['Thursday 3:00 PM booking confirmed, reminder sent to the customer',
+               'Order #1042 paid via mada — invoice ready',
+               'New Google review: reply draft awaiting your approval',
+               'Order #1041 completed and closed automatically after delivery'];
+  var sideNav=(ar?['نظرة عامة','الطلبات','الحجوزات','المدفوعات','سمعة قوقل','الإحصائيات']
+                 :['Overview','Orders','Bookings','Payments','Google reputation','Analytics'])
+    .map(function(x,i){return '<span class="sim-side-item'+(i===1?' is-on':'')+'"><i aria-hidden="true"></i>'+esc(x)+'</span>';}).join('');
+  return '<div class="hero-visual pf-hero-visual"><div class="sim pf-sim pf-sim--light" data-sim data-pf-auto data-lang="'+lang+'">'+
+    '<div class="sim-window" aria-hidden="true"><span></span><span></span><span></span>'+
     '<span class="sim-url" dir="ltr">orbit.nx.sa/app</span></div>'+
+    '<div class="sim-app"><aside class="sim-side" aria-hidden="true">'+
+    '<span class="sim-brand">'+orbitMarkSvg('sim-mark')+'<b>NX Orbit</b></span>'+sideNav+
+    '<span class="sim-side-foot">'+(ar?'منشأة عينة':'Sample business')+'</span></aside>'+
+    '<div class="sim-main">'+
+    '<div class="sim-topbar" aria-hidden="true"><span class="sim-search">'+(ar?'ابحث عن طلب أو عميل أو حجز…':'Search orders, customers, bookings…')+'</span>'+
+    '<span class="sim-bell"><i>3</i></span><span class="sim-avatar">'+(ar?'و':'W')+'</span></div>'+
     '<div class="sim-tabs" role="tablist" aria-label="'+esc(L.sim)+'">'+tabBtns+'</div>'+
     '<div class="sim-body">'+panelHtml+'</div>'+
-    '<p class="sim-note"><span class="sim-live-dot" aria-hidden="true"></span>'+esc(L.sim)+' · '+esc(L.tryIt)+'</p>'+
+    '<div class="sim-feed" aria-hidden="true"><span class="sim-live-dot"></span><span class="sim-feed-lines">'+
+    feed.map(function(x){return '<span>'+esc(x)+'</span>';}).join('')+'</span></div>'+
+    '<p class="sim-note">'+esc(L.sim)+' · '+esc(L.tryIt)+'</p>'+
+    '</div></div>'+
   '</div></div>';
 }
 /* Tenant hero visual: this business's own offerings only — never the
@@ -1447,6 +1470,13 @@ function pfModules(lang){
     '<div class="z-pay" aria-label="'+(ar?'وسائل الدفع':'Payment methods')+'"><p>'+(ar?'استقبل مدفوعاتك عبر':'Accept payments via')+'</p>'+
     ['Tap','مدى','Visa','Mastercard','Apple Pay','STC Pay'].map(function(x){return '<span>'+esc(x)+'</span>';}).join('')+'</div></section>';
   return h;
+}
+/* Narrative bridge between story sections: a connected line with a
+   sentence, so sections read as one story instead of floating blocks
+   separated by dead space (owner note 2026-12-31). */
+function pfBridge(lang,arText,enText){
+  return '<div class="pf-bridge" aria-hidden="true"><span class="pf-bridge-line"></span>'+
+    '<p>'+esc(lang==='ar'?arText:enText)+'</p><span class="pf-bridge-line"></span></div>';
 }
 function pfControl(lang){
   var ar=lang==='ar';
@@ -2134,7 +2164,9 @@ function viewPlatformHome(route, main, token) {
     pfPain(lang) +
     pfSectors(lang) +
     pfDesk(lang) +
+    pfBridge(lang,'الأرقام تورّيك وش صار — والوحدات تشتغل عنك','The numbers show what happened — the modules do the work') +
     pfModules(lang) +
+    pfBridge(lang,'كل وحدة تشتغل بقواعدك — وانت تحددها من هنا','Every module runs on your rules — set them here') +
     pfControl(lang) + pfRules(lang) +
     pfSteps(lang) +
     pfCalc(lang) +
