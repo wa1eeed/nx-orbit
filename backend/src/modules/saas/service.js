@@ -66,6 +66,7 @@ const MODULES = {
   forms:              { name_ar: 'النماذج', name_en: 'Forms' },
   integrations:       { name_ar: 'التكاملات والبكسلات', name_en: 'Integrations & pixels' },
   commands:           { name_ar: 'الأوامر', name_en: 'Commands' },
+  reputation:         { name_ar: 'سمعة قوقل', name_en: 'Google Business reputation' },
 };
 const MODULE_KEYS = Object.keys(MODULES);
 const LIMIT_KEYS = ['products', 'selling_plans', 'booking_services',
@@ -88,7 +89,7 @@ const RESERVED_SLUGS = new Set(['admin', 'app', 'api', 'www', 'blog', 'orbit', '
   'orders', 'requests', 'leads', 'customers', 'forms', 'emails', 'media', 'content',
   'links', 'campaigns', 'analytics', 'verification-center', 'affiliates', 'referrals',
   'affiliate-program', 'invoices', 'payments', 'commissions', 'payouts', 'ai',
-  'health', 'audit', 'commands', 'pages', 'social', 'calendar', 'verification',
+  'health', 'audit', 'commands', 'pages', 'social', 'calendar', 'verification', 'reputation',
   'invite', 'reset', 'forgot', 'onboarding', 'start', 'join', 'nx-orbit', 'orbit-nx']);
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{2,30}$/; // username: 3-31 chars
 

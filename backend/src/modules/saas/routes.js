@@ -36,6 +36,7 @@ const MARKETING_PANEL = require('./marketing-panel');
 const FINANCE_PANEL = require('./finance-panel');
 const DESIGN = require('./design');
 const MCP_TOOLS = require('./mcp-tools');
+const REPUTATION = require('../reputation/routes');
 
 const COOKIE = 'orbit_tenant';
 const router = express.Router();
@@ -214,6 +215,8 @@ MARKETING_PANEL.mount(app, A);
 // payouts/withdrawals, commission rules) next, so it wins over the
 // legacy thin finance handlers in panel/panel-parity.
 FINANCE_PANEL.mount(app, A);
+// Google Business reputation (module-gated, tenant-scoped).
+REPUTATION.mountTenant(app, A, S.assertModule);
 
 app.get('/dashboard', A(async (req) => PANEL.overview(req)));
 app.get('/entitlements', A(async (req) => ({ ok: true, plan: req.ent.plan,

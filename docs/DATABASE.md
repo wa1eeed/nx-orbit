@@ -93,3 +93,11 @@ fails if a migration or the package version is missing there.
   payment mode (deposit/card hold), booking branch/money/refund/
   reminder columns, Tap payment kinds (charge/card_hold/capture/refund
   with authorize/refund ids).
+
+- `098_reputation` — Google Business reputation: `rep_connections`
+  (sealed OAuth tokens, status, review link), `rep_locations`
+  (profile, hours, photos, verification, Orbit-branch match),
+  `rep_reviews` (analysis areas/severity/wont-return/staff, reply
+  draft/approval/publish states), `rep_reply_settings`,
+  `rep_templates`, `rep_posts`, `rep_alerts`, `rep_qa`, `rep_audit`.
+  Every table tenant-scoped; foreign ids answer 404.

@@ -40,6 +40,8 @@ const CMD = require('../../modules/content/commands');
 const ART = require('../../modules/content/articles');
 const VF = require('../../modules/verify/service');
 const PM = require('../../modules/public-requests/settings');
+const REPUTATION = require('../../modules/reputation/routes');
+const SAAS_SVC = require('../../modules/saas/service');
 
 const COOKIE = 'nx_hub';
 const router = express.Router();
@@ -98,6 +100,9 @@ const A = (fn) => asyncH(async (req, res) => res.json(await fn(req.actor, req)))
 const revealLimiter = rateLimit({ windowMs: 15 * 60e3, max: 10, standardHeaders: true, legacyHeaders: false });
 router.post('/settings/secrets/reveal', revealLimiter, A((a, r) => require('../secret-reveal').reveal(a, r.body || {})));
 // landing pages
+// Google Business reputation on the platform tenant — same handlers,
+// shapes and workflow as the tenant panel (/api/app/reputation).
+REPUTATION.mountAdmin(router, A, requirePerm, () => SAAS_SVC.platformTenant());
 router.get('/landing/pages', A((a, r) => L.listPages(a, r.query)));
 router.post('/landing/pages', A((a, r) => L.createPage(a, r.body)));
 router.get('/landing/pages/:ref', A((a, r) => L.getPage(a, r.params.ref)));

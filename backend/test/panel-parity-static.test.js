@@ -35,7 +35,7 @@ test('every admin sidebar page has a client equivalent (or documented exclusion)
     '#/orbit-booking': '#/bookings', '#/leads': '#/leads',
     '#/emails': '#/emails', '#/customers': '#/customers', '#/forms': '#/forms',
     '#/links': '#/links', '#/campaigns': '#/campaigns',
-    '#/analytics': '#/analytics', '#/verification-center': '#/verification',
+    '#/analytics': '#/analytics', '#/verification-center': '#/verification', '#/reputation': '#/reputation',
     '#/affiliates': '#/affiliates', '#/referrals': '#/referrals',
     '#/affiliate-program': '#/affiliate-program',
     '#/invoices': '#/invoices', '#/payments': '#/payments',

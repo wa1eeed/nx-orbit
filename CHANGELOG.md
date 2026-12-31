@@ -1,5 +1,43 @@
 # Changelog
 
+## [Unreleased] — 2026-12-31 (Google Business reputation module: سمعة قوقل)
+
+- New module `reputation` (migration `098_reputation`), identical page,
+  place (marketing group, after verification), buttons, tabs and
+  workflow in Orbit Admin (`#/reputation`, platform tenant,
+  `reputation.read/manage` permissions) and every tenant panel
+  (`#/reputation`, module-gated per plan/override, locked view with
+  upgrade path). One shared handler table drives
+  `/api/hub/reputation/*` and `/api/app/reputation/*`; strict tenant
+  isolation (foreign id = 404). Assets: admin.js v71, subscriber.js v23.
+- Features: review inbox with star-band reply settings (tone, Saudi
+  dialect/fusha/English, signature), templates, generated drafts,
+  editor, owner approval before any publish (full auto-reply only by
+  explicit owner setting + per-band rules); complaint analysis
+  (areas, critical incidents, wont-return, staff by name, branch
+  comparison); Google posts (schedule, approval, photo, CTA buttons,
+  all-locations); profile management (hours, phone, links,
+  description, photos, apply-to-all, verification status); alerts;
+  reports + CSV export; Q&A (Orbit addition beyond the reference);
+  team permissions + audit log.
+- Smarter connect: one step — sign in with Google, pick the business
+  from the account list (no ids), locations discovered and matched to
+  Orbit branches by name/address similarity for one-tap confirmation,
+  first sync imports reviews/photos/posts/hours/questions, Pub/Sub
+  notifications when approved else quota-aware polling, clear
+  connection state and one-step reconnect on expiry. Works from day
+  one before Google API approval: manual/CSV import and a
+  review-request link + QR.
+- Honest limits: live Google needs Business Profile API approval for
+  the platform project + OAuth keys in Coolify env only
+  (`GOOGLE_OAUTH_CLIENT_ID/SECRET`, optional `GBP_PUBSUB_TOPIC`).
+  Unconfigured/unconnected external actions refuse or stay
+  `pending_google`/`local_only` — never claimed published. No
+  scraping. Tokens sealed, never returned to any UI.
+- Tests: `backend/test/reputation.test.js` (fake Google: connect,
+  first sync, match, publish; isolation; gate; approval honesty) and
+  `reputation-static.test.js` (panel parity guard).
+
 ## [Unreleased] — 2026-12-31 (platform story redesign: pf-* sections, llms-full)
 
 - Platform home and `/solutions/*` pages rebuilt as a calm storytelling

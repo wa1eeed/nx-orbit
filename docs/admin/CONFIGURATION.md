@@ -64,3 +64,21 @@ at rest. The docs-sync test fails if code reads a variable missing here.
 - `WHATSAPP_API_BASE` — Meta WhatsApp Cloud API base override (default `https://graph.facebook.com/v21.0`; tests point it at a local fake). Per-business phone-number id/token/template live in booking settings, never in env.
 - `TRUST_PROXY` — Trust proxy headers (Coolify/Traefik).
 - `WEBHOOK_SECRET` — Generic webhook signing secret.
+
+## Google Business reputation (module `reputation`)
+
+| Variable | Purpose |
+|---|---|
+| `GOOGLE_OAUTH_CLIENT_ID` | Platform OAuth client id for the one-step Google connect. Coolify env only. |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | Platform OAuth client secret. Coolify env only, never in the repo or chat. |
+| `GOOGLE_OAUTH_REDIRECT_URI` | Optional override; default `{SITE_URL}/api/app/reputation/google/callback`. |
+| `GBP_PUBSUB_TOPIC` | Optional Pub/Sub topic for push review notifications; without it sync is quota-aware polling. |
+| `GBP_API_BASE` | Test fake override for the Business Information API base. |
+| `GBP_ACCOUNTS_BASE` | Test fake override for the Account Management API base. |
+| `GBP_REVIEWS_BASE` | Test fake override for the reviews/posts API base. |
+| `GOOGLE_OAUTH_BASE` | Test fake override for the OAuth token endpoint base. |
+
+Live Google also needs Business Profile API approval for the platform
+project; until then the module works locally (manual/CSV import,
+review-request link/QR, drafts, analysis, reports) and external
+actions refuse or stay `pending_google`.

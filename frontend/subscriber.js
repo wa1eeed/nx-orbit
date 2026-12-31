@@ -227,6 +227,8 @@
       desc: 'مسوقون بروابط خاصة وعمولة على كل طلب مدفوع.' },
     { key: 'finance', label: 'المالية والفواتير', icon: 'receipt', href: '#/finance',
       desc: 'فواتير طلباتك ومدفوعاتك وفواتيرك اليدوية ومفاتيح دفعك.' },
+    { key: 'reputation', label: 'سمعة قوقل', icon: 'award', href: '#/reputation',
+      desc: 'تقييمات قوقل وردود باعتمادك ومنشورات وملف منشأتك وتنبيهات وتقارير في مكان واحد.' },
     { key: 'verification', label: 'مركز التحقق والرصد', icon: 'shield-check', href: '#/verification',
       desc: 'فحص ورصد حسابات ومحتوى السوشال بأدوات مجانية.' },
     { key: 'mcp', label: 'ربط الذكاء الاصطناعي (MCP)', icon: 'sparkles', href: '#/mcp',
@@ -279,6 +281,7 @@
       { href: '#/campaigns', label: 'الحملات', icon: 'speakerphone', module: 'campaigns' },
       { href: '#/analytics', label: 'التحليلات', icon: 'chart-bar', module: 'analytics' },
       { href: '#/verification', label: 'مركز التحقق والرصد الذكي', icon: 'shield-check', module: 'verification' },
+      { href: '#/reputation', label: 'سمعة قوقل', icon: 'award', module: 'reputation' },
     ]],
     ['شركاء التسويق', [
       { href: '#/affiliates', label: 'المسوقون', icon: 'users-group', module: 'affiliate' },
@@ -417,7 +420,7 @@
   const BOLD_SECTIONS = [
     [/^#\/?$/, 'overview', 'نظرة عامة'],
     [/^#\/(orders|leads|emails|customers|forms|notifications)(\/|$)/, 'sales', 'المبيعات'],
-    [/^#\/(links|campaigns|analytics|landing-performance|verification)(\/|$)/, 'marketing', 'التسويق والعروض'],
+    [/^#\/(links|campaigns|analytics|landing-performance|verification|reputation)(\/|$)/, 'marketing', 'التسويق والعروض'],
     [/^#\/(affiliates|referrals|affiliate-program)(\/|$)/, 'partners', 'شركاء التسويق'],
     [/^#\/(invoices|payments|commissions|payouts|finance|billing|plan)(\/|$)/, 'finance', 'المالية'],
     [/^#\/(mcp|health|settings|audit|account|commands|design|domain|integrations|team)(\/|$)/, 'system', 'النظام والربط'],
@@ -538,7 +541,7 @@
       t.classList.add('cards');
       const tb = t.querySelector('tbody');
       if (tb && !tb.children.length && !t.dataset.empty) { t.dataset.empty = '1'; tb.appendChild(h('tr', { class: 'empty-row' }, h('td', { colspan: heads.length }, h('div', { class: 'empty' }, icon('database'), h('span', null, 'لا توجد بيانات بعد'))))); }
-      t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (heads[i] && !td.hasAttribute('colspan') && !td.hasAttribute('data-label')) td.setAttribute('data-label', heads[i]); }));
+      t.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (heads[i] && !td.hasAttribute('data-label')) td.setAttribute('data-label', heads[i]); }));
     });
   }
   let labelTimer;
@@ -4076,6 +4079,404 @@
           onclick: () => { page++; render(); wrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, 'التالي'))); };
     render(); return wrap;
   }
+
+  /* ---- Google Business reputation (سمعة قوقل) — identical page, place,
+     buttons and workflow in admin and tenant panels; only the API base
+     and the data/plan differ. No reply publishes without approval
+     unless the owner explicitly enabled auto-reply rules. ---- */
+  async function viewReputation() {
+    if (ctGate('reputation')) return null;
+    dirtyCheck = null;
+    const API = '/api/app/reputation';
+    const [ov, conn, locs, branches] = await Promise.all([
+      api('GET', API + '/overview'), api('GET', API + '/connection'),
+      api('GET', API + '/locations'), api('GET', API + '/branches')]);
+    const main = shellM('سمعة قوقل', null);
+    main.querySelector('.page-pretitle').textContent = 'Google Business · سمعة قوقل';
+    const t = ov.totals || {};
+    const c = conn.connection || {};
+    const stars = (n) => '★★★★★'.slice(0, n) + '☆☆☆☆☆'.slice(0, 5 - n);
+    const statusAr = { none: 'بلا رد', draft: 'مسودة', pending_approval: 'بانتظار الاعتماد',
+      approved: 'معتمد — بانتظار قوقل', published: 'منشور', failed: 'فشل النشر',
+      scheduled: 'مجدول', unanswered: 'بلا إجابة', answered: 'تمت الإجابة',
+      not_connected: 'غير مربوط', connected: 'مربوط', expired: 'انتهت الصلاحية — أعد الربط',
+      pending_approval_conn: 'بانتظار موافقة قوقل', manual: 'يدوي' };
+    const sevAr = { normal: 'عادي', high: 'مرتفع', critical: 'حادثة خطيرة' };
+    // connection card: one-step connect + honest state + manual fallback
+    const connCard = h('section', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h3', null, icon('world'), ' ربط قوقل'),
+        h('span', { class: 'badge' + (c.status === 'connected' ? ' ok' : c.status === 'expired' ? ' bad' : ' warn') },
+          statusAr[c.status] || c.status)),
+      h('p', { class: 'muted' }, c.google_configured
+        ? (c.status === 'connected'
+          ? `مربوط${c.google_account_email ? ' بحساب ' + c.google_account_email : ''} · آخر مزامنة: ${c.last_sync_at ? fmtDate(c.last_sync_at) : '—'} · التنبيهات: ${c.notifications_mode === 'pubsub' ? 'فورية (Pub/Sub)' : 'استطلاع ذكي بحدود الحصة'}`
+          : 'اربط بخطوة واحدة: سجّل دخولك بقوقل واختر منشأتك من قائمة حسابك، بلا أي معرفات. نكتشف الفروع ونطابقها بفروع Orbit، وأول مزامنة تجلب التقييمات والصور والمنشورات والساعات.')
+        : 'الربط الحي غير مهيأ بعد من إدارة المنصة (موافقة Google على المشروع ومفاتيح OAuth في الخادم). حتى يكتمل: الاستيراد اليدوي وCSV ورابط طلب التقييم وQR والمسودات والتحليل والتقارير تعمل كلها من اليوم الأول، ولا يُنشر شيء على قوقل قبل الربط.'),
+      h('ol', { class: 'small muted' }, (conn.connect_steps || []).map(s => h('li', null, s))),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+          try { const x = await api('POST', API + '/connection/connect-url'); location.href = x.url; }
+          catch (e) { toast(errText(e), true); } } },
+          icon('plug'), c.status === 'expired' ? 'أعد ربط قوقل بخطوة واحدة' : 'اربط قوقل بخطوة واحدة'),
+        c.status === 'connected' ? h('button', { class: 'btn', type: 'button', onclick: async () => {
+          try { const x = await api('POST', API + '/sync');
+            toast(`اكتملت المزامنة: ${x.locations} فرعًا، ${x.reviews_imported} تقييمًا جديدًا`); route(); }
+          catch (e) { toast(errText(e), true); } } }, icon('refresh'), 'مزامنة الآن') : null,
+        c.status === 'connected' ? h('button', { class: 'btn', type: 'button', onclick: async () => {
+          try { await api('POST', API + '/connection/disconnect'); toast('فُصل ربط قوقل؛ بياناتك المحلية محفوظة.'); route(); }
+          catch (e) { toast(errText(e), true); } } }, icon('x'), 'فصل الربط') : null));
+    // review-request link + QR (works from day one)
+    const linkIn = h('input', { type: 'url', dir: 'ltr', value: c.review_link || '',
+      placeholder: 'https://g.page/r/.../review', 'aria-label': 'رابط طلب التقييم' });
+    const qrBox = h('div', { class: 'row' });
+    const loadQr = async () => {
+      clear(qrBox);
+      try {
+        const x = await api('GET', API + '/review-qr');
+        if (x.qr) qrBox.appendChild(h('img', { src: x.qr, alt: 'QR طلب التقييم', width: 160, height: 160 }));
+        else qrBox.appendChild(h('span', { class: 'muted small' }, 'احفظ رابط طلب التقييم ليظهر QR جاهز للطباعة.'));
+      } catch (e) { qrBox.appendChild(errBox(e)); }
+    };
+    const linkCard = h('section', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h3', null, icon('copy'), ' اطلب تقييمًا من عملائك')),
+      h('p', { class: 'muted' }, 'رابط مراجعة قوقل الخاص بمنشأتك + QR للكاونتر والفواتير. يعمل فورًا حتى قبل اكتمال الربط الحي.'),
+      h('div', { class: 'row' }, linkIn,
+        h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+          try { await api('POST', API + '/connection/review-link', { review_link: linkIn.value.trim() });
+            toast('حُفظ رابط طلب التقييم.'); loadQr(); }
+          catch (e) { toast(errText(e), true); } } }, icon('check'), 'حفظ')),
+      qrBox);
+    loadQr();
+    const kpis = h('div', { class: 'kpi-grid' },
+      kpi({ title: 'متوسط التقييم', ic: 'award', value: num(t.avg_rating || 0), small: `${num(t.reviews || 0)} تقييمًا` }),
+      kpi({ title: 'بانتظار الاعتماد', ic: 'clock', value: num(t.awaiting_approval || 0), small: 'مسودات رد جاهزة' }),
+      kpi({ title: 'حوادث خطيرة', ic: 'alert-triangle', value: num(t.critical || 0), small: 'تحتاج تدخلًا فوريًا' }),
+      kpi({ title: 'قالوا لن يعودوا', ic: 'users', value: num(t.wont_return || 0), small: 'فرصة استرجاع' }),
+      kpi({ title: 'تنبيهات غير مقروءة', ic: 'bell', value: num(ov.unread_alerts || 0), small: 'في تبويب التنبيهات' }));
+    const body = h('div', null);
+    const TABS = [['overview', 'نظرة عامة'], ['reviews', 'التقييمات والردود'],
+      ['analysis', 'الشكاوى والتحليل'], ['posts', 'منشورات قوقل'],
+      ['profile', 'ملف المنشأة والفروع'], ['qa', 'الأسئلة والأجوبة'],
+      ['alerts', 'التنبيهات'], ['settings', 'إعدادات الرد والقوالب'],
+      ['reports', 'التقارير والتدقيق']];
+    let tab = 'overview';
+    const tabBar = h('div', { class: 'row', role: 'tablist', 'aria-label': 'أقسام السمعة' },
+      TABS.map(([k, label]) => h('button', { class: 'btn sm' + (k === tab ? ' primary' : ''),
+        type: 'button', role: 'tab', 'aria-selected': k === tab ? 'true' : 'false', 'data-tab': k,
+        onclick: () => { tab = k;
+          tabBar.querySelectorAll('[data-tab]').forEach(b => {
+            b.classList.toggle('primary', b.dataset.tab === k);
+            b.setAttribute('aria-selected', b.dataset.tab === k ? 'true' : 'false'); });
+          render(); } }, label)));
+    const table = (heads, rows) => h('div', { class: 'table-wrap' },
+      h('table', { class: 'cards' }, h('thead', null, h('tr', null, heads.map(x => h('th', null, x)))),
+        h('tbody', null, rows.length ? rows
+          : [h('tr', null, h('td', { colspan: heads.length }, 'لا توجد بيانات بعد'))])));
+    async function render() {
+      clear(body).appendChild(h('p', { class: 'muted' }, 'جار التحميل…'));
+      try {
+        if (tab === 'overview') {
+          const dist = (ov.distribution || []).map(d =>
+            h('div', { class: 'row' }, h('span', null, stars(d.rating)),
+              h('span', { class: 'badge' }, num(d.n))));
+          clear(body).append(
+            h('section', { class: 'card' }, h('h3', null, 'توزيع النجوم'), dist.length ? dist : h('p', { class: 'muted' }, 'لا تقييمات بعد. استورد أول دفعة من تبويب التقييمات.')),
+            h('section', { class: 'card' }, h('h3', null, 'مقارنة الفروع'),
+              table(['الفرع', 'فرع Orbit', 'التقييم', 'التقييمات', 'التوثيق', 'المطابقة'],
+                (ov.branches || []).map(b => h('tr', null,
+                  h('td', { 'data-label': 'الفرع' }, b.name),
+                  h('td', { 'data-label': 'فرع Orbit' }, b.branch_name || '—'),
+                  h('td', { 'data-label': 'التقييم' }, num(b.avg_rating || b.rating || 0)),
+                  h('td', { 'data-label': 'التقييمات' }, num(b.imported_reviews || b.reviews_count || 0)),
+                  h('td', { 'data-label': 'التوثيق' }, b.verification_status === 'verified' ? 'موثّق' : 'غير مؤكد'),
+                  h('td', { 'data-label': 'المطابقة' }, { confirmed: 'مؤكدة', suggested: 'مقترحة — أكّدها', unmatched: 'غير مربوطة' }[b.match_status] || b.match_status))))));
+        } else if (tab === 'reviews') {
+          const data = await api('GET', API + '/reviews');
+          const authorIn = h('input', { type: 'text', placeholder: 'اسم العميل', 'aria-label': 'اسم العميل' });
+          const ratingIn = h('select', { 'aria-label': 'النجوم' },
+            [5, 4, 3, 2, 1].map(n => h('option', { value: n }, n + ' نجوم')));
+          const textIn = h('textarea', { placeholder: 'نص التقييم كما ظهر في قوقل', 'aria-label': 'نص التقييم' });
+          const csvIn = h('textarea', { dir: 'ltr', placeholder: 'author,rating,text', 'aria-label': 'استيراد CSV' });
+          const locSel = h('select', { 'aria-label': 'الفرع' },
+            [h('option', { value: '' }, 'بدون فرع محدد'),
+             ...(locs.items || []).map(l => h('option', { value: l.id }, l.name))]);
+          const importCard = h('section', { class: 'card' },
+            h('h3', null, icon('upload'), ' استيراد يدوي (يعمل قبل موافقة قوقل)'),
+            h('div', { class: 'form-grid' }, authorIn, ratingIn, locSel, textIn),
+            h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+              try { await api('POST', API + '/reviews/import', { items: [{
+                author_name: authorIn.value, rating: Number(ratingIn.value),
+                text: textIn.value, location_id: locSel.value || null }] });
+                toast('استُورد التقييم ووُلّدت مسودة رد بانتظار اعتمادك.'); route(); }
+              catch (e) { toast(errText(e), true); } } }, icon('plus'), 'استيراد تقييم')),
+            h('h4', null, 'أو استيراد CSV'), csvIn,
+            h('button', { class: 'btn', type: 'button', onclick: async () => {
+              try { const x = await api('POST', API + '/reviews/import',
+                { csv: csvIn.value, location_id: locSel.value || null });
+                toast(`استُورد ${x.created} تقييمًا.`); route(); }
+              catch (e) { toast(errText(e), true); } } }, icon('upload'), 'استيراد CSV'));
+          const cards = (data.items || []).map(r => {
+            const replyTa = h('textarea', { 'aria-label': 'مسودة الرد' });
+            replyTa.value = r.reply_text || '';
+            return h('article', { class: 'card' },
+              h('div', { class: 'row' }, h('b', null, r.author_name || 'عميل'),
+                h('span', null, stars(r.rating)),
+                h('span', { class: 'badge' + (r.severity === 'critical' ? ' bad' : r.severity === 'high' ? ' warn' : '') }, sevAr[r.severity] || r.severity),
+                r.wont_return ? h('span', { class: 'badge bad' }, 'لن يعود') : null,
+                h('span', { class: 'badge' }, statusAr[r.reply_status] || r.reply_status),
+                h('span', { class: 'small muted' }, (r.location_name || '') + ' · ' + fmtDate(r.reviewed_at))),
+              h('p', null, r.text || '—'),
+              (r.areas || []).length ? h('p', { class: 'small muted' },
+                'مجالات الشكوى: ' + r.areas.map(a => a.label).join('، ')
+                + ((r.staff_mentions || []).length ? ' · موظفون بالاسم: ' + r.staff_mentions.join('، ') : '')) : null,
+              h('label', { class: 'f' }, h('span', null, 'مسودة الرد (مصدرها: '
+                + ({ template: 'قالب', generated: 'توليد بنبرتك', manual: 'يدوي', auto: 'تلقائي بقواعدك' }[r.reply_source] || '—') + ')'), replyTa),
+              h('div', { class: 'row' },
+                h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+                  try { await api('PATCH', API + '/reviews/' + r.id + '/reply', { text: replyTa.value });
+                    toast('حُفظت المسودة بانتظار الاعتماد.'); route(); }
+                  catch (e) { toast(errText(e), true); } } }, icon('check'), 'حفظ المسودة'),
+                h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+                  try { await api('POST', API + '/reviews/' + r.id + '/regenerate');
+                    toast('وُلّدت مسودة جديدة بنبرتك وقوالبك.'); route(); }
+                  catch (e) { toast(errText(e), true); } } }, icon('sparkles'), 'توليد مسودة'),
+                h('button', { class: 'btn sm primary', type: 'button', onclick: async () => {
+                  try { await api('PATCH', API + '/reviews/' + r.id + '/reply', { text: replyTa.value });
+                    const x = await api('POST', API + '/reviews/' + r.id + '/approve');
+                    toast(x.published ? 'اعتُمد الرد ونُشر على قوقل.' : (x.note || 'اعتُمد الرد.')); route(); }
+                  catch (e) { toast(errText(e), true); } } }, icon('check'), 'اعتماد ونشر')));
+          });
+          clear(body).append(importCard,
+            cards.length ? cards : h('section', { class: 'card' },
+              h('p', { class: 'muted' }, 'لا تقييمات بعد. اربط قوقل أو استورد يدويًا لتبدأ المسودات والتحليل.')));
+        } else if (tab === 'analysis') {
+          clear(body).append(
+            h('section', { class: 'card' }, h('h3', null, 'مجالات الشكاوى'),
+              table(['المجال', 'عدد التقييمات', 'متوسط النجوم'],
+                (ov.areas || []).map(a => h('tr', null, h('td', null, a.label),
+                  h('td', null, num(a.n)), h('td', null, num(a.avg_rating)))))),
+            h('section', { class: 'card' }, h('h3', null, 'موظفون ذُكروا بالاسم'),
+              table(['الموظف', 'مرات الذكر', 'متوسط النجوم'],
+                (ov.staff || []).map(s => h('tr', null, h('td', null, s.name),
+                  h('td', null, num(s.mentions)), h('td', null, num(s.avg_rating)))))),
+            h('section', { class: 'card' }, h('h3', null, 'الحوادث الخطيرة ولن يعودوا'),
+              h('p', null, `حوادث خطيرة: ${num(t.critical || 0)} · قالوا لن يعودوا: ${num(t.wont_return || 0)} · بلا رد: ${num(t.no_reply || 0)}`),
+              h('p', { class: 'muted small' }, 'التفاصيل في تبويب التقييمات مع تصنيف الخطورة ومجالات الشكوى لكل تقييم.')));
+        } else if (tab === 'posts') {
+          const data = await api('GET', API + '/posts');
+          const titleIn = h('input', { type: 'text', placeholder: 'عنوان المنشور', 'aria-label': 'العنوان' });
+          const bodyIn = h('textarea', { placeholder: 'نص المنشور كما سيظهر في قوقل', 'aria-label': 'النص' });
+          const photoIn = h('input', { type: 'url', dir: 'ltr', placeholder: 'رابط صورة https://', 'aria-label': 'الصورة' });
+          const ctaSel = h('select', { 'aria-label': 'زر الإجراء' },
+            [['', 'بدون زر'], ['learn_more', 'اعرف المزيد'], ['call', 'اتصل'], ['book', 'احجز'],
+             ['order', 'اطلب'], ['shop', 'تسوّق'], ['sign_up', 'سجّل']]
+              .map(([v, l]) => h('option', { value: v }, l)));
+          const ctaUrlIn = h('input', { type: 'url', dir: 'ltr', placeholder: 'رابط الزر', 'aria-label': 'رابط الزر' });
+          const whenIn = h('input', { type: 'datetime-local', 'aria-label': 'موعد الجدولة' });
+          const allIn = h('input', { type: 'checkbox' });
+          const locSel = h('select', { 'aria-label': 'الفرع' },
+            [h('option', { value: '' }, 'اختر فرعًا'),
+             ...(locs.items || []).map(l => h('option', { value: l.id }, l.name))]);
+          clear(body).append(
+            h('section', { class: 'card' }, h('h3', null, icon('speakerphone'), ' منشور قوقل جديد'),
+              h('div', { class: 'form-grid' }, titleIn, locSel, bodyIn, photoIn, ctaSel, ctaUrlIn, whenIn,
+                h('label', { class: 'row' }, allIn, 'كل الفروع')),
+              h('div', { class: 'row' },
+                h('button', { class: 'btn', type: 'button', onclick: async () => {
+                  try { await api('POST', API + '/posts', { title: titleIn.value, body: bodyIn.value,
+                    photo_url: photoIn.value, cta_type: ctaSel.value || null, cta_url: ctaUrlIn.value,
+                    location_id: locSel.value || null, apply_all_locations: allIn.checked,
+                    status: 'draft' }); toast('حُفظت مسودة المنشور.'); route(); }
+                  catch (e) { toast(errText(e), true); } } }, icon('check'), 'حفظ مسودة'),
+                h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+                  try { await api('POST', API + '/posts', { title: titleIn.value, body: bodyIn.value,
+                    photo_url: photoIn.value, cta_type: ctaSel.value || null, cta_url: ctaUrlIn.value,
+                    location_id: locSel.value || null, apply_all_locations: allIn.checked,
+                    status: whenIn.value ? 'scheduled' : 'pending_approval',
+                    scheduled_at: whenIn.value ? new Date(whenIn.value).toISOString() : null });
+                    toast(whenIn.value ? 'جُدول المنشور بانتظار اعتمادك.' : 'المنشور بانتظار اعتمادك.'); route(); }
+                  catch (e) { toast(errText(e), true); } } }, icon('calendar'), 'جدولة / إرسال للاعتماد'))),
+            h('section', { class: 'card' }, h('h3', null, 'المنشورات'),
+              table(['العنوان', 'الفرع', 'الحالة', 'الموعد', 'إجراء'],
+                (data.items || []).map(p => h('tr', null,
+                  h('td', null, p.title || (p.body || '').slice(0, 60)),
+                  h('td', null, p.apply_all_locations ? 'كل الفروع' : (p.location_name || '—')),
+                  h('td', null, statusAr[p.status] || p.status),
+                  h('td', null, p.scheduled_at ? fmtDate(p.scheduled_at) : '—'),
+                  h('td', null, p.status !== 'published' ? h('button', { class: 'btn sm primary', type: 'button',
+                    onclick: async () => {
+                      try { const x = await api('POST', API + '/posts/' + p.id + '/approve');
+                        toast(x.published ? 'اعتُمد المنشور ونُشر على قوقل.' : (x.note || 'اعتُمد المنشور.')); route(); }
+                      catch (e) { toast(errText(e), true); } } }, icon('check'), 'اعتماد') : '—'))))));
+        } else if (tab === 'profile') {
+          const cards = (locs.items || []).map(l => {
+            const phoneIn = h('input', { type: 'tel', dir: 'ltr', value: l.phone || '', 'aria-label': 'الهاتف' });
+            const webIn = h('input', { type: 'url', dir: 'ltr', value: l.website || '', 'aria-label': 'الموقع' });
+            const descIn = h('textarea', { 'aria-label': 'الوصف' }); descIn.value = l.description || '';
+            const hoursIn = h('textarea', { dir: 'ltr', 'aria-label': 'ساعات الدوام JSON' });
+            hoursIn.value = JSON.stringify(l.hours || {}, null, 1);
+            const allIn = h('input', { type: 'checkbox' });
+            const branchSel = h('select', { 'aria-label': 'فرع Orbit المقابل' },
+              [h('option', { value: '' }, 'غير مربوط'),
+               ...(branches.items || []).map(b => h('option', { value: b.id }, b.name))]);
+            branchSel.value = l.branch_id || '';
+            return h('article', { class: 'card' },
+              h('div', { class: 'row' }, h('b', null, l.name),
+                h('span', { class: 'badge' + (l.verification_status === 'verified' ? ' ok' : ' warn') },
+                  l.verification_status === 'verified' ? 'موثّق في قوقل' : 'التوثيق غير مؤكد'),
+                h('span', { class: 'badge' }, { confirmed: 'مطابقة مؤكدة', suggested: `مطابقة مقترحة ${l.match_score || ''}% — أكّدها بنقرة`, unmatched: 'غير مربوط بفرع' }[l.match_status] || l.match_status),
+                h('span', { class: 'small muted' }, l.address || '')),
+              h('div', { class: 'form-grid' },
+                h('label', { class: 'f' }, h('span', null, 'الهاتف'), phoneIn),
+                h('label', { class: 'f' }, h('span', null, 'الموقع'), webIn),
+                h('label', { class: 'f' }, h('span', null, 'الوصف'), descIn),
+                h('label', { class: 'f' }, h('span', null, 'ساعات الدوام (JSON)'), hoursIn),
+                h('label', { class: 'f' }, h('span', null, 'فرع Orbit المقابل'), branchSel),
+                h('label', { class: 'row' }, allIn, 'تطبيق الهاتف والموقع والوصف والدوام على كل الفروع')),
+              (l.photos || []).length ? h('p', { class: 'small muted' }, `صور الملف: ${l.photos.length}`) : null,
+              h('div', { class: 'row' },
+                h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+                  try { let hours; try { hours = JSON.parse(hoursIn.value || '{}'); }
+                    catch (_) { toast('ساعات الدوام JSON غير صالح.', true); return; }
+                    const x = await api('PATCH', API + '/locations/' + l.id, {
+                      phone: phoneIn.value, website: webIn.value, description: descIn.value,
+                      hours, apply_all_locations: allIn.checked });
+                    toast(x.note || 'حُفظ الملف.'); route(); }
+                  catch (e) { toast(errText(e), true); } } }, icon('check'), 'حفظ الملف'),
+                h('button', { class: 'btn', type: 'button', onclick: async () => {
+                  try { await api('POST', API + '/locations/' + l.id + '/match',
+                      { branch_id: branchSel.value || null });
+                    toast('حُفظت مطابقة الفرع.'); route(); }
+                  catch (e) { toast(errText(e), true); } } }, icon('link'), 'تأكيد المطابقة')));
+          });
+          const nameIn = h('input', { type: 'text', placeholder: 'اسم الفرع', 'aria-label': 'اسم الفرع' });
+          const addrIn = h('input', { type: 'text', placeholder: 'العنوان', 'aria-label': 'العنوان' });
+          clear(body).append(
+            h('section', { class: 'card' }, h('h3', null, icon('plus'), ' إضافة فرع يدويًا'),
+              h('div', { class: 'row' }, nameIn, addrIn,
+                h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+                  try { await api('POST', API + '/locations', { name: nameIn.value, address: addrIn.value });
+                    toast('أُضيف الفرع واقتُرحت مطابقته بفروع Orbit.'); route(); }
+                  catch (e) { toast(errText(e), true); } } }, icon('plus'), 'إضافة'))),
+            cards.length ? cards : h('section', { class: 'card' },
+              h('p', { class: 'muted' }, 'لا فروع بعد. اربط قوقل لاكتشافها تلقائيًا أو أضفها يدويًا.')));
+        } else if (tab === 'qa') {
+          const data = await api('GET', API + '/qa');
+          const qIn = h('input', { type: 'text', placeholder: 'سؤال عميل على ملف قوقل', 'aria-label': 'السؤال' });
+          clear(body).append(
+            h('section', { class: 'card' }, h('h3', null, icon('message-2'), ' الأسئلة والأجوبة'),
+              h('p', { class: 'muted small' }, 'إضافة على نمط Orbit: أسئلة ملف قوقل وإجاباتها باعتمادك قبل أي نشر.'),
+              h('div', { class: 'row' }, qIn, h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+                try { await api('POST', API + '/qa', { question: qIn.value }); toast('أُضيف السؤال.'); route(); }
+                catch (e) { toast(errText(e), true); } } }, icon('plus'), 'إضافة سؤال'))),
+            ...(data.items || []).map(q => {
+              const aTa = h('textarea', { 'aria-label': 'الإجابة' }); aTa.value = q.answer || '';
+              return h('article', { class: 'card' },
+                h('div', { class: 'row' }, h('b', null, q.question),
+                  h('span', { class: 'badge' }, statusAr[q.status] || q.status)),
+                aTa,
+                h('div', { class: 'row' },
+                  h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+                    try { await api('PATCH', API + '/qa/' + q.id, { answer: aTa.value });
+                      toast('حُفظت الإجابة بانتظار الاعتماد.'); route(); }
+                    catch (e) { toast(errText(e), true); } } }, icon('check'), 'حفظ إجابة'),
+                  h('button', { class: 'btn sm primary', type: 'button', onclick: async () => {
+                    try { const x = await api('PATCH', API + '/qa/' + q.id, { answer: aTa.value, approve: true });
+                      toast(x.note || 'اعتُمدت الإجابة.'); route(); }
+                    catch (e) { toast(errText(e), true); } } }, icon('check'), 'اعتماد')));
+            }));
+        } else if (tab === 'alerts') {
+          const data = await api('GET', API + '/alerts');
+          clear(body).append(h('section', { class: 'card' },
+            h('div', { class: 'row' }, h('h3', null, icon('bell'), ' التنبيهات'),
+              h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+                try { await api('POST', API + '/alerts/read', {}); route(); }
+                catch (e) { toast(errText(e), true); } } }, icon('checks'), 'تعليم الكل كمقروء')),
+            table(['التنبيه', 'الخطورة', 'الوقت', 'الحالة'],
+              (data.items || []).map(a => h('tr', null,
+                h('td', null, h('b', null, a.title), h('div', { class: 'small muted' }, a.body || '')),
+                h('td', null, sevAr[a.severity] || a.severity),
+                h('td', null, fmtDate(a.created_at)),
+                h('td', null, a.read_at ? 'مقروء' : 'جديد'))))));
+        } else if (tab === 'settings') {
+          const [st, tpl] = await Promise.all([api('GET', API + '/settings'), api('GET', API + '/templates')]);
+          const s = st.settings || {};
+          const toneSel = h('select', { 'aria-label': 'النبرة' },
+            [['warm', 'دافئة'], ['formal', 'رسمية'], ['brief', 'مختصرة'], ['apologetic', 'اعتذارية']]
+              .map(([v, l]) => h('option', { value: v }, l)));
+          toneSel.value = s.tone || 'warm';
+          const dialectSel = h('select', { 'aria-label': 'اللهجة' },
+            [['saudi', 'سعودية'], ['fusha', 'فصحى'], ['en', 'English']]
+              .map(([v, l]) => h('option', { value: v }, l)));
+          dialectSel.value = s.dialect || 'saudi';
+          const sigIn = h('input', { type: 'text', value: s.signature || '', placeholder: 'توقيع الرد', 'aria-label': 'التوقيع' });
+          const autoIn = h('input', { type: 'checkbox' }); autoIn.checked = !!s.auto_reply_enabled;
+          const bandSel = (band) => {
+            const sel = h('select', { 'aria-label': 'قاعدة ' + band },
+              [['draft', 'مسودة باعتمادي'], ['auto', 'تلقائي'], ['off', 'إيقاف']]
+                .map(([v, l]) => h('option', { value: v }, l)));
+            sel.value = ((s.band_rules || {})[band] || {}).mode || 'draft';
+            return sel;
+          };
+          const posSel = bandSel('positive'); const neuSel = bandSel('neutral'); const negSel = bandSel('negative');
+          const tplName = h('input', { type: 'text', placeholder: 'اسم القالب', 'aria-label': 'اسم القالب' });
+          const tplMin = h('select', { 'aria-label': 'من نجمة' }, [1, 2, 3, 4, 5].map(n => h('option', { value: n }, n)));
+          const tplMax = h('select', { 'aria-label': 'إلى نجمة' }, [1, 2, 3, 4, 5].map(n => h('option', { value: n }, n)));
+          tplMax.value = '5';
+          const tplBody = h('textarea', { placeholder: 'نص القالب — {name} اسم العميل، {business} اسم المنشأة', 'aria-label': 'نص القالب' });
+          clear(body).append(
+            h('section', { class: 'card' }, h('h3', null, icon('adjustments'), ' إعدادات الرد'),
+              h('p', { class: 'muted small' }, 'الأصل: كل رد مسودة باعتمادك. التلقائي الكامل خيار صريح منك هنا، ويعمل فقط للفئات التي تختارها.'),
+              h('div', { class: 'form-grid' },
+                h('label', { class: 'f' }, h('span', null, 'النبرة'), toneSel),
+                h('label', { class: 'f' }, h('span', null, 'اللهجة'), dialectSel),
+                h('label', { class: 'f' }, h('span', null, 'التوقيع'), sigIn),
+                h('label', { class: 'f' }, h('span', null, 'إيجابي (4-5 نجوم)'), posSel),
+                h('label', { class: 'f' }, h('span', null, 'محايد (3 نجوم)'), neuSel),
+                h('label', { class: 'f' }, h('span', null, 'سلبي (1-2 نجمة)'), negSel),
+                h('label', { class: 'row' }, autoIn, 'تفعيل الرد التلقائي للفئات المختارة أعلاه')),
+              h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+                try { await api('PUT', API + '/settings', { tone: toneSel.value, dialect: dialectSel.value,
+                  signature: sigIn.value, auto_reply_enabled: autoIn.checked,
+                  band_rules: { positive: { mode: posSel.value }, neutral: { mode: neuSel.value },
+                    negative: { mode: negSel.value } } });
+                  toast('حُفظت إعدادات الرد.'); route(); }
+                catch (e) { toast(errText(e), true); } } }, icon('check'), 'حفظ الإعدادات')),
+            h('section', { class: 'card' }, h('h3', null, icon('note'), ' قوالب الرد'),
+              table(['القالب', 'النجوم', 'النص', 'الحالة'],
+                (tpl.items || []).map(x => h('tr', null, h('td', null, x.name),
+                  h('td', null, `${x.star_min}-${x.star_max}`),
+                  h('td', null, (x.body || '').slice(0, 90)),
+                  h('td', null, x.active ? 'مفعّل' : 'موقوف')))),
+              h('div', { class: 'form-grid' }, tplName, tplMin, tplMax, tplBody),
+              h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+                try { await api('POST', API + '/templates', { name: tplName.value,
+                  star_min: Number(tplMin.value), star_max: Number(tplMax.value), body: tplBody.value });
+                  toast('أُضيف القالب.'); route(); }
+                catch (e) { toast(errText(e), true); } } }, icon('plus'), 'إضافة قالب')));
+        } else if (tab === 'reports') {
+          const auditData = await api('GET', API + '/audit');
+          clear(body).append(
+            h('section', { class: 'card' }, h('h3', null, icon('report-analytics'), ' تقرير السمعة'),
+              h('p', { class: 'muted' }, `متوسط ${num(t.avg_rating || 0)} من ${num(t.reviews || 0)} تقييمًا · ردود منشورة ${num(t.published_replies || 0)} · بانتظار الاعتماد ${num(t.awaiting_approval || 0)}`),
+              h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+                try { const x = await api('GET', API + '/report');
+                  const a = document.createElement('a');
+                  a.href = URL.createObjectURL(new Blob([x.csv], { type: 'text/csv;charset=utf-8' }));
+                  a.download = 'reputation-report.csv'; a.click();
+                  URL.revokeObjectURL(a.href); }
+                catch (e) { toast(errText(e), true); } } }, icon('download'), 'تصدير CSV')),
+            h('section', { class: 'card' }, h('h3', null, icon('history'), ' سجل تدقيق السمعة'),
+              table(['الإجراء', 'الفاعل', 'الوقت'],
+                (auditData.items || []).map(a => h('tr', null, h('td', null, a.action),
+                  h('td', null, a.actor), h('td', null, fmtDate(a.created_at)))))));
+        }
+      } catch (e) { clear(body).appendChild(errBox(e)); }
+    }
+    main.append(connCard, linkCard, kpis, tabBar, body);
+    render();
+  }
+
   async function viewVerification() {
     if (ctGate('verification')) return null;
     dirtyCheck = null;
@@ -7774,12 +8175,11 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     });
   }
 
-  // AI page in the admin order: الحالة | اتصالات MCP (incl. موصل المدونة) | السوشال ميديا.
+  // AI page in the admin order: الحالة | اتصالات MCP | المدونة والسوشال ميديا.
   // The super-admin-only tabs (مساعدك التقني، Claude API) and status rows
   // (storage, Claude API) are excluded; Buffer and the assistant live here.
   // ---------- AI & connections (admin viewAi / aiMcp copy) ----------
-  // Tabs الحالة / اتصالات MCP / السوشال ميديا in admin order; the blog
-  // connector card lives with the connectors (owner 2026-12-30).
+  // Tabs الحالة / اتصالات MCP / المدونة والسوشال ميديا in admin order.
   // Named super-admin exclusions: the storage and Claude API status rows
   // and their tabs (platform infrastructure / platform key). Tenant
   // contracts: status GET /api/app/content/status; tokens GET
@@ -7967,7 +8367,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
             : h('p', { class: 'muted' }, 'لا توجد اتصالات بعد.')),
         conn ? h('section', { class: 'card' }, h('h2', null, 'المنفّذ والمرور'),
           executorScope(),
-          h('p', { class: 'small muted' }, 'الإدارة هنا لأن المنفّذ اتصال MCP؛ وفي تبويب «السوشال ميديا» ملخص فقط.'),
+          h('p', { class: 'small muted' }, 'الإدارة هنا لأن المنفّذ اتصال MCP؛ وفي تبويب «المدونة والسوشال ميديا» ملخص فقط.'),
           fld('منفّذ العمل المجدول', workerSel, 'الاتصالات المؤهلة هي الفعّالة التي عندها صلاحية كتابة المحتوى.'),
           registry.length ? h('div', { class: 'table-responsive' }, h('table', { class: 'table' },
             h('thead', null, h('tr', null, ['المساعد', 'النوع', 'الوضع', 'الطريقة', 'مواعيد المرور', 'مواعيد الاحتياط', 'أمر المنصة', 'آخر فحص', 'آخر استلام'].map(x => h('th', null, x)))),
@@ -8001,9 +8401,6 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
           h('p', { class: 'small muted' }, st && st.worker && st.worker.last_pass_at ? ['آخر مرور: ', ctWhen(st.worker.last_pass_at)] : 'لم يُسجَّل مرور بعد.')) : null);
     };
     await paint();
-    main.appendChild(h('section', { class: 'card' },
-      h('div', { class: 'nx-row' }, h('h2', null, 'موصل المدونة'), h('span', { class: 'spacer' }), h('span', { class: 'ct-tag ok' }, 'داخل لوحتك')),
-      h('p', { class: 'small' }, 'مدونتك داخل لوحتك على صفحة منشأتك، فلا تحتاج مفتاح مدونة خارجياً ولا ربطاً إضافياً: اللوحة تفحص المقالات وتنشرها بنفسها، ومساعدوك يكتبون عبر اتصالات MCP بصلاحياتهم. مفاتيح اتصال المنصة في الأعلى هي وحدها ما يحتاجه مساعدوك.')));
     await ctConnections(main, ['claude']);
     await mcpCatalog(main);
     const acts = await assistantActionsCard(); if (acts) main.appendChild(acts);
@@ -8014,11 +8411,15 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     const p = new URLSearchParams(location.hash.split('?')[1] || ''); const tab = p.get('tab') || '';
     const st = await api('GET', '/api/app/content/status').catch(() => ({}));
     const main = shell('الذكاء الاصطناعي والربط', null, null); main.classList.add('ct-page');
-    main.appendChild(ctTabs('#/mcp', [['', 'الحالة'], ['mcp', 'اتصالات MCP'], ['platforms', 'السوشال ميديا']], ['claude', 'other'].includes(tab) ? 'mcp' : tab));
+    main.appendChild(ctTabs('#/mcp', [['', 'الحالة'], ['mcp', 'اتصالات MCP'], ['platforms', 'المدونة والسوشال ميديا']], ['claude', 'other'].includes(tab) ? 'mcp' : tab));
     if (['mcp', 'claude', 'other'].includes(tab)) return aiMcp(main, st);
     if (tab === 'platforms') {
-      main.appendChild(h('p', { class: 'small muted' }, 'هذا تبويب السوشال ميديا: Buffer أداة النشر في قنوات السوشال، ومفتاحه واحد للنشر. بطاقة «موصل المدونة» في تبويب «اتصالات MCP» مع بقية الموصلات. الصق مفتاح Buffer واحفظ ثم اضغط «اختبار».'));
+      main.appendChild(h('p', { class: 'small muted' }, 'هذا تبويب المدونة والسوشال ميديا: اللوحة هي التي تنشر المقالات والمنشورات، لذلك تحتاج إلى مفتاح Buffer، وBuffer هنا أداة النشر في قنوات السوشال لا قسم مستقل. مفتاح Buffer واحد للنشر. الصق المفتاح واحفظ ثم اضغط «اختبار».'));
+      // Admin card order: Buffer first, the blog card after it.
       await ctConnections(main, ['buffer']);
+      main.appendChild(h('section', { class: 'card' },
+        h('div', { class: 'nx-row' }, h('h2', null, 'المدونة'), h('span', { class: 'spacer' }), h('span', { class: 'ct-tag ok' }, 'داخل لوحتك')),
+        h('p', { class: 'small' }, 'مدونتك داخل لوحتك على صفحة منشأتك، فلا تحتاج مفتاح مدونة خارجياً ولا ربطاً إضافياً: اللوحة تفحص المقالات وتنشرها بنفسها، ومساعدوك يكتبون عبر اتصالات MCP بصلاحياتهم.')));
       return;
     }
     // Status: one sentence that says if anything needs the person, then every link with its own fix.
@@ -8034,7 +8435,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     const rows = [
       ['key', 'key', 'اتصالات MCP', key.active ? (key.last_used_at ? [`${num(key.active)} اتصال فعّال، آخر استخدام: `, ctWhen(key.last_used_at)] : 'أُنشئ اتصال ولم يُستخدم بعد. أضف رابطه في المساعد.') : 'بدون اتصال لا يصل أي مساعد إلى اللوحة.', 'mcp', 'إدارة الاتصالات'],
       ['worker', 'clock', 'مرور منفّذ العمل المجدول', w.state === 'warn' ? ['لم يمر في موعده أو منفّذه غير مؤهل. آخر مرور: ', ctWhen(w.last_pass_at), '. تأكد من اختيار المنفّذ ومهمته المجدولة.'] : w.last_pass_at ? ['آخر مرور: ', ctWhen(w.last_pass_at), ' · القادم: ', ctWhen(w.next_pass)] : ['يُسجَّل عند المرور القادم: ', ctWhen(w.next_pass)], 'mcp', 'المنفّذ والمرور'],
-      ['blog', 'book', 'موصل المدونة', 'مدونتك داخل لوحتك: تفحص اللوحة المقالات وتنشرها دون مفتاح مدونة خارجي.', 'mcp', 'موصل المدونة'],
+      ['blog', 'book', 'المدونة', 'مدونتك داخل لوحتك: تفحص اللوحة المقالات وتنشرها دون مفتاح مدونة خارجي.', 'platforms', 'الإعداد'],
       ['buffer', 'device-mobile', 'Buffer وقنوات السوشال', (buffer.channels || []).length ? buffer.channels.map(c => h('span', { class: 'ai-ch' }, ctChan(c.service), c.disconnected ? h('span', { class: 'ct-err' }, ' مفصولة في Buffer') : null)) : 'أضف مفتاح Buffer واختر القنوات.', 'platforms', 'الإعداد', 'buffer'],
       ['guides', 'clipboard-list', 'التعليمات المعتمدة', `${num(guides.live)} من ${num(guides.total)} معتمدة${guides.waiting ? `، وتعديلات تنتظر اعتمادك: ${num(guides.waiting)}` : ''}`, '#/blog?tab=guides', 'فتح التعليمات']];
     const need = rows.filter(([k]) => ['todo', 'warn'].includes(states[k])).length; const wait = w.state === 'wait'; const bad = need || sync.error;
@@ -9744,7 +10145,7 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     '/calendar': viewCalendar, '/social': viewContentSocial, '/media': viewMedia,
     '/customers': viewCustomers, '/leads': viewLeads,
     '/analytics': viewAnalytics, '/links': viewLinks, '/campaigns': viewCampaigns,
-    '/verification': viewVerification, '/affiliates': viewAffiliates,
+    '/reputation': viewReputation, '/verification': viewVerification, '/affiliates': viewAffiliates,
     '/finance': viewFinance, '/billing': viewBilling, '/plan': viewPlan,
     '/mcp': viewMcp, '/design': viewDesign, '/team': viewTeam, '/domain': viewDomain,
     '/settings': viewSettings, '/audit': viewAudit,
