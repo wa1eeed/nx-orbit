@@ -79,14 +79,14 @@ var STR = {
   ar: {
     dir: 'rtl', langName: 'English', otherLang: 'en',
     skip: 'تخطَّ إلى المحتوى', menu: 'القائمة', admin: 'دخول اللوحة',
-    tagline: 'متجر الخدمات الرقمية', navLabel: 'التنقل الرئيسي',
+    tagline: 'منصة المنشآت ورواد الأعمال', navLabel: 'التنقل الرئيسي',
     navHome: 'الرئيسية', navServices: 'الخدمات', navBlog: 'المدونة', navInquiry: 'استفسار',
-    titleHome: 'NX Orbit — متجر الخدمات الرقمية',
-    heroEyebrow: 'منصة أعمال سعودية متكاملة',
-    heroTitleA: 'منصة واحدة', heroTitleB: 'لنشاطك', heroTitleC: 'كاملًا',
-    heroLead: 'افتح صفحتك، استقبل طلباتك وحجوزاتك ومدفوعاتك، وخلّ المحتوى ينشر عنك — كلها من لوحة وحدة وانت مرتاح.',
+    titleHome: 'NX Orbit — منصة إدارة المنشآت ورواد الأعمال',
+    heroEyebrow: 'جديد · سمعة قوقل: تقييماتك وردودك باعتمادك',
+    heroTitleA: 'منشأتك كاملة', heroTitleB: 'في لوحة واحدة', heroTitleC: 'وبقواعدك',
+    heroLead: 'NX Orbit للمنشآت ورواد الأعمال معًا: صفحتك وطلباتك وحجوزاتك واشتراكاتك ومحتواك وسمعتك في قوقل — تُدار من مكان واحد، من أول عميل إلى فروع متعددة، ولا شيء يطلع باسمك إلا باعتمادك.',
     heroCtaServices: 'تصفح الخدمات', heroCtaInquiry: 'عندك احتياج خاص؟ استفسر',
-    heroPoint1: 'سعر معلن قبل الطلب', heroPoint2: 'مدة تسليم محددة لكل خدمة', heroPoint3: 'متابعة برقم مرجعي لطلبك',
+    heroPoint1: 'بدون برمجة ولا فريق تقني', heroPoint2: 'اعتمادك قبل أي نشر أو رد', heroPoint3: 'باقات معلنة تبدأ مجانًا',
     heroCardATag: 'طلب منظم', heroCardATitle: 'كل شيء في مكان واحد', heroCardABody: 'الخدمة والإضافات والمتطلبات داخل طلب واحد برقم مرجعي.',
     heroCardBTag: 'وضوح كامل', heroCardBTitle: 'تعرف الإجمالي قبل الدفع', heroCardBBody: 'ملخص سعر حي يشمل الضريبة قبل تأكيد الطلب.',
     servicesEyebrow: 'الخدمات', servicesTitle: 'خدمات جاهزة للطلب',
@@ -178,10 +178,10 @@ var STR = {
     shippingFee: 'رسوم الشحن', freeShipping: 'شحن مجاني',
     productsTitle: 'منتجات ملموسة تصلك بالشحن', productsLead: 'منتجات حقيقية بمخزون معلن ورسوم شحن واضحة قبل تأكيد الطلب، وتوصيل لعنوانك.',
     productsEmpty: 'لا منتجات منشورة بعد. أرسل استفسارك وسنرد عليك بما يتوفر.',
-    saasEyebrow: 'باقات المنشآت', saasTitle: 'شغّل منشأتك من لوحة واحدة',
-    saasLead: 'أنشئ حساب منشأتك واختر باقتك: خدماتك ومنتجاتك وطلباتك وحجوزاتك واشتراكاتك ومحتواك، كل وحدة تفعّلها باقتك تظهر في لوحتك فورًا.',
+    saasEyebrow: 'باقات المنصة', saasTitle: 'باقات معلنة، على حجمك اليوم وبكرة',
+    saasLead: 'سواء كنت رائد أعمال تبدأ أول نشاطك أو منشأة بفروع: أنشئ حسابك واختر باقتك، وكل وحدة تفعّلها باقتك تظهر في لوحتك فورًا. الأسعار التجريبية موسومة كما هي حتى الإطلاق الرسمي.',
     saasCta: 'ابدأ بإنشاء حساب منشأتك', saasLogin: 'لديك حساب منشأة؟ ادخل لوحتك',
-    saasModules: { services: 'الخدمات والمنتجات', products: 'الخدمات والمنتجات', orders: 'الطلبات', bookings: 'الحجوزات', booking: 'الحجوزات', plans: 'الاشتراكات', subscriptions: 'الاشتراكات', content: 'المحتوى والمدونة', blog: 'المحتوى والمدونة' },
+    saasModules: { services: 'الخدمات والمنتجات', products: 'الخدمات والمنتجات', orders: 'الطلبات', bookings: 'الحجوزات', booking: 'الحجوزات', plans: 'الاشتراكات', subscriptions: 'الاشتراكات', content: 'المحتوى والمدونة', blog: 'المحتوى والمدونة', reputation: 'سمعة قوقل', emails: 'البريد', forms: 'النماذج', integrations: 'التكاملات', ai: 'مساعد الذكاء', domain: 'الدومين الخاص', affiliates: 'شركاء التسويق', analytics: 'الإحصائيات', customers: 'العملاء والمحتملون', social: 'السوشال ميديا' },
     subsTitle: 'اشتراكات شهرية', subsLead: 'باقات شهرية بسعر معلن ومزايا واضحة؛ اشترك وتابع حالة اشتراكك من حسابك.',
     subsEmpty: 'لا باقات اشتراك منشورة بعد. أرسل استفسارك وسنرد عليك بالمتاح.',
     perMonth: '/ شهريًا', subscribeNow: 'اشترك الآن',
@@ -239,14 +239,14 @@ var STR = {
   en: {
     dir: 'ltr', langName: 'العربية', otherLang: 'ar',
     skip: 'Skip to content', menu: 'Menu', admin: 'Dashboard login',
-    tagline: 'Digital services store', navLabel: 'Primary navigation',
+    tagline: 'For establishments & entrepreneurs', navLabel: 'Primary navigation',
     navHome: 'Home', navServices: 'Services', navBlog: 'Blog', navInquiry: 'Inquiry',
-    titleHome: 'NX Orbit — Digital Services Store',
-    heroEyebrow: 'One complete business platform',
-    heroTitleA: 'One platform', heroTitleB: 'for your whole', heroTitleC: 'business',
-    heroLead: 'Your own page, orders, bookings and payments, an automated blog and social posts, and one panel to run it all — no code, no complexity.',
+    titleHome: 'NX Orbit — The business platform for establishments and entrepreneurs',
+    heroEyebrow: 'New · Google reputation: reviews and replies, approved by you',
+    heroTitleA: 'Your whole business', heroTitleB: 'in one panel', heroTitleC: 'on your rules',
+    heroLead: 'NX Orbit is for establishments and entrepreneurs alike: your page, orders, bookings, subscriptions, content and Google reputation — run from one place, from your first customer to many branches, with nothing published in your name without your approval.',
     heroCtaServices: 'Browse services', heroCtaInquiry: 'Have a custom need? Ask us',
-    heroPoint1: 'Price published before you order', heroPoint2: 'A set delivery time per service', heroPoint3: 'Track with your order reference',
+    heroPoint1: 'No code, no tech team', heroPoint2: 'Your approval before anything publishes', heroPoint3: 'Published plans, start free',
     heroCardATag: 'Organised order', heroCardATitle: 'Everything in one place', heroCardABody: 'Service, add-ons and requirements in a single order with a reference number.',
     heroCardBTag: 'Full clarity', heroCardBTitle: 'Know the total before paying', heroCardBBody: 'A live price summary including VAT before you confirm.',
     servicesEyebrow: 'Services', servicesTitle: 'Services ready to order',
@@ -338,10 +338,10 @@ var STR = {
     shippingFee: 'Shipping fee', freeShipping: 'Free shipping',
     productsTitle: 'Physical products, shipped to you', productsLead: 'Real products with published stock and a clear shipping fee before you confirm, delivered to your address.',
     productsEmpty: 'No products published yet. Send an inquiry and we will reply with what is available.',
-    saasEyebrow: 'Business plans', saasTitle: 'Run your business from one panel',
+    saasEyebrow: 'Platform plans', saasTitle: 'Published plans, sized for today and tomorrow',
     saasLead: 'Create your business account and pick a plan: services, products, orders, bookings, subscriptions and content — every module your plan enables appears in your panel at once.',
     saasCta: 'Start by creating your business account', saasLogin: 'Already have a business account? Open your panel',
-    saasModules: { services: 'Services & products', products: 'Services & products', orders: 'Orders', bookings: 'Bookings', booking: 'Bookings', plans: 'Subscriptions', subscriptions: 'Subscriptions', content: 'Content & blog', blog: 'Content & blog' },
+    saasModules: { services: 'Services & products', products: 'Services & products', orders: 'Orders', bookings: 'Bookings', booking: 'Bookings', plans: 'Subscriptions', subscriptions: 'Subscriptions', content: 'Content & blog', blog: 'Content & blog', reputation: 'Google reputation', emails: 'Email', forms: 'Forms', integrations: 'Integrations', ai: 'AI assistant', domain: 'Custom domain', affiliates: 'Affiliates', analytics: 'Analytics', customers: 'Customers & leads', social: 'Social media' },
     subsTitle: 'Monthly subscriptions', subsLead: 'Monthly plans with a published price and clear features; subscribe and track your status from your account.',
     subsEmpty: 'No subscription plans published yet. Send an inquiry and we will reply with what is available.',
     perMonth: '/ month', subscribeNow: 'Subscribe now',
@@ -573,6 +573,13 @@ function otherLangPath(route) {
 }
 function renderChrome(route) {
   var t = STR[route.lang];
+  /* Platform vs tenant presentation boundary, visible in the DOM: the
+     formal platform palette and marketing chrome apply only under
+     body.platform-page; tenant pages keep their own design untouched. */
+  if (document.body) {
+    document.body.classList.toggle('platform-page', !tenantPage());
+    document.body.classList.toggle('tenant-page', tenantPage());
+  }
   document.documentElement.lang = route.lang;
   document.documentElement.dir = t.dir;
   var skip = $('[data-i18n-skip]'); if (skip) skip.textContent = t.skip;
@@ -629,27 +636,46 @@ function renderChrome(route) {
     var blog = safeUrl(config.blog_url); if (blog && route.lang === 'en') blog = blog.replace('/ar/blog', '/en/blog');
     /* Menu order follows the activity preset's section order (emphasis),
        and disabled modules disappear from the menu entirely. */
-    var moduleItems = {
-      services: { href: homePath(route.lang) + '#services', label: t.navServices, current: route.page === 'service' || route.page === 'checkout', nav: true },
-      products: { href: prefix(route.lang) + '/products', label: t.navProducts, current: route.page === 'products', nav: true },
-      subscriptions: { href: prefix(route.lang) + '/subscriptions', label: t.navSubscriptions, current: route.page === 'subscriptions' || route.page === 'subscribe', nav: true },
-      booking: { href: prefix(route.lang) + '/booking', label: t.navBooking, current: route.page === 'booking' || route.page === 'booking-service', nav: true }
-    };
-    var sectionOrder = (storeCfg().sections || ['services', 'products', 'subscriptions', 'booking']);
-    var items = [{ href: homePath(route.lang), label: t.navHome, current: route.page === 'home', nav: true }];
-    sectionOrder.forEach(function (key) {
-      var mod = key === 'booking' ? 'bookings' : key;
-      if (moduleItems[key] && moduleOn(mod)) items.push(moduleItems[key]);
-    });
-    ['services', 'products', 'subscriptions', 'booking'].forEach(function (key) {
-      var mod = key === 'booking' ? 'bookings' : key;
-      if (sectionOrder.indexOf(key) === -1 && moduleOn(mod)) items.push(moduleItems[key]);
-    });
-    if (tenantPage() && moduleOn('blog')) {
-      items.push({ href: prefix(route.lang) + '/blog', label: t.navBlog,
-        current: route.page === 'blog' || route.page === 'blog-article', nav: true });
-    } else if (blog && moduleOn('blog')) items.push({ href: blog, label: t.navBlog, current: false, external: true });
-    items.push({ href: prefix(route.lang) + '/inquiry', label: t.navInquiry, current: route.page === 'inquiry', nav: true });
+    var items;
+    if (!tenantPage()) {
+      /* Platform marketing navigation only — never a tenant catalogue
+         item (services/products/subscriptions/booking/blog/inquiry).
+         Anchors land on the marketing sections of the home page. */
+      var arN = route.lang === 'ar';
+      var hp = homePath(route.lang);
+      items = [
+        { href: hp, label: t.navHome, current: route.page === 'home', nav: true },
+        { href: hp + '#modules', label: arN ? 'الوحدات' : 'Modules' },
+        { href: hp + '#sectors', label: arN ? 'القطاعات' : 'Sectors', current: route.page === 'sector' },
+        { href: hp + '#reputation', label: arN ? 'سمعة قوقل' : 'Google reputation' },
+        { href: hp + '#saas-plans', label: arN ? 'الباقات' : 'Plans' },
+        { href: hp + '#faq', label: arN ? 'الأسئلة الشائعة' : 'FAQ' }
+      ];
+    } else {
+      /* Tenant navigation: this business's own catalogue only, in the
+         activity preset's section order, disabled modules hidden. */
+      var moduleItems = {
+        services: { href: homePath(route.lang) + '#services', label: t.navServices, current: route.page === 'service' || route.page === 'checkout', nav: true },
+        products: { href: prefix(route.lang) + '/products', label: t.navProducts, current: route.page === 'products', nav: true },
+        subscriptions: { href: prefix(route.lang) + '/subscriptions', label: t.navSubscriptions, current: route.page === 'subscriptions' || route.page === 'subscribe', nav: true },
+        booking: { href: prefix(route.lang) + '/booking', label: t.navBooking, current: route.page === 'booking' || route.page === 'booking-service', nav: true }
+      };
+      var sectionOrder = (storeCfg().sections || ['services', 'products', 'subscriptions', 'booking']);
+      items = [{ href: homePath(route.lang), label: t.navHome, current: route.page === 'home', nav: true }];
+      sectionOrder.forEach(function (key) {
+        var mod = key === 'booking' ? 'bookings' : key;
+        if (moduleItems[key] && moduleOn(mod)) items.push(moduleItems[key]);
+      });
+      ['services', 'products', 'subscriptions', 'booking'].forEach(function (key) {
+        var mod = key === 'booking' ? 'bookings' : key;
+        if (sectionOrder.indexOf(key) === -1 && moduleOn(mod)) items.push(moduleItems[key]);
+      });
+      if (moduleOn('blog')) {
+        items.push({ href: prefix(route.lang) + '/blog', label: t.navBlog,
+          current: route.page === 'blog' || route.page === 'blog-article', nav: true });
+      }
+      items.push({ href: prefix(route.lang) + '/inquiry', label: t.navInquiry, current: route.page === 'inquiry', nav: true });
+    }
     nav.innerHTML = items.map(function (i) {
       return '<a href="' + esc(i.href) + '"' + (i.nav ? ' data-nav' : '') +
         (i.external ? ' target="_blank" rel="noopener"' : '') +
@@ -733,8 +759,8 @@ function renderChrome(route) {
     } else footer.innerHTML =
       '<div class="container">' +
         '<div class="footer-cta"><div><span class="eyebrow">' + ico('spark') + esc(arF ? 'لنبدأ نشاطك' : 'Let us start') + '</span>' +
-          '<h2>' + esc(arF ? 'جاهز تشغّل نشاطك من مكان واحد؟' : 'Ready to run your business from one place?') + '</h2>' +
-          '<p>' + esc(arF ? 'سجّل، اختر اسمك، وصمّم واجهتك بنفسك — واستقبل أول طلب اليوم.' : 'Register, pick your name, design your page yourself — and take your first order today.') + '</p></div>' +
+          '<h2>' + esc(arF ? 'جاهز تدير منشأتك من مكان واحد؟' : 'Ready to run your business from one place?') + '</h2>' +
+          '<p>' + esc(arF ? 'سواء تبدأ أول نشاطك أو تدير فروعًا: سجّل، اختر اسمك، وشغّل وحداتك من أول يوم.' : 'Starting your first business or running branches: register, pick your name, and switch your modules on from day one.') + '</p></div>' +
           '<div class="footer-cta-actions">' +
             '<a class="btn btn--teal" href="/app#/register">' + esc(arF ? 'ابدأ مجانًا' : 'Start free') + '</a>' +
             '<a class="btn btn--ghost footer-ghost" href="' + pfx + '/inquiry" data-nav>' + esc(t.navInquiry) + '</a>' +
@@ -745,7 +771,7 @@ function renderChrome(route) {
               orbitMarkSvg('brand-mark') +
               '<span class="brand-text"><strong>' + esc(config.site_name || 'NX Orbit') + '</strong>' +
               '<small>' + esc(t.tagline) + '</small></span></a>' +
-            '<p>' + esc(arF ? 'منصة واحدة لنشاطك كاملًا: صفحتك وطلباتك وحجوزاتك ومدونتك وسوشالك، بلوحة وحدة ومساعد ذكاء يشتغل معك.' : 'One platform for your whole business: your page, orders, bookings, blog and social, in one panel with an AI assistant beside you.') + '</p>' +
+            '<p>' + esc(arF ? 'منصة للمنشآت ورواد الأعمال: صفحتك وطلباتك وحجوزاتك واشتراكاتك ومحتواك وسمعتك في قوقل، في لوحة واحدة وبقواعدك واعتمادك.' : 'A platform for establishments and entrepreneurs: your page, orders, bookings, subscriptions, content and Google reputation, in one panel on your rules and approval.') + '</p>' +
             '<ul class="footer-contact">' +
               (config.contact_email ? '<li>' + ico('mail') + '<a href="mailto:' + esc(config.contact_email) + '" dir="ltr">' + esc(config.contact_email) + '</a></li>' : '') +
               '<li>' + ico('pin') + '<span>' + esc(arF ? 'الرياض، المملكة العربية السعودية' : 'Riyadh, Saudi Arabia') + '</span></li>' +
@@ -755,11 +781,11 @@ function renderChrome(route) {
           '</div>' +
           col(arF ? 'المنصة' : 'Platform', [
             li(homePath(route.lang), t.navHome, true),
-            moduleOn('services') ? li(homePath(route.lang) + '#services', t.navServices, true) : '',
-            moduleOn('products') ? li(pfx + '/products', t.navProducts, true) : '',
-            moduleOn('subscriptions') ? li(pfx + '/subscriptions', t.navSubscriptions, true) : '',
-            moduleOn('bookings') ? li(pfx + '/booking', t.navBooking, true) : '',
-            li(homePath(route.lang) + '#saas-plans', arF ? 'الباقات' : 'Plans', true)
+            li(homePath(route.lang) + '#modules', arF ? 'الوحدات' : 'Modules'),
+            li(homePath(route.lang) + '#sectors', arF ? 'القطاعات' : 'Sectors'),
+            li(homePath(route.lang) + '#reputation', arF ? 'سمعة قوقل' : 'Google reputation'),
+            li(homePath(route.lang) + '#saas-plans', arF ? 'الباقات' : 'Plans'),
+            li(homePath(route.lang) + '#faq', arF ? 'الأسئلة الشائعة' : 'FAQ')
           ]) +
           col(arF ? 'الحلول والقطاعات' : 'Solutions', TENANT_SLUG ? [
             li(pfx + '/inquiry', t.navInquiry, true),
@@ -986,6 +1012,7 @@ var ICONS={
  rocket:'<path class="s" d="M12 2.8c3.4 1.9 5.4 5.6 5.6 10.4l3 3.4-4.4-.4a12 12 0 0 1-8.4 0l-4.4.4 3-3.4C6.6 8.4 8.6 4.7 12 2.8Z"/><circle class="p" cx="12" cy="9.6" r="2.4"/><path class="p" d="M9.6 16.8c.4 1.8 1.2 3.2 2.4 4.4 1.2-1.2 2-2.6 2.4-4.4Z"/>',
  wallet:'<rect class="s" x="3" y="6" width="18" height="13" rx="3.5"/><path class="p" d="M15.5 12.2h5.5v4.6h-5.5a2.3 2.3 0 0 1 0-4.6Z"/><circle class="p" cx="17.8" cy="14.5" r="1.1" fill="#fff"/>',
  bell:'<path class="s" d="M12 3a6 6 0 0 1 6 6c0 4 1.2 5.6 2.4 7H3.6C4.8 14.6 6 13 6 9a6 6 0 0 1 6-6Z"/><path class="p" d="M9.6 18.4a2.6 2.6 0 0 0 4.8 0Z"/>',
+ star:'<path class="s" d="m12 3 2.7 5.6 6.1.8-4.4 4.2 1.1 6.1L12 16.8l-5.5 2.9 1.1-6.1L3.2 9.4l6.1-.8Z"/><path class="p" d="m12 7.2 1.5 3.1 3.4.5-2.5 2.3.6 3.4-3-1.6-3 1.6.6-3.4-2.5-2.3 3.4-.5Z"/>',
  spark:'<path class="s" d="M12 2.6 14 9l6.4 3-6.4 3-2 6.4L10 15 3.6 12 10 9Z"/><path class="p" d="M18.6 3.4l.9 2.5 2.5.9-2.5.9-.9 2.5-.9-2.5-2.5-.9 2.5-.9Z"/>',
  check:'<circle class="s" cx="12" cy="12" r="9.2"/><path class="p" d="m8.2 12.4 2.6 2.6 5-5.4 1.7 1.6-6.7 7.2-4.3-4.3Z"/>',
  phone:'<rect class="s" x="7" y="2.8" width="10" height="18.4" rx="3"/><path class="p" d="M10.6 18.6h2.8v1.9h-2.8Z"/>',
@@ -1008,7 +1035,7 @@ function mockRows(rows){return rows.map(function(r){return '<div class="mock-row
 function simSwitch(on,label){return '<button type="button" class="sim-switch" role="switch" aria-checked="'+(on?'true':'false')+'" aria-label="'+esc(label)+'"><span aria-hidden="true"></span></button>';}
 function heroVisual(t,lang){
   var ar=lang==='ar';
-  var L=ar?{sim:'محاكاة تفاعلية توضيحية',tryIt:'جرّب بنفسك',tabs:['الطلبات','الحجوزات','المدفوعات','المحتوى'],
+  var L=ar?{sim:'محاكاة تفاعلية توضيحية',tryIt:'جرّب بنفسك',tabs:['الطلبات','الحجوزات','المدفوعات','سمعة قوقل'],
     kpi:[['مبيعات الشهر','48250','ر.س','+18%'],['طلبات جديدة','126','','+9%'],['حجوزات اليوم','14','','']],
     days:['سبت','أحد','اثنين','ثلاثاء','أربعاء','خميس'],chart:'مبيعات آخر ستة أيام',
     order:'طلب #1042 — صفحة نشاط',orderSub:'مدفوع · مدى',steps:['جديد','قيد التنفيذ','مكتمل'],advance:'تقديم الحالة',restart:'إعادة المحاكاة',
@@ -1017,9 +1044,10 @@ function heroVisual(t,lang){
     chosen:'الموعد المختار',confirm:'تأكيد الحجز',confirmed:'تم تأكيد حجزك',
     payBase:'صفحة نشاطك — باقة التشغيل',addons:[['دومين خاص','100',true],['محتوى شهري مجدول','200',false],['تقارير متقدمة','100',false]],
     subtotal:'المجموع قبل الضريبة',vat:'ضريبة القيمة المضافة 15%',total:'الإجمالي',sar:'ر.س',pay:'ادفع الآن',paid:'تم استلام الدفعة',
-    content:[['الاثنين','مقال: كيف تزيد طلباتك','منشور','مجدول',true],['الأربعاء','منشور: عرض الأسبوع','منشور','مجدول',false],['الجمعة','مقال: دليل الحجوزات','منشور','مجدول',true]],
-    pubCount:function(n){return n+' من 3 منشورة';},togglePub:'تبديل حالة النشر'}
-  :{sim:'Interactive illustrative simulation',tryIt:'Try it yourself',tabs:['Orders','Bookings','Payments','Content'],
+    review:'تقييم جديد في قوقل — فرع العليا',stars:'★★★★☆',reviewBody:'الخدمة ممتازة، بس الانتظار طال شوي.',
+    draftLabel:'مسودة رد جاهزة لاعتمادك',draftBody:'هلا بك، شكرًا لتقييمك. ملاحظتك عن الانتظار وصلت للإدارة وبنشتغل عليها.',
+    approve:'اعتماد الرد',approved:'معتمد · جاهز للنشر',repNote:'لا رد يطلع باسمك إلا باعتمادك'}
+  :{sim:'Interactive illustrative simulation',tryIt:'Try it yourself',tabs:['Orders','Bookings','Payments','Google reputation'],
     kpi:[['Monthly sales','48250','SAR','+18%'],['New orders','126','','+9%'],['Bookings today','14','','']],
     days:['Sat','Sun','Mon','Tue','Wed','Thu'],chart:'Sales, last six days',
     order:'Order #1042 — Business page',orderSub:'Paid · mada',steps:['New','In progress','Done'],advance:'Advance status',restart:'Restart simulation',
@@ -1028,9 +1056,10 @@ function heroVisual(t,lang){
     chosen:'Selected time',confirm:'Confirm booking',confirmed:'Booking confirmed',
     payBase:'Your business page — Launch plan',addons:[['Custom domain','100',true],['Scheduled monthly content','200',false],['Advanced reports','100',false]],
     subtotal:'Subtotal before VAT',vat:'VAT 15%',total:'Total',sar:'SAR',pay:'Pay now',paid:'Payment received',
-    content:[['Monday','Article: Grow your orders','Published','Scheduled',true],['Wednesday','Post: Offer of the week','Published','Scheduled',false],['Friday','Article: Booking guide','Published','Scheduled',true]],
-    pubCount:function(n){return n+' of 3 published';},togglePub:'Toggle publish state'};
-  var keys=['orders','bookings','payments','content'];
+    review:'New Google review — Olaya branch',stars:'★★★★☆',reviewBody:'Great service, but the wait was a bit long.',
+    draftLabel:'Reply draft ready for your approval',draftBody:'Hello, thank you for your review. Your note about the wait reached management and we are on it.',
+    approve:'Approve reply',approved:'Approved · ready to publish',repNote:'No reply goes out in your name without your approval'};
+  var keys=['orders','bookings','payments','reputation'];
   var tabBtns=keys.map(function(k,i){return '<button type="button" role="tab" id="sim-tab-'+k+'" aria-controls="sim-panel-'+k+'" aria-selected="'+(i===0)+'" tabindex="'+(i===0?0:-1)+'" data-sim-tab="'+k+'">'+esc(L.tabs[i])+'</button>';}).join('');
   var bars=[42,58,48,70,62,88].map(function(h,i){return '<span class="sim-bar'+(i===5?' is-peak':'')+'"><i style="--h:'+h+'%"></i><small>'+esc(L.days[i])+'</small></span>';}).join('');
   var kpis=L.kpi.map(function(k){return '<div class="sim-kpi"><small>'+esc(k[0])+'</small><strong><span data-sim-count="'+k[1]+'">0</span>'+(k[2]?' <em>'+esc(k[2])+'</em>':'')+'</strong>'+(k[3]?'<span class="sim-delta">'+esc(k[3])+'</span>':'')+'</div>';}).join('');
@@ -1059,12 +1088,12 @@ function heroVisual(t,lang){
     '<div><dt>'+esc(L.vat)+'</dt><dd><span data-sim-vat>90</span> '+esc(L.sar)+'</dd></div>'+
     '<div class="sim-grand"><dt>'+esc(L.total)+'</dt><dd><span data-sim-total>690</span> '+esc(L.sar)+'</dd></div></dl>'+
     '<button type="button" class="sim-btn sim-btn--solid sim-btn--block" data-sim-pay data-pay-label="'+esc(L.pay)+'" data-paid-label="'+esc(L.paid)+'">'+esc(L.pay)+'</button>';
-  var contentRows=L.content.map(function(c){return '<div class="sim-content-row"><span class="sim-day">'+esc(c[0])+'</span>'+
-    '<span class="mock-row-tx"><b>'+esc(c[1])+'</b><small data-sim-pub-status>'+esc(c[4]?c[2]:c[3])+'</small></span>'+
-    '<span data-sim-publish data-on-label="'+esc(c[2])+'" data-off-label="'+esc(c[3])+'">'+simSwitch(c[4],L.togglePub+': '+c[1])+'</span></div>';}).join('');
-  var content='<div class="sim-rows">'+contentRows+'</div>'+
-    '<p class="sim-pub-count" data-sim-pub-count data-template="'+esc(L.pubCount('{n}'))+'">'+esc(L.pubCount(2))+'</p>';
-  var panels={orders:orders,bookings:bookings,payments:payments,content:content};
+  var reputation='<div class="sim-panel-head"><b>'+esc(L.review)+'</b><small class="pf-stars" aria-hidden="true">'+esc(L.stars)+'</small></div>'+
+    '<div class="sim-order"><p class="sim-review-body">'+esc(L.reviewBody)+'</p>'+
+    '<p class="fm-caption">'+esc(L.draftLabel)+'</p><p class="sim-draft-body">'+esc(L.draftBody)+'</p>'+
+    '<div class="sim-summary"><span>'+esc(L.repNote)+'</span>'+
+    '<button type="button" class="sim-btn sim-btn--solid" data-sim-approve data-approved-label="'+esc(L.approved)+'">'+esc(L.approve)+'</button></div></div>';
+  var panels={orders:orders,bookings:bookings,payments:payments,reputation:reputation};
   var panelHtml=keys.map(function(k,i){return '<div role="tabpanel" id="sim-panel-'+k+'" aria-labelledby="sim-tab-'+k+'" tabindex="0" data-sim-panel="'+k+'"'+(i===0?'':' hidden')+'>'+panels[k]+'</div>';}).join('');
   return '<div class="hero-visual pf-hero-visual"><div class="sim pf-sim" data-sim data-pf-auto data-lang="'+lang+'">'+
     '<span class="sim-ring" aria-hidden="true"></span><span class="sim-ring sim-ring--2" aria-hidden="true"></span>'+
@@ -1220,18 +1249,60 @@ function loadInto(region, token, fetcher, renderItems, t, route, emptyBody) {
   });
 }
 
-/* Zid-style landing sections (platform home only): benefits + wide visual,
-   payment strip, numbered features, steps, audience. Original copy;
-   visuals are illustrative UI mockups drawn in code. */
-
-/* ===== Platform story sections (2026-12-31 redesign, pf-* only) =====
-   Style inspired by reference storytelling pages; Orbit content, modules
-   and identity only. Rendered exclusively behind !tenantPage() (the sole
-   caller is zidSections, itself platform/sector only), so tenant pages
-   never carry pf-* markup. All numbers are labelled samples. */
+/* ===== Platform marketing page (radical rebuild, 2026-12-31) =====
+   The platform home is a marketing page for establishments and
+   entrepreneurs ONLY: hero, problem/solution, sectors, management
+   screen, numbered modules (incl. Google reputation), control and
+   rules, start steps, labelled estimate calculator, published platform
+   plans, management FAQ, start paths. It never renders a tenant
+   catalogue section (services/products/subscriptions/booking) — that
+   mix-up was the reported defect. pf-* markup is rendered exclusively
+   behind !tenantPage() (viewPlatformHome / viewSector), so tenant
+   pages never carry it. Selling style inspired by reference
+   storytelling pages; Orbit content, modules and identity only. All
+   simulation numbers are labelled samples. */
 function pfCheck(){return '<span class="pf-check" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M2.5 8.5 6 12 13.5 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';}
 function pfHead(badge,title,lead,dark){
   return '<div class="pf-head'+(dark?' pf-head--dark':'')+'"><span class="pf-badge">'+esc(badge)+'</span><h2>'+esc(title)+'</h2>'+(lead?'<p class="lead">'+esc(lead)+'</p>':'')+'</div>';
+}
+/* Platform hero: centred formal opening (badge, one headline for
+   establishments and entrepreneurs alike, one primary action), then the
+   live labelled simulation below it. */
+function pfHero(route){
+  var t=STR[route.lang],lang=route.lang,ar=lang==='ar';
+  return '<section class="hero pf-hero" aria-label="'+(ar?'منصة NX Orbit':'NX Orbit platform')+'"><div>'+
+    '<a class="eyebrow pf-hero-badge" href="#reputation">'+esc(t.heroEyebrow)+'</a>'+
+    '<h1>'+esc(t.heroTitleA)+' <span class="accent">'+esc(t.heroTitleB)+'</span> <span class="accent-teal">'+esc(t.heroTitleC)+'</span></h1>'+
+    '<p class="lead">'+esc(t.heroLead)+'</p>'+
+    '<div class="hero-actions"><a class="btn btn--gold pf-hero-cta" href="/app#/register">'+(ar?'ابدأ مجانًا':'Start free')+'</a>'+
+    '<a class="pf-text-link pf-hero-plans" href="#saas-plans">'+(ar?'أو قارن الباقات أولًا':'or compare plans first')+'</a></div>'+
+    '<ul class="hero-points pf-hero-points">'+
+    [t.heroPoint1,t.heroPoint2,t.heroPoint3].map(function(x){return '<li>'+pfCheck()+esc(x)+'</li>';}).join('')+
+    '</ul></div>'+heroVisual(t,lang)+'</section>';
+}
+/* Problem/solution as management questions (before/after per question). */
+function pfPain(lang){
+  var ar=lang==='ar';
+  var items=ar?[
+    ['«وين راحت طلبات أمس؟»','طلبات ضائعة بين الرسائل والمحادثات، وما تدري وش اندفع ووش باقي.','صندوق واحد: كل طلب واستفسار بمكانه وحالة دفعه ومتابعته.'],
+    ['«مين أكّد هالموعد؟»','حجوزات تتعارض ومواعيد تُنسى، والتأكيد يعتمد على ذاكرة الموظف.','توفر لحظي وتأكيد تلقائي بلا تعارض، وتذكير يوصل العميل.'],
+    ['«ليش تقييمنا نازل؟»','تقييمات قوقل تنزل شوي شوي، والشكوى الخطيرة توصلك متأخرة.','سمعة قوقل: كل تقييم قدامك، ومسودة رد باعتمادك، والخطير أولًا.'],
+    ['«كم دخلنا هالشهر؟»','الأرقام متفرقة بين منصات وملفات، وتقرير الإدارة ياخذ أسبوع.','أرقامك واضحة في لوحتك: زيارات وطلبات ودخل، لحظة بلحظة.']]
+  :[
+    ['“Where did yesterday’s orders go?”','Orders lost between chats, with no clear paid-or-pending picture.','One inbox: every order and inquiry with payment and follow-up status.'],
+    ['“Who confirmed this appointment?”','Bookings clash, times get forgotten, confirmation depends on memory.','Live availability, automatic confirmation, reminders to the customer.'],
+    ['“Why is our rating dropping?”','Google reviews slide quietly and serious complaints reach you late.','Google reputation: every review in front of you, reply drafts for your approval, critical first.'],
+    ['“What did we make this month?”','Numbers scattered across platforms and files; reports take a week.','Clear numbers in your panel: visits, orders and revenue, live.']];
+  var cards=items.map(function(x){
+    return '<article class="pf-pain-card"><h3>'+esc(x[0])+'</h3>'+
+      '<p class="pf-pain-before"><span>'+(ar?'اليوم':'Today')+'</span>'+esc(x[1])+'</p>'+
+      '<p class="pf-pain-after"><span>'+(ar?'مع Orbit':'With Orbit')+'</span>'+esc(x[2])+'</p></article>';
+  }).join('');
+  return '<section class="pf-section pf-pain" aria-label="'+(ar?'المشكلة والحل':'The problem and the fix')+'">'+
+    pfHead(ar?'من مكتب الإدارة':'From the manager’s desk',
+      ar?'شغلك ما يحتاج خمس منصات':'Your work does not need five platforms',
+      ar?'يحتاج مكانًا واحدًا يجمعه ويرتبه عنك — سواء كنت منشأة بفروع أو رائد أعمال تبدأ أول نشاطك.':'It needs one place that gathers and organises it — whether you run branches or are starting your first business.')+
+    '<div class="pf-pain-grid">'+cards+'</div></section>';
 }
 function pfSectors(lang){
   var ar=lang==='ar';
@@ -1256,33 +1327,23 @@ function pfSectors(lang){
       '<div class="pf-sim-head"><span class="pf-live"><i aria-hidden="true"></i>'+(ar?'يعمل':'Live')+'</span><span class="pf-sim-tag">'+(ar?'محاكاة توضيحية · أسماء وأرقام عينة':'Illustrative simulation · sample names & numbers')+'</span></div>'+
       '<div class="pf-rows">'+rows+'</div></div></div>';
   }).join('');
-  return '<section class="pf-section pf-dark pf-sectors" data-pf-sectors aria-label="'+(ar?'القطاعات':'Sectors')+'">'+
-    pfHead(ar?'القطاعات':'Sectors',ar?'مهما كان نشاطك، له مكانه هنا':'Whatever your activity, it fits here',ar?'اختر قطاعك وشوف شغلك وهو يتحرك قدامك.':'Pick your sector and watch the work move.',true)+
+  return '<section class="pf-section pf-dark pf-sectors" id="sectors" data-pf-sectors aria-label="'+(ar?'القطاعات':'Sectors')+'">'+
+    pfHead(ar?'قطاعك':'Your sector',ar?'لكل قطاع شغله. وOrbit يعرفه.':'Every sector has its work. Orbit knows it.',
+      ar?'اختر قطاعك وشوف شغلك وهو يتحرك قدامك — للمنشآت القائمة ولمن يبدأ نشاطه الأول.':'Pick your sector and watch the work move — for established businesses and first-time founders alike.',true)+
     '<div class="pf-chips" role="tablist" aria-label="'+(ar?'قطاعات Orbit':'Orbit sectors')+'">'+chips+'</div>'+panels+'</section>';
-}
-function pfPain(lang){
-  var ar=lang==='ar';
-  var before=ar?['طلبات ضائعة بين الرسائل والمحادثات','حجوزات تتعارض ومواعيد تُنسى','محتوى يوقف إذا انشغلت','ما تعرف كم دخلت وكم بقي عليك']
-    :['Orders lost between chats and messages','Bookings clash and times get forgotten','Content stops when you get busy','You never know what came in or is owed'];
-  var after=ar?['صندوق واحد: طلبات وحجوزات واشتراكات','توفر لحظي وتأكيد تلقائي بلا تعارض','مدونة وسوشال مجدولة تنشر عنك','أرقامك واضحة: زيارات ومبيعات ودخل']
-    :['One inbox: orders, bookings, subscriptions','Live availability, automatic confirmation','Scheduled blog and social that publish for you','Clear numbers: visits, sales, revenue'];
-  function col(title,items,cls){return '<div class="pf-pain-col '+cls+'"><h3>'+esc(title)+'</h3><ul>'+items.map(function(x){return '<li>'+(cls==='is-after'?pfCheck():'<span class="pf-cross" aria-hidden="true">×</span>')+esc(x)+'</li>';}).join('')+'</ul></div>';}
-  return '<section class="pf-section pf-pain" aria-label="'+(ar?'قبل وبعد':'Before and after')+'">'+
-    pfHead(ar?'المشكلة والحل':'The problem and the fix',ar?'شغلك ما يحتاج خمس منصات':'Your work does not need five platforms',ar?'يحتاج مكانًا واحدًا يجمعه ويرتبه عنك.':'It needs one place that gathers and organises it.')+
-    '<div class="pf-pain-grid">'+col(ar?'قبل Orbit':'Before Orbit',before,'is-before')+
-    '<span class="pf-pain-arrow" aria-hidden="true">←</span>'+col(ar?'مع Orbit':'With Orbit',after,'is-after')+'</div></section>';
 }
 function pfDesk(lang){
   var ar=lang==='ar';
-  var needs=ar?[['استفسار جديد بانتظار الرد','قبل 10 دقائق','جديد'],['طلب #1042 بانتظار الدفع','رابط دفع مرسل','يحتاجك'],['حجز الغد يحتاج تأكيدًا','9:00 ص','اليوم']]
-    :[['New inquiry awaiting reply','10 minutes ago','New'],['Order #1042 awaiting payment','Payment link sent','Needs you'],['Tomorrow booking needs confirmation','9:00 AM','Today']];
+  var needs=ar?[['تقييم قوقل جديد بانتظار اعتماد الرد','فرع العليا · قبل 10 دقائق','يحتاجك'],['طلب #1042 بانتظار الدفع','رابط دفع مرسل','اليوم'],['حجز الغد يحتاج تأكيدًا','9:00 ص','اليوم']]
+    :[['New Google review awaiting reply approval','Olaya branch · 10 minutes ago','Needs you'],['Order #1042 awaiting payment','Payment link sent','Today'],['Tomorrow booking needs confirmation','9:00 AM','Today']];
   var rows=needs.map(function(r,j){return '<div class="pf-row" style="--i:'+j+'"><span class="pf-row-tx"><b>'+esc(r[0])+'</b><small>'+esc(r[1])+'</small></span><span class="pf-pill'+(r[2]===(ar?'يحتاجك':'Needs you')?' pf-pill--danger':'')+'">'+esc(r[2])+'</span></div>';}).join('');
-  var kpis=ar?[['مبيعات الشهر','48250','ر.س'],['طلبات جديدة','126',''],['حجوزات اليوم','14','']]
-    :[['Monthly sales','48250','SAR'],['New orders','126',''],['Bookings today','14','']];
+  var kpis=ar?[['مبيعات الشهر','48250','ر.س'],['طلبات جديدة','126',''],['تقييمك في قوقل','4.6','من 5']]
+    :[['Monthly sales','48250','SAR'],['New orders','126',''],['Google rating','4.6','of 5']];
   var kpiHtml=kpis.map(function(k){return '<div class="pf-kpi"><small>'+esc(k[0])+'</small><strong><span data-sim-count="'+k[1]+'">0</span>'+(k[2]?' <em>'+esc(k[2])+'</em>':'')+'</strong></div>';}).join('');
   var typed=ar?'صباح الخير. عندك 3 أشياء تحتاجك اليوم، والباقي ماشي لحاله.':'Good morning. Three things need you today; the rest runs itself.';
   return '<section class="pf-section pf-desk" aria-label="'+(ar?'شاشة الإدارة':'Management screen')+'">'+
-    pfHead(ar?'لوحتك':'Your panel',ar?'تفتح لوحتك وتعرف وش يحتاجك':'Open your panel and see what needs you',ar?'أرقام كبيرة واضحة، وقائمة قصيرة بالأهم أولًا.':'Big clear numbers, and a short list with the important first.')+
+    pfHead(ar?'شاشة الإدارة':'The management screen',ar?'كل نشاطك. كل أرقامه. في شاشة وحدة.':'Your whole business. All its numbers. One screen.',
+      ar?'تفتح لوحتك الصبح وتعرف وش ممتاز ووش يحتاجك اليوم — فرعًا كان أو نشاطًا واحدًا.':'Open your panel in the morning and see what is thriving and what needs you today — branches or a single business.')+
     '<div class="pf-sim-card" data-pf-desk role="group" aria-label="'+(ar?'محاكاة توضيحية للوحة':'Illustrative panel simulation')+'">'+
     '<div class="pf-sim-head"><span class="pf-live"><i aria-hidden="true"></i>'+(ar?'يعمل':'Live')+'</span><span class="pf-sim-tag">'+(ar?'محاكاة توضيحية · أرقام عينة':'Illustrative simulation · sample numbers')+'</span></div>'+
     '<p class="pf-typed" data-pf-typed data-text="'+esc(typed)+'">'+esc(typed)+'</p>'+
@@ -1291,100 +1352,34 @@ function pfDesk(lang){
     '<div class="pf-bars" aria-hidden="true">'+[42,58,48,70,62,88].map(function(h,j){return '<span class="pf-bar'+(j===5?' is-peak':'')+'"><i style="--h:'+h+'%"></i></span>';}).join('')+'</div>'+
     '</div></section>';
 }
-function pfControl(lang){
+/* Modules: numbered, alternating, one live labelled simulation each.
+   Includes the Google reputation module (id=reputation). */
+function pfModules(lang){
   var ar=lang==='ar';
-  var toggles=ar?[['تأكيد الحجوزات تلقائيًا','الموعد يتأكد لحاله فور الحجز',true],['نشر المحتوى المجدول','مدونة وسوشال بمواعيدها',true],['تنبيه عند كل طلب جديد','يوصلك فور وصوله',false]]
-    :[['Auto-confirm bookings','Confirmed the moment it is booked',true],['Publish scheduled content','Blog and social on schedule',true],['Alert on every new order','The moment it arrives',false]];
-  var rows=toggles.map(function(x){return '<div class="pf-row"><span class="pf-row-tx"><b>'+esc(x[0])+'</b><small>'+esc(x[1])+'</small></span><span data-pf-toggle>'+simSwitch(x[2],x[0])+'</span></div>';}).join('');
-  var pts=ar?['كل مفتاح بيدك، تشغّله وتوقفه متى بغيت','لا نشر ولا إرسال بدون قاعدة أنت حاطها','ترجع لأي إعداد وتغيّره في ثوانٍ']
-    :['Every switch is yours to turn on or off','Nothing publishes without a rule you set','Change any setting in seconds'];
-  return '<section class="pf-section pf-dark pf-control" aria-label="'+(ar?'التحكم':'Control')+'">'+
-    pfHead(ar?'التحكم':'Control',ar?'الأتمتة تشتغل، والقرار لك':'Automation runs, the decision is yours',ar?'جرّب المفاتيح بنفسك — هذي محاكاة توضيحية.':'Try the switches yourself — illustrative simulation.',true)+
-    '<div class="pf-split"><ul class="pf-points pf-points--dark">'+pts.map(function(x){return '<li>'+pfCheck()+esc(x)+'</li>';}).join('')+'</ul>'+
-    '<div class="pf-sim-card pf-sim-card--dark" role="group" aria-label="'+(ar?'محاكاة مفاتيح التحكم':'Control switches simulation')+'">'+
-    '<div class="pf-sim-head"><span class="pf-live"><i aria-hidden="true"></i>'+(ar?'يعمل':'Live')+'</span><span class="pf-sim-tag">'+(ar?'محاكاة توضيحية':'Illustrative simulation')+'</span></div>'+
-    '<div class="pf-rows">'+rows+'</div><p class="pf-control-note" data-pf-control-note>'+(ar?'مفعّل: 2 من 3':'On: 2 of 3')+'</p></div></div></section>';
-}
-function pfRules(lang){
-  var ar=lang==='ar';
-  var rules=ar?[['الاعتماد قبل النشر','المحتوى والردود ما تطلع إلا بعد موافقتك'],['الدفع قبل التنفيذ','الطلب ما يبدأ إلا بعد دفع مؤكد'],['العمولة عند التحصيل','عمولة المسوق تنحسب عند الدفع المؤكد فقط']]
-    :[['Approval before publishing','Content and replies go out only after your OK'],['Payment before fulfilment','Work starts only after confirmed payment'],['Commission on collection','Affiliate commission counts on collected payment only']];
-  var cards=rules.map(function(r,i){return '<article class="pf-rule"><span class="pf-rule-num" aria-hidden="true">0'+(i+1)+'</span><h3>'+esc(r[0])+'</h3><p>'+esc(r[1])+'</p></article>';}).join('');
-  return '<section class="pf-section pf-rules" aria-label="'+(ar?'قواعد واعتماد':'Rules and approval')+'">'+
-    pfHead(ar?'قواعد واضحة':'Clear rules',ar?'قواعد تحميك قبل ما تحمي المنصة':'Rules that protect you first',ar?'ثلاث قواعد ثابتة في كل وحدة من وحدات Orbit.':'Three fixed rules across every Orbit module.')+
-    '<div class="pf-rules-grid">'+cards+'</div>'+
-    '<div class="pf-stamp-row"><button type="button" class="pf-stamp-btn" data-pf-stamp>'+(ar?'جرّب: اعتمد مسودة':'Try it: approve a draft')+'</button>'+
-    '<span class="pf-stamp" data-pf-stamp-mark hidden>'+(ar?'معتمد ✓':'Approved ✓')+'</span>'+
-    '<span class="pf-stamp-note">'+(ar?'محاكاة توضيحية لخطوة الاعتماد':'Illustrative approval step')+'</span></div></section>';
-}
-function pfCalc(lang){
-  var ar=lang==='ar';
-  return '<section class="pf-section pf-calc" aria-label="'+(ar?'حاسبة تقديرية':'Estimate calculator')+'">'+
-    pfHead(ar?'الأسعار':'Pricing',ar?'احسبها على حجمك قبل ما تسجل':'Size it to your business before you register',ar?'حاسبة تقديرية بأرقام عينة توضيحية، ليست عرض سعر. الباقات الفعلية تحتها كما هي معلنة.':'An estimate with illustrative sample numbers, not a quote. Actual published plans follow below.')+
-    '<div class="pf-calc-card" data-pf-calc>'+
-    '<label class="pf-calc-field"><span>'+(ar?'عدد الفروع أو الصفحات':'Branches or pages')+': <b data-pf-calc-branches-out>1</b></span>'+
-    '<input type="range" min="1" max="20" step="1" value="1" data-pf-calc-branches></label>'+
-    '<label class="pf-calc-field"><span>'+(ar?'طلبات وحجوزات بالشهر تقريبًا':'Orders & bookings per month')+': <b data-pf-calc-orders-out>50</b></span>'+
-    '<input type="range" min="0" max="1000" step="10" value="50" data-pf-calc-orders></label>'+
-    '<div class="pf-calc-result"><small>'+(ar?'تقدير عينة شهري':'Sample monthly estimate')+'</small>'+
-    '<strong><span data-pf-calc-total>99</span> '+(ar?'ر.س':'SAR')+'</strong>'+
-    '<span data-pf-calc-note>'+(ar?'أرقام عينة توضيحية فقط':'Illustrative sample numbers only')+'</span></div>'+
-    '<a class="btn btn--gold" href="#saas-plans">'+(ar?'شوف الباقات المعلنة':'See published plans')+'</a>'+
-    '</div></section>';
-}
-function pfPaths(lang){
-  var ar=lang==='ar';
-  var paths=ar?[['نشاط واحد','ابدأ مجانًا بصفحتك وطلباتك من أول يوم.','/app#/register','ابدأ مجانًا'],
-    ['عندك فروع','قارن الباقات واختر اللي يناسب حجمك.','#saas-plans','شوف الباقات'],
-    ['حجم كبير أو احتياج خاص','كلمنا ونرتبها معك على مقاسك.',(ar?'':'/en')+'/inquiry','استفسار سريع']]
-    :[['One business','Start free with your page and orders from day one.','/app#/register','Start free'],
-    ['You have branches','Compare plans and pick your size.','#saas-plans','See plans'],
-    ['Large or special needs','Talk to us and we will size it with you.','/en/inquiry','Quick inquiry']];
-  return '<section class="pf-section pf-paths" aria-label="'+(ar?'ابدأ على حجمك':'Start at your size')+'">'+
-    pfHead(ar?'البداية':'Getting started',ar?'اختر طريقك على حجمك':'Pick your path by size','')+
-    '<div class="pf-paths-grid">'+paths.map(function(x){return '<article class="pf-path"><h3>'+esc(x[0])+'</h3><p>'+esc(x[1])+'</p><a class="btn btn--gold" href="'+esc(x[2])+'"'+(x[2].indexOf('/inquiry')>-1?' data-nav':'')+'>'+esc(x[3])+'</a></article>';}).join('')+'</div></section>';
-}
-
-function zidSections(lang,sectorKey){
-  var ar=lang==='ar';
-  var benefits=ar?[
-    ['globe','صفحة باسمك','رابطك الخاص orbit.nx.sa/اسمك بهويتك وألوانك، ودومينك الخاص متى ما بغيت.'],
-    ['receipt','طلبات وحجوزات','استقبل الطلبات والحجوزات والاشتراكات في صندوق واحد منظم.'],
-    ['pen','محتوى مؤتمت','مدونة ومنشورات سوشال مجدولة تنشر عنك باستمرار.'],
-    ['bot','مساعد ذكاء','اربط مساعدك عبر MCP يكتب وينشر ويدير معك.']]:[
-    ['globe','Your own page','Your link orbit.nx.sa/you in your identity and colours, custom domain anytime.'],
-    ['receipt','Orders & bookings','Orders, bookings and subscriptions in one organised inbox.'],
-    ['pen','Automated content','Scheduled blog and social posts that publish for you.'],
-    ['bot','AI assistant','Connect your assistant over MCP to write, publish and manage.']];
   var feats=ar?[
     ['الطلبات والاستفسارات','كل طلب يصلك بمكانه، تعرف دفع أو لا، وتتابعه لين يخلص — بدون ما يضيع بين الرسائل.',['حالة دفع واضحة','تحويل الاستفسار لرابط دفع','متابعة تنفيذ خطوة بخطوة']],
-    ['الحجوزات','عميلك يحجز بنفسه، والموعد يتأكد لحاله، وانت ما تشيل هم التعارض.',['توفر لحظي بلا تعارض','سعة وفترات ومواعيد عمل','حالات حضور وإلغاء']],
+    ['الحجوزات','عميلك يحجز بنفسه، والموعد يتأكد لحاله، وانت ما تشيل هم التعارض.',['توفر لحظي بلا تعارض','فروع وسعة وفترات عمل','عربون وتذكير وسياسة إلغاء']],
     ['الاشتراكات والباقات','بيع اشتراكات شهرية بباقات واضحة وتجديد ومتابعة من لوحتك.',['باقات بسعر معلن','تجديد ومهلة دفع','سجل فوترة كامل']],
-    ['المدونة','مقالات تنشر عنك بمواعيدها، وتجيب لك عملاء من البحث وانت نايم.',['نشر مجدول','عربي وإنجليزي','تهيئة لمحركات البحث']],
+    ['سمعة قوقل','تقييمات نشاطك في قوقل قدامك أول بأول: مسودة رد جاهزة باعتمادك، وتحليل شكاوى يوريك وش تصلّح، ومنشورات وملف نشاطك من لوحتك.',['ردود باعتمادك قبل النشر','شكاوى مصنفة والخطير أولًا','منشورات قوقل وملف النشاط']],
+    ['المدونة','مقالات تنشر عنك بمواعيدها، وتجيب لك عملاء من البحث وانت نايم.',['نشر مجدول باعتمادك','عربي وإنجليزي','تهيئة لمحركات البحث']],
     ['السوشال ميديا','خطط منشوراتك مرة، وخليها تنزل بوقتها كل يوم.',['تقويم محتوى','جدولة منشورات','مكتبة صور ومقاطع']],
     ['العملاء والمحتملون','كل عميل ومحتمل محفوظ ببياناته وطلباته، بدون تكرار.',['ملف عميل موحد','منع التكرار','متابعة الفرص']],
-    ['الإحصائيات','تعرف كم زارك وكم اشترى وكم دخلت — أرقام حقيقية مو تخمين.',['زيارات ومبيعات','قمع تحويل','تقارير ١٤ يومًا']],
+    ['الإحصائيات','تعرف كم زارك وكم اشترى وكم دخلت — أرقام حقيقية مو تخمين.',['زيارات ومبيعات','قمع تحويل','تقارير دورية']],
     ['شركاء التسويق','روابط تتبع وعمولات للمسوقين تنحسب عند الدفع المؤكد فقط.',['رابط تتبع خاص','عمولة عند التحصيل','محفظة وعقد إلكتروني']],
-    ['الدومين الخاص','اربط دومينك الخاص بصفحتك مع تحقق آمن، وخلّ اسمك هو العنوان.',['تحقق DNS آمن','شهادة تلقائية','بريد نشاطك']]]:[
+    ['الدومين الخاص','اربط دومينك الخاص بصفحتك مع تحقق آمن، وخلّ اسمك هو العنوان.',['تحقق DNS آمن','شهادة تلقائية','بريد نشاطك']]]
+  :[
     ['Orders & inquiries','Every order and inquiry in one inbox with payment and fulfilment status.',['Clear payment status','Inquiry to payment link','Step-by-step fulfilment']],
-    ['Bookings','Live availability with no double-booking, confirmation and attendance.',['Real-time availability','Capacity and hours','Attendance states']],
+    ['Bookings','Live availability with no double-booking, confirmation and attendance.',['Real-time availability','Branches, capacity and hours','Deposit, reminders, cancellation policy']],
     ['Subscriptions','Sell monthly plans with renewal and billing history.',['Published prices','Renewal and grace','Full billing record']],
-    ['Blog','Your blog on your page, scheduled posts that grow search visibility.',['Scheduled publishing','Arabic and English','SEO ready']],
+    ['Google reputation','Your Google reviews in front of you as they land: reply drafts for your approval, complaint analysis showing what to fix, and Google posts and profile from your panel.',['Replies approved by you before publishing','Complaints classified, critical first','Google posts and business profile']],
+    ['Blog','Your blog on your page, scheduled posts that grow search visibility.',['Scheduled publishing with your approval','Arabic and English','SEO ready']],
     ['Social media','One content calendar to plan and schedule your posts.',['Content calendar','Post scheduling','Media library']],
     ['Customers & leads','Every customer saved with their orders, deduplicated.',['Unified profile','No duplicates','Opportunity tracking']],
-    ['Analytics','Your real numbers: visits, orders, revenue and bookings.',['Visits and sales','Conversion funnel','14-day reports']],
+    ['Analytics','Your real numbers: visits, orders, revenue and bookings.',['Visits and sales','Conversion funnel','Periodic reports']],
     ['Affiliates','Tracked links and commissions paid only on collected payment.',['Tracked links','Commission on collection','Wallet and e-contract']],
     ['Custom domain','Connect your own domain with secure verification.',['Secure DNS check','Automatic certificate','Your brand address']]];
-  var icons=['receipt','calendar','refresh','pen','phone','users','chart','share','globe'];
-  var steps=ar?[['edit','سجّل حسابك','بريدك وكلمة مرورك في دقيقة.'],['link','اختر اسمك','رابط صفحتك orbit.nx.sa/اسمك.'],['palette','صمّم واجهتك','ألوانك وشعارك وأقسامك بنفسك.'],['rocket','استقبل طلباتك','طلبات وحجوزات ومدفوعات من أول يوم.']]:
-    [['edit','Register','Email and password in a minute.'],['link','Pick your name','Your page orbit.nx.sa/you.'],['palette','Design your page','Your colours, logo and sections.'],['rocket','Take orders','Orders, bookings and payments from day one.']];
-  var aud=ar?[['briefcase','الخدمات','موقعك وطلباتك وحجوزات استشاراتك في مكان واحد.','services'],['bag','المتاجر','منتجاتك وطلباتك وشحنك ومدفوعاتك منظمة.','stores'],['heart','العيادات والحجوزات','مواعيد وحجوزات وتأكيدات بدون تعارض.','clinics'],['refresh','الاشتراكات','باقات تتجدد وعميل يدير اشتراكه بنفسه.','subscriptions']]:
-    [['briefcase','Services','Your site, orders and consultation bookings in one place.','services'],['bag','Stores','Products, orders, shipping and payments organised.','stores'],['heart','Clinics & bookings','Appointments and confirmations with no clashes.','clinics'],['refresh','Subscriptions','Renewing plans clients manage themselves.','subscriptions']];
+  var icons=['receipt','calendar','refresh','star','pen','phone','users','chart','share','globe'];
   function featMock(i){
-    /* Distinct illustrative visual per module (not one repeated box):
-       order progress, selectable slots, plan switch, article queue,
-       content week, customer stack, animated bars, tracked link, domain
-       check. Interactive bits are wired in modern.js. */
     var note=ar?'محاكاة توضيحية للواجهة':'Illustrative interface mockup';
     var head='<div class="fm-head"><span class="fm-ico" aria-hidden="true">'+ico(icons[i])+'</span><b>'+esc(feats[i][0])+'</b><span class="fm-live" aria-hidden="true"></span></div>';
     var body='';
@@ -1405,26 +1400,32 @@ function zidSections(lang,sectorKey){
         '<span data-fm-switch>'+simSwitch(true,ar?'التجديد التلقائي':'Auto-renew')+'</span></div>'+
         '<div class="fm-progress" aria-hidden="true"><i style="--w:80%"></i></div><p class="fm-caption">'+(ar?'24 يومًا متبقيًا في الدورة':'24 days left in this cycle')+'</p>';
     }else if(i===3){
+      body=mockRows(ar?[['★','تقييم جديد — فرع العليا','★★★★☆ · قبل 10 دقائق','يحتاجك','amber'],['ش','أكثر الشكاوى: وقت الانتظار','18 مرة في 30 يومًا','تحليل','violet']]
+                      :[['★','New review — Olaya branch','★★★★☆ · 10 minutes ago','Needs you','amber'],['C','Top complaint: waiting time','18 times in 30 days','Analysis','violet']])+
+        '<p class="fm-caption">'+(ar?'مسودة الرد جاهزة — ما تنشر إلا باعتمادك':'Reply draft ready — never published without your approval')+'</p>'+
+        '<div class="pf-stamp-row pf-stamp-row--mock"><button type="button" class="pf-stamp-btn" data-pf-stamp>'+(ar?'جرّب: اعتمد الرد':'Try it: approve the reply')+'</button>'+
+        '<span class="pf-stamp" data-pf-stamp-mark hidden>'+(ar?'معتمد ✓':'Approved ✓')+'</span></div>';
+    }else if(i===4){
       body=mockRows(ar?[['م','كيف تزيد طلباتك؟','نُشر الاثنين','منشور',''],['م','دليل الحجوزات الكامل','يُنشر الجمعة','مجدول','violet'],['م','أخطاء صفحات الأعمال','مسودة','مسودة','amber']]
                       :[['A','Grow your orders','Published Monday','Live',''],['A','The complete booking guide','Publishes Friday','Scheduled','violet'],['A','Business page mistakes','Draft','Draft','amber']])+
         '<p class="fm-caption">'+(ar?'عربي وإنجليزي · مهيأ لمحركات البحث':'Arabic + English · SEO ready')+'</p>';
-    }else if(i===4){
+    }else if(i===5){
       var days=ar?['سبت','أحد','اثنين','ثلاثاء','أربعاء','خميس','جمعة']:['Sat','Sun','Mon','Tue','Wed','Thu','Fri'];
       var filled=[1,0,1,1,0,1,0];
       body='<div class="fm-week" role="group" aria-label="'+(ar?'تقويم محتوى توضيحي':'Illustrative content calendar')+'">'+
         days.map(function(d,j){return '<button type="button" class="fm-day'+(filled[j]?' is-on':'')+'" data-fm-day aria-pressed="'+!!filled[j]+'" aria-label="'+esc(d)+'"><small>'+esc(d)+'</small><i aria-hidden="true"></i></button>';}).join('')+'</div>'+
         '<p class="fm-caption" data-fm-week-count>'+(ar?'4 منشورات مجدولة هذا الأسبوع':'4 posts scheduled this week')+'</p>';
-    }else if(i===5){
+    }else if(i===6){
       body='<div class="fm-avatars" aria-hidden="true">'+['س','ن','ع','م','+'].map(function(x){return '<span>'+x+'</span>';}).join('')+
         '<b>'+(ar?'248 عميلًا محفوظًا':'248 saved customers')+'</b></div>'+
         mockRows(ar?[['س','سارة العتيبي','3 طلبات · آخرها اليوم','عميلة',''],['ن','نورة القحطاني','حجز قادم الخميس','محتملة','violet']]
                     :[['S','Sara Alotaibi','3 orders · latest today','Customer',''],['N','Noura Alqahtani','Booking on Thursday','Lead','violet']]);
-    }else if(i===6){
+    }else if(i===7){
       body='<div class="fm-kpis"><div><small>'+(ar?'زيارات':'Visits')+'</small><strong data-sim-count="12480">0</strong></div>'+
         '<div><small>'+(ar?'طلبات':'Orders')+'</small><strong data-sim-count="326">0</strong></div>'+
         '<div><small>'+(ar?'التحويل':'Conversion')+'</small><strong>2.6%</strong></div></div>'+
         '<div class="sim-chart fm-chart" aria-hidden="true">'+[38,52,44,66,58,80,72,94].map(function(h,j){return '<span class="sim-bar'+(j===7?' is-peak':'')+'"><i style="--h:'+h+'%"></i></span>';}).join('')+'</div>';
-    }else if(i===7){
+    }else if(i===8){
       body='<div class="fm-link" dir="ltr"><span>orbit.nx.sa/r/sara</span><span class="mock-pill">'+(ar?'رابط تتبع':'Tracked')+'</span></div>'+
         mockRows(ar?[['ر','عمولات هذا الشهر','عند الدفع المؤكد فقط','1,240 ر.س','']]:[['C','Commission this month','On collected payment only','SAR 1,240','']])+
         '<div class="fm-progress" aria-hidden="true"><i style="--w:72%"></i></div><p class="fm-caption">'+(ar?'15% عمولة · إسناد 90 يومًا':'15% commission · 90-day attribution')+'</p>';
@@ -1436,31 +1437,154 @@ function zidSections(lang,sectorKey){
     return '<div class="mock fm" role="group" aria-label="'+esc(feats[i][0])+' — '+esc(note)+'">'+head+
       '<div class="fm-body">'+body+'</div><p class="mock-note">'+esc(note)+'</p></div>';
   }
-  var h='';
-  h+=pfSectors(lang)+pfPain(lang)+pfDesk(lang);
-  h+='<section class="section pf-benefits" aria-label="'+(ar?'المزايا':'Benefits')+'"><div class="section-head"><span class="eyebrow">'+(ar?'ليش Orbit؟':'Why Orbit?')+'</span><h2>'+(ar?'كل شغلك في مكان واحد':'Your whole business in one place')+'</h2><p class="lead">'+(ar?'بدون خمس منصات وخمس فواتير.':'No scattered tools, no five subscriptions.')+'</p></div>';
-  h+='<div class="z-benefits">'+benefits.map(function(b){return '<article class="z-benefit"><div class="z-ico" aria-hidden="true">'+ico(b[0])+'</div><h3>'+esc(b[1])+'</h3><p>'+esc(b[2])+'</p></article>';}).join('')+'</div>';
-  h+='<div class="z-wide"><div class="mock fm fm--wide" role="group" aria-label="'+(ar?'محاكاة توضيحية للواجهة':'Illustrative interface mockup')+'">'+
-     '<div class="fm-head"><span class="fm-ico" aria-hidden="true">'+ico('globe')+'</span><b dir="ltr">orbit.nx.sa/yourname</b><span class="fm-live" aria-hidden="true"></span></div>'+
-     '<div class="mock-body fm-wide-body"><div class="sim-rows">'+mockRows(ar?[['ص','صفحتك منشورة','orbit.nx.sa/اسمك','حية',''],['م','مقال مجدول غدًا','المدونة','مجدول','violet'],['ر','رابط دفع مرسل','طلب #1042','بانتظار الدفع','amber']]
-       :[['P','Your page is live','orbit.nx.sa/you','Live',''],['B','Post scheduled tomorrow','Blog','Scheduled','violet'],['L','Payment link sent','Order #1042','Awaiting payment','amber']])+'</div>'+
-     '<div><div class="fm-kpis"><div><small>'+(ar?'مبيعات الشهر':'Monthly sales')+'</small><strong data-sim-count="48250">0</strong></div>'+
-     '<div><small>'+(ar?'النمو':'Growth')+'</small><strong>+18%</strong></div></div>'+
-     '<div class="sim-chart fm-chart" aria-hidden="true">'+[35,52,44,66,58,80,72,92,84,100].map(function(x,j){return '<span class="sim-bar'+(j===9?' is-peak':'')+'"><i style="--h:'+x+'%"></i></span>';}).join('')+'</div></div>'+
-     '</div></div><p class="mock-note">'+(ar?'محاكاة توضيحية للواجهة':'Illustrative interface mockup')+'</p></div></section>';
-  h+='<div class="z-pay" aria-label="'+(ar?'وسائل الدفع':'Payment methods')+'"><p>'+(ar?'استقبل مدفوعاتك عبر':'Accept payments via')+'</p>'+
-     ['Tap','مدى','Visa','Mastercard','Apple Pay','STC Pay'].map(function(x){return '<span>'+esc(x)+'</span>';}).join('')+'</div>';
-  h+='<section class="section pf-modules"><div class="section-head"><span class="eyebrow">'+(ar?'الوحدات':'Modules')+'</span><h2>'+(ar?'كل اللي تحتاجه، جاهز':'Every module built for your work')+'</h2></div><div class="z-features">'+
-     feats.map(function(f,i){return '<article class="z-feature"><div class="z-feature-text"><div class="z-num" aria-hidden="true">'+String(i+1).padStart(2,'0')+'</div><h3><span class="z-feat-ico" aria-hidden="true">'+ico(icons[i])+'</span>'+esc(f[0])+'</h3><p>'+esc(f[1])+'</p><ul>'+f[2].map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ul></div>'+featMock(i)+'</article>';}).join('')+'</div></section>';
-  h+=pfControl(lang)+pfRules(lang);
-  h+='<section class="section pf-steps-sec"><div class="section-head"><span class="eyebrow">'+(ar?'البداية':'Getting started')+'</span><h2>'+(ar?'ابدأ في أربع خطوات':'Start in four steps')+'</h2></div><div class="z-steps">'+
-     steps.map(function(st){return '<article class="z-step"><div class="z-ico" aria-hidden="true">'+ico(st[0])+'</div><h3>'+esc(st[1])+'</h3><p>'+esc(st[2])+'</p></article>';}).join('')+'</div></section>';
-  h+='<section class="section"><div class="section-head"><span class="eyebrow">'+(ar?'لمن Orbit؟':'Who is Orbit for?')+'</span><h2>'+(ar?'مهما كان نشاطك':'Whatever your activity')+'</h2></div><div class="z-audience">'+
-     aud.map(function(a){return '<a class="z-aud" href="'+(ar?'':'/en')+'/solutions/'+a[3]+'" data-nav style="text-decoration:none;color:inherit"><div class="z-aud-visual" aria-hidden="true">'+ico(a[0])+'</div><div class="z-aud-body"><h3>'+esc(a[1])+'</h3><p>'+esc(a[2])+'</p></div></a>';}).join('')+'</div></section>';
-  h+=pfCalc(lang)+pfPaths(lang);
+  var h='<section class="pf-section pf-modules" id="modules" aria-label="'+(ar?'الوحدات':'Modules')+'">'+
+    pfHead(ar?'الوحدات':'Modules',ar?'كل اللي تحتاجه، جاهز':'Everything you need, ready',
+      ar?'وحدات تشغّلها على حجمك: تبدأ بواحدة وتضيف الباقي متى كبرت، وكلها من لوحة واحدة.':'Modules you switch on at your size: start with one, add the rest as you grow, all from one panel.')+
+    '<div class="z-features">'+
+    feats.map(function(f,i){
+      return '<article class="z-feature"'+(i===3?' id="reputation"':'')+'><div class="z-feature-text"><div class="z-num" aria-hidden="true">'+String(i+1).padStart(2,'0')+'</div><h3><span class="z-feat-ico" aria-hidden="true">'+ico(icons[i])+'</span>'+esc(f[0])+'</h3><p>'+esc(f[1])+'</p><ul>'+f[2].map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ul></div>'+featMock(i)+'</article>';
+    }).join('')+'</div>'+
+    '<div class="z-pay" aria-label="'+(ar?'وسائل الدفع':'Payment methods')+'"><p>'+(ar?'استقبل مدفوعاتك عبر':'Accept payments via')+'</p>'+
+    ['Tap','مدى','Visa','Mastercard','Apple Pay','STC Pay'].map(function(x){return '<span>'+esc(x)+'</span>';}).join('')+'</div></section>';
   return h;
 }
-
+function pfControl(lang){
+  var ar=lang==='ar';
+  var toggles=ar?[['تأكيد الحجوزات تلقائيًا','الموعد يتأكد لحاله فور الحجز',true],['نشر المحتوى المجدول','مدونة وسوشال بمواعيدها وباعتمادك',true],['الرد التلقائي على تقييمات قوقل','موقف افتراضيًا: الرد باعتمادك أولًا',false]]
+    :[['Auto-confirm bookings','Confirmed the moment it is booked',true],['Publish scheduled content','Blog and social on schedule, with your approval',true],['Auto-reply to Google reviews','Off by default: your approval comes first',false]];
+  var rows=toggles.map(function(x){return '<div class="pf-row"><span class="pf-row-tx"><b>'+esc(x[0])+'</b><small>'+esc(x[1])+'</small></span><span data-pf-toggle>'+simSwitch(x[2],x[0])+'</span></div>';}).join('');
+  var pts=ar?['صلاحيات حسب الدور والفرع: كل شخص يشوف شغله بس','كل خطوة محفوظة باسم صاحبها ووقتها','تغيير واحد يطبق على كل فروعك بخطوة وحدة','كل مفتاح بيدك، تشغّله وتوقفه متى بغيت']
+    :['Permissions by role and branch: everyone sees only their work','Every step saved with its owner and time','One change applies to all your branches in a single step','Every switch is yours to turn on or off'];
+  return '<section class="pf-section pf-dark pf-control" aria-label="'+(ar?'التحكم':'Control')+'">'+
+    pfHead(ar?'التحكم':'Control',ar?'الإدارة تحدد القواعد. والشغل يمشي.':'Management sets the rules. The work runs.',
+      ar?'الأتمتة تشتغل، والقرار لك. جرّب المفاتيح بنفسك — هذي محاكاة توضيحية.':'Automation runs, the decision is yours. Try the switches — illustrative simulation.',true)+
+    '<div class="pf-split"><ul class="pf-points pf-points--dark">'+pts.map(function(x){return '<li>'+pfCheck()+esc(x)+'</li>';}).join('')+'</ul>'+
+    '<div class="pf-sim-card pf-sim-card--dark" role="group" aria-label="'+(ar?'محاكاة مفاتيح التحكم':'Control switches simulation')+'">'+
+    '<div class="pf-sim-head"><span class="pf-live"><i aria-hidden="true"></i>'+(ar?'يعمل':'Live')+'</span><span class="pf-sim-tag">'+(ar?'محاكاة توضيحية':'Illustrative simulation')+'</span></div>'+
+    '<div class="pf-rows">'+rows+'</div><p class="pf-control-note" data-pf-control-note>'+(ar?'مفعّل: 2 من 3':'On: 2 of 3')+'</p></div></div></section>';
+}
+function pfRules(lang){
+  var ar=lang==='ar';
+  var rules=ar?[['الاعتماد قبل النشر','المحتوى وردود التقييمات ما تطلع إلا بعد موافقتك'],['الدفع قبل التنفيذ','الطلب ما يبدأ إلا بعد دفع مؤكد'],['العمولة عند التحصيل','عمولة المسوق تنحسب عند الدفع المؤكد فقط']]
+    :[['Approval before publishing','Content and review replies go out only after your OK'],['Payment before fulfilment','Work starts only after confirmed payment'],['Commission on collection','Affiliate commission counts on collected payment only']];
+  var cards=rules.map(function(r,i){return '<article class="pf-rule"><span class="pf-rule-num" aria-hidden="true">0'+(i+1)+'</span><h3>'+esc(r[0])+'</h3><p>'+esc(r[1])+'</p></article>';}).join('');
+  return '<section class="pf-section pf-rules" aria-label="'+(ar?'قواعد واعتماد':'Rules and approval')+'">'+
+    pfHead(ar?'قواعد واضحة':'Clear rules',ar?'يتكلم باسم نشاطك، وما يطلع عن قواعدك':'It speaks for your business, never outside your rules',
+      ar?'ثلاث قواعد ثابتة في كل وحدة من وحدات Orbit، للمنشأة ولرائد الأعمال على حد سواء.':'Three fixed rules across every Orbit module, for establishments and entrepreneurs alike.')+
+    '<div class="pf-rules-grid">'+cards+'</div>'+
+    '<div class="pf-stamp-row"><button type="button" class="pf-stamp-btn" data-pf-stamp>'+(ar?'جرّب: اعتمد مسودة':'Try it: approve a draft')+'</button>'+
+    '<span class="pf-stamp" data-pf-stamp-mark hidden>'+(ar?'معتمد ✓':'Approved ✓')+'</span>'+
+    '<span class="pf-stamp-note">'+(ar?'محاكاة توضيحية لخطوة الاعتماد':'Illustrative approval step')+'</span></div></section>';
+}
+function pfSteps(lang){
+  var ar=lang==='ar';
+  var steps=ar?[['edit','سجّل حسابك','بريدك وكلمة مرورك في دقيقة، بدون مشروع تقني.'],['link','اختر اسمك','رابط صفحتك orbit.nx.sa/اسمك، ودومينك الخاص متى بغيت.'],['palette','صمّم واجهتك','ألوانك وشعارك وأقسامك بنفسك، وفعّل وحداتك.'],['rocket','استقبل وشغّل','طلبات وحجوزات ومدفوعات وتقييمات من أول يوم.']]
+    :[['edit','Register','Email and password in a minute, no tech project.'],['link','Pick your name','Your page orbit.nx.sa/you, custom domain anytime.'],['palette','Design your page','Your colours, logo and sections; switch modules on.'],['rocket','Take orders and run','Orders, bookings, payments and reviews from day one.']];
+  return '<section class="pf-section pf-steps-sec" aria-label="'+(ar?'خطوات البداية':'Getting started')+'">'+
+    pfHead(ar?'التشغيل':'Getting started',ar?'نشاطك يشتغل في نفس اليوم':'Your business runs the same day',
+      ar?'أربع خطوات، بدون ملفات إكسل وبدون انتظار مبرمج.':'Four steps, no spreadsheets and no waiting on a developer.')+
+    '<div class="z-steps">'+steps.map(function(st,i){
+      return '<article class="z-step"><div class="pf-step-num" aria-hidden="true">'+(i+1)+'</div><div class="z-ico" aria-hidden="true">'+ico(st[0])+'</div><h3>'+esc(st[1])+'</h3><p>'+esc(st[2])+'</p></article>';
+    }).join('')+'</div></section>';
+}
+function pfCalc(lang){
+  var ar=lang==='ar';
+  return '<section class="pf-section pf-calc" aria-label="'+(ar?'حاسبة تقديرية':'Estimate calculator')+'">'+
+    pfHead(ar?'الأسعار':'Pricing',ar?'احسبها على حجمك قبل ما تسجل':'Size it to your business before you register',
+      ar?'حاسبة تقديرية بأرقام عينة توضيحية، ليست عرض سعر. الباقات الفعلية تحتها كما هي معلنة.':'An estimate with illustrative sample numbers, not a quote. Actual published plans follow below.')+
+    '<div class="pf-calc-card" data-pf-calc>'+
+    '<label class="pf-calc-field"><span>'+(ar?'عدد الفروع أو الصفحات':'Branches or pages')+': <b data-pf-calc-branches-out>1</b></span>'+
+    '<input type="range" min="1" max="20" step="1" value="1" data-pf-calc-branches></label>'+
+    '<label class="pf-calc-field"><span>'+(ar?'طلبات وحجوزات بالشهر تقريبًا':'Orders & bookings per month')+': <b data-pf-calc-orders-out>50</b></span>'+
+    '<input type="range" min="0" max="1000" step="10" value="50" data-pf-calc-orders></label>'+
+    '<div class="pf-calc-result"><small>'+(ar?'تقدير عينة شهري':'Sample monthly estimate')+'</small>'+
+    '<strong><span data-pf-calc-total>99</span> '+(ar?'ر.س':'SAR')+'</strong>'+
+    '<span data-pf-calc-note>'+(ar?'أرقام عينة توضيحية فقط':'Illustrative sample numbers only')+'</span></div>'+
+    '<a class="btn btn--gold" href="#saas-plans">'+(ar?'شوف الباقات المعلنة':'See published plans')+'</a>'+
+    '</div></section>';
+}
+/* Platform plans: published demo-labelled plans, loaded live. The section
+   is removed gracefully when no plan is published. */
+function pfPlans(lang){
+  var t=STR[lang];
+  return '<section class="pf-section pf-plans-sec" id="saas-plans" aria-labelledby="saas-plans-title">'+
+    pfHead(t.saasEyebrow,t.saasTitle,t.saasLead)+
+    '<div data-saas-plans-region><div class="skeleton-grid"><div class="skeleton"></div>'+
+    '<div class="skeleton"></div><div class="skeleton"></div></div></div></section>';
+}
+function loadSaasPlans(main,token,route){
+  var t=STR[route.lang];
+  var region=$('[data-saas-plans-region]',main);
+  if(!region)return;
+  var drop=function(){
+    var sec=document.getElementById('saas-plans');
+    if(sec&&sec.parentNode)sec.parentNode.removeChild(sec);
+  };
+  api('/api/saas/plans-public').then(function(data){
+    if(token!==renderToken)return;
+    var items=(data&&(data.items||data.plans))||(Array.isArray(data)?data:[]);
+    items=items.filter(function(p){return p&&p.status!=='draft'&&p.status!=='archived';});
+    if(!items.length){drop();return;}
+    region.innerHTML='<div class="cards-grid pf-plans-grid">'+
+      items.map(function(p){return saasPlanCard(p,route);}).join('')+'</div>'+
+      '<p class="saas-login-note"><a href="/app#/login">'+esc(t.saasLogin)+'</a></p>';
+  }).catch(function(){if(token===renderToken)drop();});
+}
+/* Management FAQ. Mirrored in the server JSON-LD (PLATFORM_FAQ in
+   backend/src/modules/orbit/public.js) so schema matches the visible
+   page; an admin-edited store FAQ overrides both sides together. */
+function pfFaqItems(lang){
+  var ar=lang==='ar';
+  var store=storeCfg();
+  var edited=((store.seo&&store.seo.faq)||[])
+    .map(function(f){return ar?[f.q_ar,f.a_ar]:[f.q_en,f.a_en];})
+    .filter(function(qa){return qa[0]&&qa[1];});
+  if(edited.length)return edited;
+  return ar?[
+    ['أنا رائد أعمال أبدأ أول نشاطي، هل Orbit يناسبني؟','نعم. تبدأ مجانًا بصفحتك وطلباتك من أول يوم، وتفعّل الوحدات على حجمك: حجوزات واشتراكات ومحتوى وسمعة قوقل، بدون برمجة ولا فريق تقني.'],
+    ['عندي منشأة بفروع، كيف تُدار من مكان واحد؟','كل فروعك في لوحة واحدة: طلبات وحجوزات وتقييمات قوقل لكل فرع، وصلاحيات حسب الدور والفرع، وتغيير واحد يطبق على الكل بخطوة وحدة.'],
+    ['هل يطلع شيء باسم نشاطي بدون موافقتي؟','لا. المحتوى وردود تقييمات قوقل ما تنشر إلا بعد اعتمادك، والرد التلقائي موقف افتراضيًا ولا يشتغل إلا بقاعدة أنت تحددها.'],
+    ['كيف تشتغل وحدة سمعة قوقل؟','تربط ملف نشاطك في قوقل مرة واحدة، فتصلك التقييمات في لوحتك مع مسودة رد جاهزة لاعتمادك، وتحليل شكاوى يوريك وش تصلّح، ومنشورات قوقل وملف النشاط من مكان واحد.'],
+    ['كم السعر؟ وهل الأسعار المعروضة نهائية؟','الباقات معلنة في قسم الباقات كما هي، والأسعار التجريبية موسومة بوضوح حتى الإطلاق الرسمي. الحاسبة التقديرية أرقام عينة توضيحية وليست عرض سعر.'],
+    ['هل أقدر أستخدم دوميني الخاص؟','نعم. صفحتك تبدأ على orbit.nx.sa/اسمك، وتربط دومينك الخاص متى بغيت مع تحقق آمن وشهادة تلقائية.'],
+    ['كيف أبدأ؟','سجّل حسابك، اختر اسمك، صمّم واجهتك وفعّل وحداتك — وتستقبل أول طلب أو حجز في نفس اليوم.']]
+  :[
+    ['I am an entrepreneur starting my first business. Is Orbit for me?','Yes. Start free with your page and orders from day one, and switch modules on at your size: bookings, subscriptions, content and Google reputation, with no code and no tech team.'],
+    ['I run an establishment with branches. How is it managed from one place?','All your branches in one panel: orders, bookings and Google reviews per branch, permissions by role and branch, and one change applied to all in a single step.'],
+    ['Does anything go out in my business name without my approval?','No. Content and Google review replies publish only after your approval; auto-reply is off by default and runs only under a rule you set.'],
+    ['How does the Google reputation module work?','Connect your Google Business Profile once and reviews land in your panel with a reply draft ready for your approval, complaint analysis showing what to fix, plus Google posts and profile management in one place.'],
+    ['What does it cost? Are the shown prices final?','Plans are published in the plans section as they are, with demo prices clearly labelled until the official launch. The estimate calculator uses illustrative sample numbers and is not a quote.'],
+    ['Can I use my own domain?','Yes. Your page starts at orbit.nx.sa/you, and you can connect your own domain anytime with secure verification and an automatic certificate.'],
+    ['How do I start?','Register, pick your name, design your page and switch your modules on — and take your first order or booking the same day.']];
+}
+function pfFaq(lang){
+  var ar=lang==='ar';
+  return '<section class="pf-section pf-faq" id="faq" aria-label="'+(ar?'الأسئلة الشائعة':'FAQ')+'">'+
+    pfHead(ar?'أسئلة الإدارة':'Management questions',ar?'أسئلة المنشآت ورواد الأعمال':'Questions from establishments and entrepreneurs','')+
+    '<div class="faq-list">'+pfFaqItems(lang).map(function(qa){
+      return '<details class="faq-item"><summary>'+esc(qa[0])+'</summary>'+
+        '<div class="faq-body"><p>'+esc(qa[1])+'</p></div></details>';
+    }).join('')+'</div></section>';
+}
+function pfPaths(lang){
+  var ar=lang==='ar';
+  var paths=ar?[['رائد أعمال تبدأ','ابدأ مجانًا بصفحتك وطلباتك من أول يوم، وكبّر وحداتك مع نموك.','/app#/register','ابدأ مجانًا'],
+    ['منشأة قائمة أو فروع','قارن الباقات المعلنة واختر اللي يناسب حجمك وفروعك.','#saas-plans','شوف الباقات'],
+    ['حجم كبير أو احتياج خاص','كلمنا ونرتبها معك على مقاسك قبل أي التزام.','/inquiry','استفسار سريع']]
+    :[['Starting entrepreneur','Start free with your page and orders from day one, and grow your modules as you grow.','/app#/register','Start free'],
+    ['Established business or branches','Compare the published plans and pick your size and branches.','#saas-plans','See plans'],
+    ['Large or special needs','Talk to us and we will size it with you before any commitment.','/en/inquiry','Quick inquiry']];
+  return '<section class="pf-section pf-dark pf-paths" aria-label="'+(ar?'ابدأ على حجمك':'Start at your size')+'">'+
+    pfHead(ar?'البداية':'Getting started',ar?'اختر طريقك على حجمك':'Pick your path by size',
+      ar?'من أول عميل إلى فروع متعددة، نفس اللوحة ونفس القواعد.':'From first customer to many branches, the same panel and the same rules.',true)+
+    '<div class="pf-paths-grid">'+paths.map(function(x){
+      return '<article class="pf-path"><h3>'+esc(x[0])+'</h3><p>'+esc(x[1])+'</p><a class="btn btn--gold" href="'+esc(x[2])+'"'+(x[2].indexOf('/inquiry')>-1?' data-nav':'')+'>'+esc(x[3])+'</a></article>';
+    }).join('')+'</div></section>';
+}
+/* Sector solution pages reuse the platform story below their hero. */
+function zidSections(lang,sectorKey){
+  return pfModules(lang)+pfControl(lang)+pfRules(lang)+pfSteps(lang)+pfCalc(lang)+pfFaq(lang);
+}
 
 /* Sector solution pages (/solutions/{sector}) — same Zid-style template,
    sector-specific hero/benefits/features/copy. Tenant pages by activity
@@ -1483,10 +1607,10 @@ function viewSector(route,main,token){
   var c=sec[lang];
   document.title='NX Orbit — '+c.name;
   main.innerHTML='<div class="container">'+
-   '<section class="hero"><div><span class="eyebrow">'+ico(sec.icon)+' '+(ar?'حلول ':'Solutions: ')+esc(c.name)+'</span>'+
+   '<section class="hero pf-hero"><div><span class="eyebrow pf-hero-badge">'+ico(sec.icon)+' '+(ar?'حلول ':'Solutions: ')+esc(c.name)+'</span>'+
    '<h1>'+esc(c.title)+'</h1><p class="lead">'+esc(c.lead)+'</p>'+
    '<div class="hero-actions"><a class="btn btn--gold" href="/app#/register">'+(ar?'ابدأ مجانًا':'Start free')+'</a>'+
-   '<a class="btn btn--ghost" href="'+homePath(lang)+'#saas-plans" data-nav>'+(ar?'شوف الباقات':'See plans')+'</a></div></div>'+
+   '<a class="pf-text-link pf-hero-plans" href="'+homePath(lang)+'#saas-plans">'+(ar?'أو قارن الباقات أولًا':'or compare plans first')+'</a></div></div>'+
    heroVisual(t,lang)+'</section>'+
    zidSections(lang,route.slug)+
    '<section class="cta-band"><div><h2>'+(ar?'جاهز تبدأ؟':'Ready to start?')+'</h2><p>'+(ar?'سجّل، اختر اسمك، واستقبل أول طلب اليوم.':'Register, pick your name, and take your first order today.')+'</p></div>'+
@@ -2000,14 +2124,46 @@ function tdWatchMain(main) {
 }
 
 
+/* Platform marketing home: establishments + entrepreneurs only. No tenant
+   catalogue section is ever rendered here (guard-tested). */
+function viewPlatformHome(route, main, token) {
+  var t = STR[route.lang], lang = route.lang;
+  document.title = t.titleHome;
+  main.innerHTML = '<div class="container">' +
+    pfHero(route) +
+    pfPain(lang) +
+    pfSectors(lang) +
+    pfDesk(lang) +
+    pfModules(lang) +
+    pfControl(lang) + pfRules(lang) +
+    pfSteps(lang) +
+    pfCalc(lang) +
+    pfPlans(lang) +
+    pfFaq(lang) +
+    pfPaths(lang) +
+  '</div>';
+  loadSaasPlans(main, token, route);
+  scrollToHashSection();
+}
+/* Anchor sections (nav/footer/hero links): scroll after render, since the
+   SPA renders after the browser's own anchor jump would have happened. */
+function scrollToHashSection() {
+  var hash = window.location.hash || '';
+  if (!/^#(modules|sectors|reputation|saas-plans|faq)$/.test(hash)) return;
+  window.setTimeout(function () {
+    var el = document.getElementById(hash.slice(1));
+    if (el) el.scrollIntoView({ block: 'start' });
+  }, 60);
+}
+
+/* Tenant home: this business's own catalogue only — services, products,
+   subscriptions, booking, how, FAQ and inquiry in the activity preset's
+   order. Platform marketing never renders here. */
 function viewHome(route, main, token) {
+  if (!tenantPage()) { viewPlatformHome(route, main, token); return; }
   var t = STR[route.lang], lang = route.lang;
   var store = storeCfg();
-  var hero = store.hero || {};
-  var heroTitle = (lang === 'ar' ? hero.title_ar : hero.title_en) || '';
-  var heroSub = (lang === 'ar' ? hero.subtitle_ar : hero.subtitle_en) || '';
-  var heroCta = (lang === 'ar' ? hero.cta_ar : hero.cta_en) || '';
-  document.title = tenantPage() ? (config.site_name || t.titleHome) : t.titleHome;
+  document.title = config.site_name || t.titleHome;
   var order = (store.sections && store.sections.length ? store.sections
     : ['services', 'products', 'subscriptions', 'booking', 'how', 'faq', 'inquiry']);
   var hidden = {};
@@ -2025,8 +2181,6 @@ function viewHome(route, main, token) {
       ? sectionShell('subscriptions', t.navSubscriptions, t.subsTitle, t.subsLead, 'data-plans-region') : '',
     booking: moduleOn('bookings') && !hidden.booking
       ? sectionShell('booking', t.navBooking, t.bookingTitle, t.bookingLead, 'data-booking-region') : '',
-    saas: !tenantPage() && !hidden.saas
-      ? sectionShell('saas-plans', t.saasEyebrow, t.saasTitle, t.saasLead, 'data-saas-plans-region') : '',
     how: !hidden.how
       ? '<section class="section" aria-labelledby="how-title"><div class="section-head">' +
         '<span class="eyebrow">' + esc(t.howEyebrow) + '</span><h2 id="how-title">' + esc(t.howTitle) + '</h2></div>' +
@@ -2052,7 +2206,7 @@ function viewHome(route, main, token) {
         '<div class="panel panel--flat">' + inquiryFormHtml(route, { compact: true }) + '</div>' +
         '</div></section>' : ''
   };
-  var design = tenantPage() ? tenantDesign() : null;
+  var design = tenantDesign();
   var dHero = (design && design.hero) || {};
   var dTitle = design ? designField(dHero, 'title', lang) : '';
   var dSub = design ? designField(dHero, 'subtitle', lang) : '';
@@ -2069,58 +2223,37 @@ function viewHome(route, main, token) {
       return sec.id;
     }).filter(Boolean);
   }
+  var tenantPoints = lang === 'ar'
+    ? ['سعر معلن قبل الطلب', 'متابعة برقم مرجعي لطلبك', 'مدة تسليم محددة لكل خدمة']
+    : ['Price published before you order', 'Track with your order reference', 'A set delivery time per service'];
   main.innerHTML = '<div class="container">' +
-    '<section class="hero' + (tenantPage() ? '' : ' pf-hero') + '">' +
+    '<section class="hero">' +
     (dHero.image_url && !(tdHeroMediaCfg && tdHeroMediaCfg.show !== false &&
       (tdHeroMediaCfg.image_url || tdHeroMediaCfg.poster_url))
       ? '<img class="hero-img" src="' + esc(dHero.image_url) + '" alt="" loading="lazy">' : '') +
     '<div>' +
-       '<span class="eyebrow">' + esc(tenantPage() ? (dEyebrow || tenantTagline(lang) || config.site_name || '') : t.heroEyebrow) + '</span>' +
-      (heroTitle && !tenantPage()
-        ? '<h1>' + esc(heroTitle) + '</h1>'
-        : tenantPage()
-          ? '<h1>' + esc(dTitle || config.site_name || '') + '</h1>'
-          : '<h1>' + esc(t.heroTitleA) + '<br><span class="accent">' + esc(t.heroTitleB) + '</span> ' +
-            '<span class="accent-teal">' + esc(t.heroTitleC) + '</span></h1>') +
-      '<p class="lead">' + esc(tenantPage()
-        ? (dSub || tenantTagline(lang) || (lang === 'ar'
+       '<span class="eyebrow">' + esc(dEyebrow || tenantTagline(lang) || config.site_name || '') + '</span>' +
+      '<h1>' + esc(dTitle || config.site_name || '') + '</h1>' +
+      '<p class="lead">' + esc(dSub || tenantTagline(lang) || (lang === 'ar'
             ? 'تصفح خدماتنا ومنتجاتنا وحجوزاتنا، واطلب أو استفسر مباشرة — كل شيء بسعر معلن ومتابعة برقم مرجعي.'
-            : 'Browse our services, products and bookings, then order or ask us directly — published prices and a reference number for every order.'))
-        : (heroSub || t.heroLead)) + '</p>' +
+            : 'Browse our services, products and bookings, then order or ask us directly — published prices and a reference number for every order.')) + '</p>' +
       '<div class="hero-actions">' +
-        (tenantPage()
-          ? '<a class="btn btn--gold" href="' + esc(dHero.cta_href || '#services') + '" data-scroll-services>' + esc(dCta || t.heroCtaServices) + '</a>' +
-            '<a class="btn btn--ghost" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.heroCtaInquiry) + '</a>'
-          : '<a class="btn btn--gold pf-hero-cta" href="/app#/register">' + (lang==='ar'?'ابدأ مجانًا':'Start free') + '</a>' +
-            '<a class="pf-text-link pf-hero-plans" href="#saas-plans">' + (lang==='ar'?'أو شوف الباقات أولًا':'or see the plans first') + '</a>') +
+        '<a class="btn btn--gold" href="' + esc(dHero.cta_href || '#services') + '" data-scroll-services>' + esc(dCta || t.heroCtaServices) + '</a>' +
+        '<a class="btn btn--ghost" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.heroCtaInquiry) + '</a>' +
       '</div>' +
-      '<ul class="hero-points' + (tenantPage() ? '' : ' pf-hero-points') + '">' +
-        '<li>' + (tenantPage() ? '<span class="dot"></span>' : pfCheck()) + esc(t.heroPoint1) + '</li>' +
-        '<li>' + (tenantPage() ? '<span class="dot"></span>' : pfCheck()) + esc(t.heroPoint3) + '</li>' +
-        (tenantPage() ? '<li><span class="dot"></span>' + esc(t.heroPoint2) + '</li>' : '') +
+      '<ul class="hero-points">' +
+        tenantPoints.map(function (x) { return '<li><span class="dot"></span>' + esc(x) + '</li>'; }).join('') +
       '</ul>' +
-    '</div>' + (tenantPage() ? tenantHeroVisual(route) : heroVisual(t,lang)) + '</section>' +
+    '</div>' + tenantHeroVisual(route) + '</section>' +
     ((design && !(tdMotionCfg && tdMotionCfg.marquee)) ? '' : (function () {
-      var words = tenantPage()
-        ? [t.navServices, t.navProducts, t.navSubscriptions, t.navBooking, t.navBlog, t.heroPoint1, t.heroPoint3]
-        : [t.navServices, t.navProducts, t.navSubscriptions, t.navBooking, t.navBlog, t.saasTitle, t.heroPoint1, t.heroPoint3];
+      var words = [t.navServices, t.navProducts, t.navSubscriptions, t.navBooking, t.navBlog,
+        tenantPoints[0], tenantPoints[1]];
       var track = words.concat(words).map(function (w) {
         return '<span class="marquee-item"><span class="dot"></span>' + esc(w) + '</span>';
       }).join('');
       return '<div class="m-marquee hero-marquee" aria-hidden="true"><div class="m-marquee-track">' + track + '</div><div class="m-marquee-track">' + track + '</div></div>';
     })()) +
-    (tenantPage() ? '' : zidSections(lang)) +
-    (function () {
-      var keys = order.slice();
-      if (keys.indexOf('saas') === -1 && sections.saas) {
-        var at = -1;
-        ['subscriptions', 'booking', 'products', 'services'].forEach(function (k) {
-          var i = keys.indexOf(k); if (i > at) at = i;
-        });
-        keys.splice(at + 1, 0, 'saas');
-      }
-      return keys.map(function (key) { return sections[key] || ''; }).join('');
-    })() +
+    order.map(function (key) { return sections[key] || ''; }).join('') +
   '</div>';
 
   var scrollBtn = $('[data-scroll-services]', main);
@@ -2153,25 +2286,6 @@ function viewHome(route, main, token) {
     function (items) {
       return '<div class="cards-grid">' + items.map(function (b) { return bookingCard(b, route); }).join('') + '</div>';
     }, t, route, t.bookingEmpty);
-  /* SaaS plans: hide the whole section gracefully when the endpoint is
-     absent (404) or no plan is published yet — never an error card here. */
-  (function () {
-    var region = $('[data-saas-plans-region]', main);
-    if (!region) return;
-    var drop = function () {
-      var sec = document.getElementById('saas-plans');
-      if (sec && sec.parentNode) sec.parentNode.removeChild(sec);
-    };
-    api('/api/saas/plans-public').then(function (data) {
-      if (token !== renderToken) return;
-      var items = (data && (data.items || data.plans)) || (Array.isArray(data) ? data : []);
-      items = items.filter(function (p) { return p && p.status !== 'draft' && p.status !== 'archived'; });
-      if (!items.length) { drop(); return; }
-      region.innerHTML = '<div class="cards-grid">' +
-        items.map(function (p) { return saasPlanCard(p, route); }).join('') + '</div>' +
-        '<p class="saas-login-note"><a href="/app#/login">' + esc(t.saasLogin) + '</a></p>';
-    }).catch(function () { if (token === renderToken) drop(); });
-  })();
   if (window.location.hash === '#services') {
     window.setTimeout(function () {
       var el = $('#services');
@@ -3265,6 +3379,28 @@ document.addEventListener('click', function (e) {
   navigate(href);
 });
 window.addEventListener('popstate', function () { render(); });
+/* Platform section anchors (#modules, #sectors, #reputation, #saas-plans,
+   #faq): same-page links smooth-scroll and close the mobile menu instead
+   of re-rendering the SPA. */
+document.addEventListener('click', function (e) {
+  var link = e.target.closest ? e.target.closest('a[href*="#"]') : null;
+  if (!link) return;
+  var href = link.getAttribute('href') || '';
+  var m = /#(modules|sectors|reputation|saas-plans|faq)$/.exec(href);
+  if (!m) return;
+  var nav = $('[data-primary-nav]');
+  if (nav) nav.classList.remove('open');
+  var toggle = $('[data-menu-toggle]');
+  if (toggle) toggle.setAttribute('aria-expanded', 'false');
+  var el = document.getElementById(m[1]);
+  var samePage = href.charAt(0) === '#' ||
+    href.split('#')[0] === window.location.pathname;
+  if (el && samePage) {
+    e.preventDefault();
+    window.history.pushState({}, '', href);
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+});
 var menuToggle = $('[data-menu-toggle]');
 if (menuToggle) {
   menuToggle.addEventListener('click', function () {

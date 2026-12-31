@@ -12,11 +12,17 @@ test('tenant detection covers slug, host and config is_platform', () => {
   assert.match(app, /config\.tenant\.is_platform/);
   assert.match(app, /PLATFORM_HOSTS/);
 });
-test('SaaS plans section is platform-only', () => {
-  assert.match(app, /saas: !tenantPage\(\) && !hidden\.saas/);
+test('platform home is a separate marketing path with no tenant catalogue', () => {
+  assert.match(app, /if \(!tenantPage\(\)\) \{ viewPlatformHome\(route, main, token\); return; \}/);
+  const home = app.slice(app.indexOf('function viewPlatformHome('),
+    app.indexOf('function viewHome('));
+  assert.ok(home.includes('loadSaasPlans(main, token, route)'), 'platform plans only');
+  for (const banned of ['data-services-region', 'data-products-region',
+    'data-plans-region', 'data-booking-region']) {
+    assert.ok(!home.includes(banned), banned);
+  }
 });
 test('platform landing sections and sector pages are platform-only', () => {
-  assert.match(app, /tenantPage\(\) \? '' : zidSections\(lang\)/);
   assert.match(app, /if \(tenantPage\(\)\) \{ viewNotFound\(route, main\); return; \}/);
 });
 test('tenant footer and customer auth are tenant-scoped', () => {
@@ -25,5 +31,8 @@ test('tenant footer and customer auth are tenant-scoped', () => {
   assert.match(app, /حساب عميل جديد/);
 });
 test('tenant hero never uses the platform simulation', () => {
-  assert.match(app, /tenantPage\(\) \? tenantHeroVisual\(route\) : heroVisual\(t,lang\)/);
+  const tenantHome = app.slice(app.indexOf('function viewHome('),
+    app.indexOf('function viewService('));
+  assert.ok(tenantHome.includes('tenantHeroVisual(route)'));
+  assert.ok(!tenantHome.includes('heroVisual(t,lang)'));
 });

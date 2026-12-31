@@ -9,6 +9,13 @@ separated into its own project, database and domain (`orbit.nx.sa`); the
 NX website frontend was not copied and the original hub is untouched.
 The storefront and subscriber-panel frontends are new.
 
+The platform home at `orbit.nx.sa` is a marketing page for
+establishments and entrepreneurs (modules, sectors, Google reputation,
+published plans, FAQ) with its own formal navy/petrol palette scoped
+under `body.platform-page`; it never renders a tenant catalogue.
+Each subscriber page keeps its full catalogue (services, products,
+subscriptions, booking, blog, inquiry) and its own design.
+
 Panel parity checklist (admin page → client page, workflow, design):
 [docs/PANEL-PARITY.md](docs/PANEL-PARITY.md).
 

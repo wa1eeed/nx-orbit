@@ -52,3 +52,15 @@ benefit-led Saudi Arabic headlines, one-line explanations, concrete
 outcomes. Motion: subtle hover transitions only — the cinematic motion
 layer was removed at Waleed's direction (2026-12-28); GSAP/Lenis are no
 longer loaded.
+
+## Platform marketing palette (2026-12-31)
+
+The platform home and sector pages use a formal business identity,
+scoped under `body.platform-page` at the end of `frontend/modern.css`
+so tenant pages and designs are untouched: deep institutional navy
+`#0b1f3a` / `#123a6d`, white, blue-grey mist `#f2f5f9` with line
+`#d7e0ec`, official petrol green `#0c5c46` (soft `#e7f2ee`), and a
+disciplined gold used only for small accents (`#7a5a10` on white,
+`#d9b45c` on navy). Muted text `#33475f`, faint `#42597a`. Every text
+pair is contrast-tested ≥4.5:1 (body ≥7:1) in
+`backend/test/platform-story-static.test.js`; Tajawal throughout.

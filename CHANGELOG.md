@@ -1,5 +1,41 @@
 # Changelog
 
+## [Unreleased] — 2026-12-31 (platform marketing home radical rebuild)
+
+- Separation fix: the platform home mixed the marketing story with the
+  tenant catalogue (`viewHome` rendered services/products/subscriptions/
+  booking sections and tenant nav on orbit.nx.sa, so «حجز موعد» and demo
+  cards appeared). The home is now two render paths:
+  `viewPlatformHome` (marketing only) and the unchanged tenant catalogue
+  home. Platform nav is الرئيسية/الوحدات/القطاعات/سمعة قوقل/الباقات/
+  الأسئلة الشائعة with section anchors; tenant pages keep their full
+  catalogue nav, sections and design. Guard tests in
+  `platform-story-static` + `tenant-separation`.
+- New marketing structure addressing establishments and entrepreneurs
+  together: centred formal hero with Google-reputation badge, management
+  questions (today / with Orbit), sector tabs with labelled simulation,
+  management screen with KPIs and «يحتاجك الآن», ten numbered alternating
+  modules («كل اللي تحتاجه، جاهز», incl. سمعة قوقل with approval stamp),
+  control & permissions, approval rules, four start steps, labelled
+  sample estimate calculator, published platform plans (demo prices
+  labelled as-is), management FAQ, three closing paths. Style and
+  selling rhythm inspired by repma.io/ar; all copy and visuals original.
+- Formal business palette for the platform page only
+  (`body.platform-page` in modern.css): deep institutional navy
+  `#0b1f3a`, white, blue-grey mist `#f2f5f9`, official petrol green
+  `#0c5c46`, disciplined gold `#7a5a10`/`#d9b45c` accents. Every text
+  pair contrast-tested ≥4.5:1 (body ≥7:1); Tajawal throughout. Tenant
+  pages keep the warm identity untouched.
+- SEO/AEO/GEO + llms in the same batch: platform title/description
+  address establishments and entrepreneurs; platform JSON-LD is
+  Organization/WebSite/SoftwareApplication/FAQPage (FAQ mirrors the
+  visible page; admin-edited FAQ overrides both); platform sitemap and
+  llms/llms-full/.well-known describe modules, sectors, reputation,
+  plans and FAQ with no tenant catalogue. Tenant surfaces unchanged.
+- Assets: app.js v14, modern.css v3, modern.js v3. Screenshots
+  (before/after, 1440 + 390, home + tenant + sector, motion frames) in
+  `screenshots/orbit-landing-radical-2026-12-31/`.
+
 ## [Unreleased] — 2026-12-31 (reputation plan gate + sample preview)
 
 - Fix: migration 098 never added `reputation` to any plan, so every

@@ -14,13 +14,16 @@
   function count(el) {
     var target = parseFloat(el.getAttribute('data-sim-count'));
     if (!isFinite(target)) return;
-    if (reduced) { el.textContent = fmt(target); return; }
+    var fmtT = function (n) {
+      return target % 1 !== 0 ? n.toFixed(1) : fmt(n);
+    };
+    if (reduced) { el.textContent = fmtT(target); return; }
     var t0 = null, dur = 1100;
     function frame(ts) {
       if (!t0) t0 = ts;
       var p = Math.min(1, (ts - t0) / dur);
       var eased = 1 - Math.pow(1 - p, 3);
-      el.textContent = fmt(target * eased);
+      el.textContent = fmtT(target * eased);
       if (p < 1) requestAnimationFrame(frame);
     }
     requestAnimationFrame(frame);
@@ -146,6 +149,12 @@
       bookBtn.textContent = bookBtn.getAttribute('data-confirmed-label');
       return;
     }
+    var approveBtn = t.closest('[data-sim-approve]');
+    if (approveBtn) {
+      approveBtn.classList.add('is-done');
+      approveBtn.textContent = approveBtn.getAttribute('data-approved-label');
+      return;
+    }
     var payBtn = t.closest('[data-sim-pay]');
     if (payBtn) {
       payBtn.classList.add('is-paid');
@@ -227,7 +236,13 @@
     o.observe(el);
     return function () { o.disconnect(); };
   }
+  /* One armed-set per feature: the sectors section is also a .pf-section,
+     so a shared set would mark it armed by the reveal loop and silently
+     skip its chip wiring. */
   var pfArmed = new WeakSet();
+  var pfAutoArmed = new WeakSet();
+  var pfSectorArmed = new WeakSet();
+  var pfTypedArmed = new WeakSet();
   function pfArm(root) {
     (root || document).querySelectorAll('.pf-section,.pf-hero-visual').forEach(function (sec) {
       if (pfArmed.has(sec)) return;
@@ -239,8 +254,8 @@
     });
     /* hero sim: auto-cycle tabs until the visitor interacts */
     (root || document).querySelectorAll('[data-pf-auto]').forEach(function (sim) {
-      if (pfArmed.has(sim)) return;
-      pfArmed.add(sim);
+      if (pfAutoArmed.has(sim)) return;
+      pfAutoArmed.add(sim);
       if (reduced) return;
       var stopped = false, visible = false, timer = null;
       sim.addEventListener('pointerdown', function () { stopped = true; }, { once: true });
@@ -258,8 +273,8 @@
     });
     /* sector chips: rotate 4.2s, stop forever at first touch */
     (root || document).querySelectorAll('[data-pf-sectors]').forEach(function (sec) {
-      if (pfArmed.has(sec)) return;
-      pfArmed.add(sec);
+      if (pfSectorArmed.has(sec)) return;
+      pfSectorArmed.add(sec);
       var chips = Array.prototype.slice.call(sec.querySelectorAll('[data-pf-sector]'));
       function pick(chip, focus) {
         chips.forEach(function (c) {
@@ -297,8 +312,8 @@
     });
     /* desk typing, word by word, once visible */
     (root || document).querySelectorAll('[data-pf-typed]').forEach(function (el) {
-      if (pfArmed.has(el)) return;
-      pfArmed.add(el);
+      if (pfTypedArmed.has(el)) return;
+      pfTypedArmed.add(el);
       var text = el.getAttribute('data-text') || el.textContent;
       if (reduced) { el.textContent = text; el.classList.add('is-done'); return; }
       el.textContent = '';

@@ -323,14 +323,20 @@ test('booking: slots computed, capacity atomic, cancel frees, blackout closed', 
 });
 
 test('SEO endpoints: sitemap, robots, llms, injected meta + JSON-LD', async () => {
+  /* Platform surfaces describe the platform (modules, sectors, Google
+     reputation, plans, FAQ) — never a tenant catalogue. */
   const sm = await (await fetch(base + '/sitemap.xml')).text();
   assert.match(sm, /<urlset/);
-  assert.match(sm, /\/subscriptions/);
-  assert.match(sm, /\/services\/demo-service/);
+  assert.match(sm, /\/solutions\/clinics/);
+  assert.doesNotMatch(sm, /\/services\/demo-service/);
+  assert.doesNotMatch(sm, /<loc>[^<]*\/booking<\/loc>/);
   const robots = await (await fetch(base + '/robots.txt')).text();
   assert.match(robots, /Sitemap:/);
   const llms = await (await fetch(base + '/llms.txt')).text();
-  assert.match(llms, /## Catalogue/);
+  assert.match(llms, /## Modules/);
+  assert.match(llms, /#reputation/);
+  assert.doesNotMatch(llms, /## Catalogue/);
+  assert.doesNotMatch(llms, /demo-service/);
   const home = await (await fetch(base + '/')).text();
   assert.match(home, /application\/ld\+json/);
   assert.match(home, /rel="canonical"/);

@@ -1,31 +1,114 @@
 'use strict';
-/* Platform story redesign (2026-12-31): pf-* sections are platform/sector
- * only, simulations labelled, SEO/llms surfaces complete, colour pairs
- * meet contrast, reduced-motion honoured. Static guard, no DB. */
+/* Platform marketing home radical rebuild (2026-12-31).
+ *
+ * Root defect fixed here: viewHome mixed the platform marketing story with
+ * the tenant catalogue (services/products/subscriptions/booking sections
+ * and tenant nav), so «حجز موعد» and demo cards appeared on the platform
+ * home. The home is now two separate render paths:
+ *   viewPlatformHome — marketing only, platform nav, no catalogue regions
+ *   tenant viewHome  — full catalogue home, tenant nav, unchanged
+ * Formal business palette is scoped under body.platform-page so tenant
+ * pages keep their own identity. Static guard, no DB, no live data. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const app = read('frontend/app.js');
+const slice = (from, to) => {
+  const a = app.indexOf(from);
+  assert.ok(a >= 0, `marker ${from}`);
+  const b = to ? app.indexOf(to, a) : app.length;
+  assert.ok(b > a, `marker ${to}`);
+  return app.slice(a, b);
+};
 
-test('pf story sections exist and stay behind the platform gate', () => {
-  const app = read('frontend/app.js');
-  for (const fn of ['pfSectors', 'pfPain', 'pfDesk', 'pfControl', 'pfRules', 'pfCalc', 'pfPaths']) {
+test('platform home composition: marketing sections in order, no catalogue', () => {
+  const home = slice('function viewPlatformHome(', 'function viewHome(');
+  const order = ['pfHero(route)', 'pfPain(lang)', 'pfSectors(lang)', 'pfDesk(lang)',
+    'pfModules(lang)', 'pfControl(lang)', 'pfRules(lang)', 'pfSteps(lang)',
+    'pfCalc(lang)', 'pfPlans(lang)', 'pfFaq(lang)', 'pfPaths(lang)'];
+  let at = -1;
+  for (const part of order) {
+    const i = home.indexOf(part);
+    assert.ok(i > at, `${part} in order`);
+    at = i;
+  }
+  for (const banned of ['data-services-region', 'data-products-region',
+    'data-plans-region', 'data-booking-region', 'serviceCard(', 'bookingCard(',
+    'planCard(', 'catalog(', 'zidSections(']) {
+    assert.ok(!home.includes(banned), `platform home must not contain ${banned}`);
+  }
+  assert.ok(home.includes('loadSaasPlans(main, token, route)'), 'platform plans only');
+  // viewHome routes platform away before any tenant catalogue work
+  const viewHome = slice('function viewHome(', 'function viewService(');
+  assert.ok(viewHome.includes('if (!tenantPage()) { viewPlatformHome(route, main, token); return; }'));
+  // tenant home keeps its full catalogue
+  for (const region of ['data-services-region', 'data-products-region',
+    'data-plans-region', 'data-booking-region']) {
+    assert.ok(viewHome.includes(region), `tenant home keeps ${region}`);
+  }
+  assert.ok(viewHome.includes('tenantHeroVisual(route)'));
+});
+
+test('pf sections exist; modules include Google reputation; sims labelled', () => {
+  for (const fn of ['pfHero', 'pfPain', 'pfSectors', 'pfDesk', 'pfModules',
+    'pfControl', 'pfRules', 'pfSteps', 'pfCalc', 'pfPlans', 'pfFaq', 'pfPaths']) {
     assert.ok(app.includes(`function ${fn}(`), fn);
   }
-  assert.ok(app.includes('h+=pfSectors(lang)+pfPain(lang)+pfDesk(lang)'));
-  assert.ok(app.includes('h+=pfControl(lang)+pfRules(lang)'));
-  assert.ok(app.includes('h+=pfCalc(lang)+pfPaths(lang)'));
-  assert.ok(app.includes("(tenantPage() ? '' : zidSections(lang))"), 'zidSections platform gate');
-  assert.ok(app.includes("saas: !tenantPage() && !hidden.saas"), 'saas literal gate');
-  assert.ok(app.includes("' pf-hero'"), 'pf hero platform only');
-  // tenant hero keeps its own visual and points
-  assert.ok(app.includes('tenantHeroVisual(route)'));
-  // simulations labelled with sample names/numbers, no new price claims
-  assert.ok(app.includes('محاكاة توضيحية · أسماء وأرقام عينة'));
-  assert.ok(app.includes('أرقام عينة توضيحية فقط'));
-  assert.ok(app.includes('ليست عرض سعر'));
+  const modules = slice('function pfModules(', 'function pfControl(');
+  assert.ok(modules.includes('id="reputation"'), 'reputation module anchor');
+  assert.ok(modules.includes('سمعة قوقل'));
+  assert.ok(modules.includes("id=\"modules\"") || modules.includes('id="modules"'));
+  assert.ok(app.includes('محاكاة توضيحية · أسماء وأرقام عينة'), 'simulations labelled');
+  assert.ok(app.includes('أرقام عينة توضيحية فقط'), 'calculator labelled sample');
+  assert.ok(app.includes('ليست عرض سعر'), 'calculator not a quote');
+  assert.ok(app.includes('الأسعار التجريبية موسومة'), 'demo plan prices labelled');
+  // hero addresses establishments and entrepreneurs together
+  assert.ok(app.includes('منصة إدارة المنشآت ورواد الأعمال'));
+  assert.ok(app.includes('for establishments and entrepreneurs'));
+});
+
+test('nav separation: platform anchors only, tenant items tenant-only', () => {
+  const chrome = slice('function renderChrome(', 'function heroVisual(');
+  assert.ok(chrome.includes("document.body.classList.toggle('platform-page', !tenantPage())"));
+  assert.ok(chrome.includes("document.body.classList.toggle('tenant-page', tenantPage())"));
+  const navAt = chrome.indexOf('Platform marketing navigation only');
+  const platformBranch = chrome.slice(navAt, chrome.indexOf('} else {', navAt));
+  assert.ok(app.includes("navHome: 'الرئيسية'"));
+  for (const label of ['الوحدات', 'القطاعات', 'سمعة قوقل', 'الباقات', 'الأسئلة الشائعة']) {
+    assert.ok(platformBranch.includes(label), `platform nav ${label}`);
+  }
+  for (const anchor of ['#modules', '#sectors', '#reputation', '#saas-plans', '#faq']) {
+    assert.ok(platformBranch.includes(anchor), `platform nav anchor ${anchor}`);
+  }
+  for (const banned of ['الخدمات', 'المنتجات', 'الاشتراكات', 'الحجوزات', 'المدونة', 'استفسار']) {
+    assert.ok(!platformBranch.includes(`label:'${banned}'`),
+      `platform nav must not contain tenant item ${banned}`);
+  }
+  const tenantBranch = chrome.slice(chrome.indexOf('} else {', navAt));
+  assert.ok(tenantBranch.includes('moduleItems'), 'tenant nav from modules');
+  assert.ok(tenantBranch.includes('sectionOrder'), 'tenant nav from section order');
+  // footer: platform column links to platform anchors, not tenant catalogue
+  const platformFooter = chrome.slice(chrome.indexOf("col(arF ? 'المنصة'"),
+    chrome.indexOf("col(arF ? 'الحلول والقطاعات'"));
+  for (const banned of ['/products', '/subscriptions', '/booking', '#services']) {
+    assert.ok(!platformFooter.includes(banned), `platform footer must not link ${banned}`);
+  }
+});
+
+test('formal palette scoped to platform page; tenant design untouched', () => {
+  const css = read('frontend/modern.css');
+  assert.ok(css.includes('body.platform-page{'), 'palette scope');
+  for (const hex of ['#0b1f3a', '#123a6d', '#f2f5f9', '#0c5c46', '#7a5a10', '#d9b45c']) {
+    assert.ok(css.includes(hex), hex);
+  }
+  assert.ok(css.includes('font-family:"Tajawal"'), 'Tajawal on platform page');
+  assert.ok(!read('frontend/design.css').includes('.pf-'), 'design.css has no pf');
+  assert.ok(!read('frontend/design.css').includes('platform-page'),
+    'design.css has no platform-page');
+  assert.ok(css.includes('@media (prefers-reduced-motion:reduce)'));
 });
 
 test('pf behaviour: self-running, IO pause, sector stop-on-touch, reduced motion', () => {
@@ -36,28 +119,64 @@ test('pf behaviour: self-running, IO pause, sector stop-on-touch, reduced motion
   assert.ok(js.includes('IntersectionObserver'));
   assert.ok(js.includes('data-pf-typed'));
   assert.ok(js.includes('data-pf-calc'));
-  const css = read('frontend/modern.css');
-  assert.ok(css.includes('@media (prefers-reduced-motion:reduce)'));
-  assert.ok(css.includes('.pf-marquee:hover .m-marquee-track{animation-play-state:paused}'));
-  assert.ok(css.includes('.pf-dark{'));
-  // design.css (tenant layer) untouched by pf
-  assert.ok(!read('frontend/design.css').includes('.pf-'));
+  assert.ok(js.includes('data-sim-approve'), 'reputation approve interaction');
+  assert.ok(js.includes('pfSectorArmed'), 'sector chips armed independently of reveal');
 });
 
-test('SEO/llms: llms-full, well-known mirror, solutions in sitemap+llms', () => {
+test('SEO/llms: platform surfaces describe platform, never tenant catalogue', () => {
   const pub = read('backend/src/modules/orbit/public.js');
   assert.ok(pub.includes("'llms-full.txt'"));
   assert.ok(pub.includes("'.well-known/llms.txt'"));
   assert.ok(pub.includes('llmsFullBody'));
+  assert.ok(pub.includes('PLATFORM_TITLE') && pub.includes('PLATFORM_DESC'));
+  assert.ok(pub.includes('منصة إدارة المنشآت ورواد الأعمال'));
+  assert.ok(pub.includes('SoftwareApplication'), 'platform schema');
+  assert.ok(pub.includes('PLATFORM_FAQ'), 'FAQ schema mirrors visible FAQ');
+  // platform llms: modules/reputation/plans/faq anchors, no catalogue
+  const llms = pub.slice(pub.indexOf('async function llmsBody('),
+    pub.indexOf('/* llms-full.txt'));
+  const platformLlms = llms.slice(llms.indexOf('if (!tenant) {'),
+    llms.indexOf("lines.push('## Pages', `- [Home]"));
+  assert.ok(platformLlms.includes('#reputation'));
+  assert.ok(platformLlms.includes('#saas-plans'));
+  assert.ok(!platformLlms.includes('## Catalogue'));
+  assert.ok(!platformLlms.includes('## Bookable services'));
+  assert.ok(llms.includes('## Catalogue'), 'tenant llms keeps catalogue');
+  // platform sitemap: solutions + blog + inquiry, no catalogue routes
+  const sitemap = pub.slice(pub.indexOf('async function sitemapBody('),
+    pub.indexOf('function robotsBody('));
+  const platformUrls = sitemap.slice(sitemap.indexOf(": ['/', '/en/', '/inquiry'"),
+    sitemap.indexOf('if (tenant) {'));
+  for (const banned of ['/products', '/subscriptions', '/booking', '/services/']) {
+    assert.ok(!platformUrls.includes(`'${banned}`), `platform sitemap ${banned}`);
+  }
   for (const slug of ['services', 'stores', 'clinics', 'subscriptions']) {
     assert.ok(pub.includes(`/solutions/${slug}`), slug);
     assert.ok(pub.includes(`/en/solutions/${slug}`), `en ${slug}`);
   }
   const idx = read('frontend/index.html');
-  assert.ok(idx.includes('/orbit-assets/app.js?v=13'));
-  assert.ok(idx.includes('/orbit-assets/modern.css?v=2'));
-  assert.ok(idx.includes('/orbit-assets/modern.js?v=2'));
+  assert.ok(idx.includes('/orbit-assets/app.js?v=14'));
+  assert.ok(idx.includes('/orbit-assets/modern.css?v=3'));
+  assert.ok(idx.includes('/orbit-assets/modern.js?v=3'));
   assert.ok(idx.includes('<html lang="ar" dir="rtl">'), 'html line literal');
+  assert.ok(idx.includes('منصة إدارة المنشآت ورواد الأعمال'), 'index title');
+});
+
+test('FAQ visible text mirrors server FAQ schema text', () => {
+  const pub = read('backend/src/modules/orbit/public.js');
+  const questions = [
+    'أنا رائد أعمال أبدأ أول نشاطي، هل Orbit يناسبني؟',
+    'عندي منشأة بفروع، كيف تُدار من مكان واحد؟',
+    'هل يطلع شيء باسم نشاطي بدون موافقتي؟',
+    'كيف تشتغل وحدة سمعة قوقل؟',
+    'كم السعر؟ وهل الأسعار المعروضة نهائية؟',
+    'هل أقدر أستخدم دوميني الخاص؟',
+    'كيف أبدأ؟',
+  ];
+  for (const q of questions) {
+    assert.ok(app.includes(q), `app FAQ ${q}`);
+    assert.ok(pub.includes(q), `server FAQ ${q}`);
+  }
 });
 
 function lum(hex) {
@@ -70,13 +189,16 @@ const ratio = (a, b) => {
   return (x + 0.05) / (y + 0.05);
 };
 
-test('pf colour pairs meet contrast (body target 7, floor 4.5)', () => {
+test('formal palette pairs meet contrast (body target 7, floor 4.5)', () => {
   const pairs = [
-    ['#14213d', '#faf6ee', 7], ['#3e4c63', '#faf6ee', 7],
-    ['#7a5206', '#fffdf7', 4.5], ['#0a5546', '#faf6ee', 4.5],
-    ['#f5efe0', '#0e1b30', 7], ['#c3cede', '#0e1b30', 7],
-    ['#e3b34c', '#0e1b30', 4.5], ['#4cc2a6', '#0e1b30', 4.5],
-    ['#b3261e', '#fcecea', 4.5], ['#ffffff', '#0a5546', 4.5],
+    ['#0b1f3a', '#ffffff', 7], ['#33475f', '#ffffff', 7],
+    ['#33475f', '#f2f5f9', 7], ['#42597a', '#ffffff', 4.5],
+    ['#ffffff', '#123a6d', 7], ['#c9d6e8', '#0b1f3a', 7],
+    ['#0c5c46', '#ffffff', 4.5], ['#ffffff', '#0c5c46', 4.5],
+    ['#0c5c46', '#e7f2ee', 4.5], ['#7a5a10', '#ffffff', 4.5],
+    ['#d9b45c', '#0b1f3a', 4.5], ['#34d399', '#0b1f3a', 4.5],
+    ['#b3261e', '#fdecea', 4.5], ['#ffb4ab', '#0b1f3a', 4.5],
+    ['#123a6d', '#f2f5f9', 7],
   ];
   for (const [fg, bg, min] of pairs) {
     assert.ok(ratio(fg, bg) >= min, `${fg} on ${bg} = ${ratio(fg, bg).toFixed(2)} < ${min}`);

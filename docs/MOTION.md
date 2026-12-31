@@ -1,3 +1,11 @@
+> **Current (2026-12-31, radical rebuild):** the platform home is
+> marketing-only (`viewPlatformHome`); `pf-*` sections run hero → pain
+> questions → sectors → desk → modules → control → rules → steps →
+> calculator → plans → FAQ → paths, with a Google-reputation hero tab
+> and approval interaction. Formal palette scoped under
+> `body.platform-page`; tenant pages carry no `pf-*` markup and keep
+> their own identity. Motion rules below unchanged.
+>
 > **Current (2026-12-31, platform story):** `pf-*` layer in
 > `frontend/modern.css` + `frontend/modern.js` — self-running labelled
 > simulations (hero tabs auto-cycle, sector chips rotate 4.2s and stop

@@ -517,10 +517,53 @@ router.use(['/ar/blog', '/en/blog'], (req, res) => {
   attempt(0);
 });
 // ---- SEO/AEO/GEO: server-injected meta + JSON-LD, sitemap/robots/llms ----
+// Platform vs tenant separation (2026-12-31): the platform home is a
+// marketing page for establishments and entrepreneurs. Its title,
+// description, schema, sitemap and llms files describe the platform
+// (modules, sectors, Google reputation, plans, FAQ) and never a tenant
+// catalogue. A tenant's surfaces describe only that business.
 const fs = require('fs');
 const escHtml = (v) => String(v == null ? '' : v).replace(/[&<>"]/g,
   c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const isPlatformTenant = (t) => !t || t.slug === 'orbit';
+const PLATFORM_TITLE = {
+  ar: 'NX Orbit — منصة إدارة المنشآت ورواد الأعمال',
+  en: 'NX Orbit — The business platform for establishments and entrepreneurs' };
+const PLATFORM_DESC = {
+  ar: 'NX Orbit منصة واحدة للمنشآت ورواد الأعمال: صفحتك وطلباتك وحجوزاتك واشتراكاتك ومحتواك وسمعتك في قوقل، في لوحة واحدة بقواعدك واعتمادك. ابدأ مجانًا وقارن الباقات المعلنة.',
+  en: 'NX Orbit is one platform for establishments and entrepreneurs: your page, orders, bookings, subscriptions, content and Google reputation in one panel, on your rules and approval. Start free and compare published plans.' };
+/* Mirrors pfFaqItems in frontend/app.js so FAQ schema matches the visible
+   page. An admin-edited store FAQ overrides both sides together. */
+const PLATFORM_FAQ = [
+  { q_ar: 'أنا رائد أعمال أبدأ أول نشاطي، هل Orbit يناسبني؟',
+    a_ar: 'نعم. تبدأ مجانًا بصفحتك وطلباتك من أول يوم، وتفعّل الوحدات على حجمك: حجوزات واشتراكات ومحتوى وسمعة قوقل، بدون برمجة ولا فريق تقني.',
+    q_en: 'I am an entrepreneur starting my first business. Is Orbit for me?',
+    a_en: 'Yes. Start free with your page and orders from day one, and switch modules on at your size: bookings, subscriptions, content and Google reputation, with no code and no tech team.' },
+  { q_ar: 'عندي منشأة بفروع، كيف تُدار من مكان واحد؟',
+    a_ar: 'كل فروعك في لوحة واحدة: طلبات وحجوزات وتقييمات قوقل لكل فرع، وصلاحيات حسب الدور والفرع، وتغيير واحد يطبق على الكل بخطوة وحدة.',
+    q_en: 'I run an establishment with branches. How is it managed from one place?',
+    a_en: 'All your branches in one panel: orders, bookings and Google reviews per branch, permissions by role and branch, and one change applied to all in a single step.' },
+  { q_ar: 'هل يطلع شيء باسم نشاطي بدون موافقتي؟',
+    a_ar: 'لا. المحتوى وردود تقييمات قوقل ما تنشر إلا بعد اعتمادك، والرد التلقائي موقف افتراضيًا ولا يشتغل إلا بقاعدة أنت تحددها.',
+    q_en: 'Does anything go out in my business name without my approval?',
+    a_en: 'No. Content and Google review replies publish only after your approval; auto-reply is off by default and runs only under a rule you set.' },
+  { q_ar: 'كيف تشتغل وحدة سمعة قوقل؟',
+    a_ar: 'تربط ملف نشاطك في قوقل مرة واحدة، فتصلك التقييمات في لوحتك مع مسودة رد جاهزة لاعتمادك، وتحليل شكاوى يوريك وش تصلّح، ومنشورات قوقل وملف النشاط من مكان واحد.',
+    q_en: 'How does the Google reputation module work?',
+    a_en: 'Connect your Google Business Profile once and reviews land in your panel with a reply draft ready for your approval, complaint analysis showing what to fix, plus Google posts and profile management in one place.' },
+  { q_ar: 'كم السعر؟ وهل الأسعار المعروضة نهائية؟',
+    a_ar: 'الباقات معلنة في قسم الباقات كما هي، والأسعار التجريبية موسومة بوضوح حتى الإطلاق الرسمي. الحاسبة التقديرية أرقام عينة توضيحية وليست عرض سعر.',
+    q_en: 'What does it cost? Are the shown prices final?',
+    a_en: 'Plans are published in the plans section as they are, with demo prices clearly labelled until the official launch. The estimate calculator uses illustrative sample numbers and is not a quote.' },
+  { q_ar: 'هل أقدر أستخدم دوميني الخاص؟',
+    a_ar: 'نعم. صفحتك تبدأ على orbit.nx.sa/اسمك، وتربط دومينك الخاص متى بغيت مع تحقق آمن وشهادة تلقائية.',
+    q_en: 'Can I use my own domain?',
+    a_en: 'Yes. Your page starts at orbit.nx.sa/you, and you can connect your own domain anytime with secure verification and an automatic certificate.' },
+  { q_ar: 'كيف أبدأ؟',
+    a_ar: 'سجّل حسابك، اختر اسمك، صمّم واجهتك وفعّل وحداتك — وتستقبل أول طلب أو حجز في نفس اليوم.',
+    q_en: 'How do I start?',
+    a_en: 'Register, pick your name, design your page and switch your modules on — and take your first order or booking the same day.' },
+];
 async function seoContext(tenant = null) {
   const own = tenant && !isPlatformTenant(tenant) ? tenant : null;
   const store = own ? await O.storeForTenant(own)
@@ -531,10 +574,16 @@ async function seoContext(tenant = null) {
     || (own ? `${O.siteUrl()}/${own.slug}` : O.siteUrl())).replace(/\/$/, '');
   const name = { ar: store.site.name_ar || (own && own.name_ar) || 'NX Orbit',
     en: store.site.name_en || store.site.name_ar || (own && own.name_en) || 'NX Orbit' };
-  const title = { ar: store.seo.title_ar || `${name.ar} — متجر الخدمات الرقمية`,
-    en: store.seo.title_en || `${name.en} — Digital Services Store` };
-  const desc = { ar: store.seo.description_ar || 'خدمات ومنتجات واشتراكات وحجوزات بسعر معلن وطلب منظم برقم مرجعي.',
-    en: store.seo.description_en || 'Services, products, subscriptions and bookings with published prices and organised orders.' };
+  const title = own
+    ? { ar: store.seo.title_ar || `${name.ar} — خدمات ومنتجات وحجوزات`,
+        en: store.seo.title_en || `${name.en} — Services, products and bookings` }
+    : { ar: store.seo.title_ar || PLATFORM_TITLE.ar,
+        en: store.seo.title_en || PLATFORM_TITLE.en };
+  const desc = own
+    ? { ar: store.seo.description_ar || 'خدمات ومنتجات واشتراكات وحجوزات بسعر معلن وطلب منظم برقم مرجعي.',
+        en: store.seo.description_en || 'Services, products, subscriptions and bookings with published prices and organised orders.' }
+    : { ar: store.seo.description_ar || PLATFORM_DESC.ar,
+        en: store.seo.description_en || PLATFORM_DESC.en };
   const pixels = own ? ((own.settings || {}).pixels || {}) : {};
   return { store, base, name, title, desc, tenant: own, pixels,
     prefix: own && !customBase ? `/${own.slug}` : '' };
@@ -548,25 +597,41 @@ async function jsonLd(lang, ctx) {
     { '@type': 'WebSite', '@id': `${base}/#website`, name: name[lang], url: `${base}/`,
       inLanguage: lang === 'ar' ? 'ar-SA' : 'en', publisher: { '@id': `${base}/#org` } },
   ];
-  try {
-    const [cat, plans] = await Promise.all([O.catalog(tenant || undefined), O.publicPlans(tenant || undefined)]);
-    const items = [
-      ...cat.items.map(i => ({ '@type': i.kind === 'physical' ? 'Product' : 'Service',
-        name: (lang === 'ar' ? i.name_ar : i.name_en) || i.name_ar,
-        description: (lang === 'ar' ? i.summary_ar : i.summary_en) || undefined,
-        url: `${base}${lang === 'en' ? '/en' : ''}/services/${i.slug}`,
-        offers: { '@type': 'Offer', price: i.price_amount, priceCurrency: i.currency,
-          availability: i.in_stock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock' } })),
-      ...plans.items.map(pl => ({ '@type': 'Service',
-        name: (lang === 'ar' ? pl.name_ar : pl.name_en) || pl.name_ar,
-        url: `${base}${lang === 'en' ? '/en' : ''}/subscriptions`,
-        offers: { '@type': 'Offer', price: pl.price_monthly, priceCurrency: pl.currency,
-          priceSpecification: { '@type': 'UnitPriceSpecification', billingDuration: 'P1M' } } })),
-    ];
-    if (items.length) graph.push({ '@type': 'ItemList', itemListElement: items.map((item, i) =>
-      ({ '@type': 'ListItem', position: i + 1, item })) });
-  } catch (_) { /* catalogue unavailable: org/website still valid */ }
-  const faq = (store.seo.faq || []).filter(f => lang === 'ar' ? (f.q_ar && f.a_ar) : (f.q_en && f.a_en));
+  if (!tenant) {
+    graph.push({ '@type': 'SoftwareApplication', '@id': `${base}/#app`,
+      name: 'NX Orbit', url: `${base}/`, applicationCategory: 'BusinessApplication',
+      operatingSystem: 'Web', description: desc[lang],
+      audience: { '@type': 'BusinessAudience',
+        audienceType: lang === 'ar' ? 'المنشآت ورواد الأعمال' : 'Establishments and entrepreneurs' },
+      featureList: lang === 'ar'
+        ? ['صفحة باسم المنشأة', 'الطلبات والاستفسارات', 'الحجوزات', 'الاشتراكات والباقات',
+           'سمعة قوقل', 'المدونة', 'السوشال ميديا', 'العملاء والمحتملون', 'الإحصائيات',
+           'شركاء التسويق', 'الدومين الخاص']
+        : ['Business page', 'Orders and inquiries', 'Bookings', 'Subscriptions and plans',
+           'Google reputation', 'Blog', 'Social media', 'Customers and leads', 'Analytics',
+           'Affiliates', 'Custom domain'] });
+  } else {
+    try {
+      const [cat, plans] = await Promise.all([O.catalog(tenant), O.publicPlans(tenant)]);
+      const items = [
+        ...cat.items.map(i => ({ '@type': i.kind === 'physical' ? 'Product' : 'Service',
+          name: (lang === 'ar' ? i.name_ar : i.name_en) || i.name_ar,
+          description: (lang === 'ar' ? i.summary_ar : i.summary_en) || undefined,
+          url: `${base}${lang === 'en' ? '/en' : ''}/services/${i.slug}`,
+          offers: { '@type': 'Offer', price: i.price_amount, priceCurrency: i.currency,
+            availability: i.in_stock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock' } })),
+        ...plans.items.map(pl => ({ '@type': 'Service',
+          name: (lang === 'ar' ? pl.name_ar : pl.name_en) || pl.name_ar,
+          url: `${base}${lang === 'en' ? '/en' : ''}/subscriptions`,
+          offers: { '@type': 'Offer', price: pl.price_monthly, priceCurrency: pl.currency,
+            priceSpecification: { '@type': 'UnitPriceSpecification', billingDuration: 'P1M' } } })),
+      ];
+      if (items.length) graph.push({ '@type': 'ItemList', itemListElement: items.map((item, i) =>
+        ({ '@type': 'ListItem', position: i + 1, item })) });
+    } catch (_) { /* catalogue unavailable: org/website still valid */ }
+  }
+  const edited = (store.seo.faq || []).filter(f => lang === 'ar' ? (f.q_ar && f.a_ar) : (f.q_en && f.a_en));
+  const faq = edited.length ? edited : (tenant ? [] : PLATFORM_FAQ);
   if (faq.length) graph.push({ '@type': 'FAQPage', mainEntity: faq.map(f =>
     ({ '@type': 'Question', name: lang === 'ar' ? f.q_ar : f.q_en,
       acceptedAnswer: { '@type': 'Answer', text: lang === 'ar' ? f.a_ar : f.a_en } })) });
@@ -574,25 +639,25 @@ async function jsonLd(lang, ctx) {
 }
 async function sitemapBody(ctx) {
   const { base, tenant } = ctx;
-  const urls = ['/', '/en/', '/products', '/en/products', '/subscriptions', '/en/subscriptions',
-    '/booking', '/en/booking', '/inquiry', '/en/inquiry',
-    ...(tenant ? ['/blog'] : ['/ar/blog/', '/en/blog/',
-      '/solutions/services', '/en/solutions/services',
-      '/solutions/stores', '/en/solutions/stores',
-      '/solutions/clinics', '/en/solutions/clinics',
-      '/solutions/subscriptions', '/en/solutions/subscriptions'])];
-  try {
-    const [cat, plans, booking] = await Promise.all([
-      O.catalog(tenant || undefined), O.publicPlans(tenant || undefined),
-      O.publicBookingServices(tenant || undefined)]);
-    for (const i of cat.items) urls.push(`/services/${i.slug}`, `/en/services/${i.slug}`);
-    for (const pl of plans.items) urls.push(`/subscribe/${pl.slug}`, `/en/subscribe/${pl.slug}`);
-    for (const b of booking.items) urls.push(`/booking/${b.slug}`, `/en/booking/${b.slug}`);
-    if (tenant) {
+  const urls = tenant
+    ? ['/', '/en/', '/products', '/en/products', '/subscriptions', '/en/subscriptions',
+       '/booking', '/en/booking', '/inquiry', '/en/inquiry', '/blog']
+    : ['/', '/en/', '/inquiry', '/en/inquiry', '/ar/blog/', '/en/blog/',
+       '/solutions/services', '/en/solutions/services',
+       '/solutions/stores', '/en/solutions/stores',
+       '/solutions/clinics', '/en/solutions/clinics',
+       '/solutions/subscriptions', '/en/solutions/subscriptions'];
+  if (tenant) {
+    try {
+      const [cat, plans, booking] = await Promise.all([
+        O.catalog(tenant), O.publicPlans(tenant), O.publicBookingServices(tenant)]);
+      for (const i of cat.items) urls.push(`/services/${i.slug}`, `/en/services/${i.slug}`);
+      for (const pl of plans.items) urls.push(`/subscribe/${pl.slug}`, `/en/subscribe/${pl.slug}`);
+      for (const b of booking.items) urls.push(`/booking/${b.slug}`, `/en/booking/${b.slug}`);
       const blog = await O.tenantBlog(tenant).catch(() => ({ items: [] }));
       for (const a of blog.items || []) urls.push(`/blog/${a.slug}`);
-    }
-  } catch (_) { /* static urls still served */ }
+    } catch (_) { /* static urls still served */ }
+  }
   return '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
     [...new Set(urls)].map(u => `  <url><loc>${escHtml(base + u)}</loc></url>`).join('\n') + '\n</urlset>\n';
 }
@@ -607,20 +672,51 @@ function robotsBody(ctx) {
 }
 async function llmsBody(ctx) {
   const { store, base, name, desc, tenant } = ctx;
-  const lines = [`# ${name.ar} / ${name.en}`, '', `> ${desc.ar}`, `> ${desc.en}`, '',
-    '## Pages', `- [Home](${base}/)`, `- [Services](${base}/#services)`,
+  const lines = [`# ${name.ar} / ${name.en}`, '', `> ${desc.ar}`, `> ${desc.en}`, ''];
+  if (!tenant) {
+    /* Platform index: modules, sectors, reputation, plans, FAQ. No tenant
+       catalogue belongs here; each business publishes its own llms.txt. */
+    lines.push('## Pages',
+      `- [Home — establishments and entrepreneurs](${base}/)`,
+      `- [Home (English)](${base}/en/)`,
+      `- [Modules](${base}/#modules)`,
+      `- [Sectors](${base}/#sectors)`,
+      `- [Google reputation](${base}/#reputation)`,
+      `- [Platform plans](${base}/#saas-plans)`,
+      `- [FAQ](${base}/#faq)`,
+      `- [Solutions: Services](${base}/solutions/services)`,
+      `- [Solutions: Stores](${base}/solutions/stores)`,
+      `- [Solutions: Clinics & bookings](${base}/solutions/clinics)`,
+      `- [Solutions: Subscriptions](${base}/solutions/subscriptions)`,
+      `- [Blog](${base}/ar/blog/)`,
+      `- [Inquiry](${base}/inquiry)`,
+      `- [Register](${base}/app#/register)`,
+      `- [Sign in](${base}/app#/login)`,
+      '', '## Modules',
+      '- Orders and inquiries with published prices and reference tracking',
+      '- Bookings with live availability, capacity and cancellation policy',
+      '- Subscriptions and plans with renewal and grace period',
+      '- Google reputation: reviews with approval-first reply drafts, complaint analysis, Google posts and profile management',
+      '- Blog and social media, published on schedule with owner approval',
+      '- Customers and leads, analytics, affiliates, custom domain',
+      '', '## Rules',
+      '- Nothing publishes in a business name without owner approval; auto-reply is off by default.',
+      '- Demo plan prices are labelled as demo until the official launch; the estimate calculator uses illustrative sample numbers, not a quote.',
+      '', '## Full index', `- [llms-full.txt](${base}/llms-full.txt)`);
+    const edited = (store.seo.faq || []).filter(f => f.q_ar);
+    const faq = edited.length ? edited : PLATFORM_FAQ;
+    lines.push('', '## FAQ');
+    for (const f of faq) lines.push(`- Q: ${f.q_ar}`, `  A: ${f.a_ar}`);
+    return lines.join('\n') + '\n';
+  }
+  lines.push('## Pages', `- [Home](${base}/)`, `- [Services](${base}/#services)`,
     `- [Products](${base}/products)`, `- [Subscriptions](${base}/subscriptions)`,
-    `- [Booking](${base}/booking)`, `- [Blog](${base}${tenant ? '/blog' : '/ar/blog/'})`,
+    `- [Booking](${base}/booking)`, `- [Blog](${base}/blog)`,
     `- [Inquiry](${base}/inquiry)`,
-    ...(tenant ? [] : ['- [Solutions: Services](' + base + '/solutions/services)',
-      '- [Solutions: Stores](' + base + '/solutions/stores)',
-      '- [Solutions: Clinics & bookings](' + base + '/solutions/clinics)',
-      '- [Solutions: Subscriptions](' + base + '/solutions/subscriptions)']),
-    '', '## Full index', `- [llms-full.txt](${base}/llms-full.txt)`];
+    '', '## Full index', `- [llms-full.txt](${base}/llms-full.txt)`);
   try {
     const [cat, plans, booking] = await Promise.all([
-      O.catalog(tenant || undefined), O.publicPlans(tenant || undefined),
-      O.publicBookingServices(tenant || undefined)]);
+      O.catalog(tenant), O.publicPlans(tenant), O.publicBookingServices(tenant)]);
     if (cat.items.length) { lines.push('', '## Catalogue');
       for (const i of cat.items) lines.push(`- ${i.name_ar} (${i.kind}): ${i.price_amount} ${i.currency} — ${base}/services/${i.slug}`); }
     if (plans.items.length) { lines.push('', '## Subscription plans');
@@ -640,16 +736,22 @@ async function llmsFullBody(ctx) {
   const lines = [`# ${name.ar} / ${name.en} — full index`, '',
     `> ${desc.ar}`, `> ${desc.en}`, '',
     '## Platform',
-    'NX Orbit is one platform for a business: its own page (orbit.nx.sa/{name}, custom domain optional), orders, bookings, subscriptions, blog, social scheduling, customers & leads, analytics, affiliate marketing, custom domain, and a Google Business reputation module (reviews, reply drafts with owner approval, complaint analysis, Google posts, profile, alerts, reports, Q&A).',
-    'منصة واحدة للنشاط: صفحة باسم المنشأة، طلبات وحجوزات واشتراكات ومدونة وسوشال مجدولة وعملاء وإحصائيات وشركاء تسويق ودومين خاص ووحدة سمعة قوقل (تقييمات ومسودات ردود باعتماد صاحب المنشأة وتحليل شكاوى ومنشورات قوقل وملف وتنبيهات وتقارير وأسئلة وأجوبة).',
+    'NX Orbit is one platform for establishments and entrepreneurs: its own page (orbit.nx.sa/{name}, custom domain optional), orders, bookings, subscriptions, blog, social scheduling, customers & leads, analytics, affiliate marketing, custom domain, and a Google Business reputation module (reviews, reply drafts with owner approval, complaint analysis, Google posts, profile, alerts, reports, Q&A).',
+    'منصة واحدة للمنشآت ورواد الأعمال: صفحة باسم المنشأة، طلبات وحجوزات واشتراكات ومدونة وسوشال مجدولة وعملاء وإحصائيات وشركاء تسويق ودومين خاص ووحدة سمعة قوقل (تقييمات ومسودات ردود باعتماد صاحب المنشأة وتحليل شكاوى ومنشورات قوقل وملف وتنبيهات وتقارير وأسئلة وأجوبة).',
     '', '## Rules',
     '- Approval before publishing: content and review replies go out only after the business approves (full auto-reply only by explicit owner setting).',
     '- Payment before fulfilment; affiliate commission only on confirmed collected payment.',
     '- Illustrative simulations on the site use sample names and numbers.',
     '', '## Pages',
     `- [Home](${base}/)`, `- [Home EN](${base}/en/)`,
-    `- [Products](${base}/products)`, `- [Subscriptions](${base}/subscriptions)`,
-    `- [Booking](${base}/booking)`, `- [Inquiry](${base}/inquiry)`,
+    ...(tenant
+      ? [`- [Products](${base}/products)`, `- [Subscriptions](${base}/subscriptions)`,
+         `- [Booking](${base}/booking)`]
+      : [`- [Modules](${base}/#modules)`, `- [Sectors](${base}/#sectors)`,
+         `- [Google reputation](${base}/#reputation)`,
+         `- [Platform plans](${base}/#saas-plans)`, `- [FAQ](${base}/#faq)`,
+         `- [Register](${base}/app#/register)`]),
+    `- [Inquiry](${base}/inquiry)`,
     `- [Blog](${base}${tenant ? '/blog' : '/ar/blog/'})`];
   if (!tenant) {
     lines.push('', '## Sector solutions',

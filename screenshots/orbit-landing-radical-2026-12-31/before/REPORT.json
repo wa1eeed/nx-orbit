@@ -1,0 +1,355 @@
+{
+ "mode": "before",
+ "viewports": {
+  "390": {
+   "home": {
+    "title": "NX Orbit — متجر الخدمات الرقمية",
+    "bodyClass": "",
+    "bg": "rgb(250, 246, 238)",
+    "font": "Tajawal, \"Segoe UI\", Tahoma, \"Noto Sans Arabic\", Arial, sans-serif",
+    "fontLoaded": true,
+    "overflow": 0,
+    "height": 29353,
+    "nav": [
+     "الرئيسية",
+     "الخدمات",
+     "المنتجات",
+     "الاشتراكات",
+     "الحجوزات",
+     "استفسار",
+     "تسجيل الدخول",
+     "حساب جديد"
+    ],
+    "hasBookingCard": true,
+    "hasDemoService": true,
+    "hasTenantPlans": true,
+    "hasSaasPlans": true,
+    "secs": [
+     {
+      "cls": "hero pf-hero",
+      "id": "",
+      "y": 105,
+      "h": 1473,
+      "head": "منصة واحدةلنشاطك كاملًا"
+     },
+     {
+      "cls": "pf-section pf-dark pf-sectors pf-reveal is-in",
+      "id": "",
+      "y": 1642,
+      "h": 1146,
+      "head": "مهما كان نشاطك، له مكانه هنا"
+     },
+     {
+      "cls": "pf-section pf-pain pf-reveal is-in",
+      "id": "",
+      "y": 2853,
+      "h": 818,
+      "head": "شغلك ما يحتاج خمس منصات"
+     },
+     {
+      "cls": "pf-section pf-desk pf-reveal is-in",
+      "id": "",
+      "y": 3735,
+      "h": 980,
+      "head": "تفتح لوحتك وتعرف وش يحتاجك"
+     },
+     {
+      "cls": "section pf-benefits",
+      "id": "",
+      "y": 4779,
+      "h": 1628,
+      "head": "كل شغلك في مكان واحد"
+     },
+     {
+      "cls": "section pf-modules",
+      "id": "",
+      "y": 6744,
+      "h": 6521,
+      "head": "كل اللي تحتاجه، جاهز"
+     },
+     {
+      "cls": "pf-section pf-dark pf-control pf-reveal is-in",
+      "id": "",
+      "y": 13329,
+      "h": 898,
+      "head": "الأتمتة تشتغل، والقرار لك"
+     },
+     {
+      "cls": "pf-section pf-rules pf-reveal is-in",
+      "id": "",
+      "y": 14291,
+      "h": 954,
+      "head": "قواعد تحميك قبل ما تحمي المنصة"
+     },
+     {
+      "cls": "section pf-steps-sec",
+      "id": "",
+      "y": 15309,
+      "h": 903,
+      "head": "ابدأ في أربع خطوات"
+     },
+     {
+      "cls": "section",
+      "id": "",
+      "y": 16276,
+      "h": 1354,
+      "head": "مهما كان نشاطك"
+     },
+     {
+      "cls": "pf-section pf-calc pf-reveal is-in",
+      "id": "",
+      "y": 17694,
+      "h": 752,
+      "head": "احسبها على حجمك قبل ما تسجل"
+     },
+     {
+      "cls": "pf-section pf-paths pf-reveal is-in",
+      "id": "",
+      "y": 18510,
+      "h": 733,
+      "head": "اختر طريقك على حجمك"
+     },
+     {
+      "cls": "section",
+      "id": "services",
+      "y": 19307,
+      "h": 793,
+      "head": "خدمات جاهزة للطلب"
+     },
+     {
+      "cls": "section",
+      "id": "products",
+      "y": 20164,
+      "h": 799,
+      "head": "منتجات ملموسة تصلك بالشحن"
+     },
+     {
+      "cls": "section",
+      "id": "subscriptions",
+      "y": 21027,
+      "h": 935,
+      "head": "اشتراكات شهرية"
+     },
+     {
+      "cls": "section",
+      "id": "booking",
+      "y": 22025,
+      "h": 516,
+      "head": "حجز موعد"
+     },
+     {
+      "cls": "section",
+      "id": "saas-plans",
+      "y": 22605,
+      "h": 1842,
+      "head": "شغّل منشأتك من لوحة واحدة"
+     },
+     {
+      "cls": "section",
+      "id": "",
+      "y": 24511,
+      "h": 879,
+      "head": "من الاختيار إلى التسليم في ثلاث خطوات"
+     },
+     {
+      "cls": "section",
+      "id": "",
+      "y": 25454,
+      "h": 499,
+      "head": "قبل أن تطلب"
+     },
+     {
+      "cls": "cta-band rv in",
+      "id": "",
+      "y": 26001,
+      "h": 282,
+      "head": "ما لقيت الخدمة المناسبة؟"
+     },
+     {
+      "cls": "section",
+      "id": "",
+      "y": 26347,
+      "h": 883,
+      "head": "استفسار سريع"
+     }
+    ],
+    "consoleErrors": []
+   }
+  },
+  "1440": {
+   "home": {
+    "title": "NX Orbit — متجر الخدمات الرقمية",
+    "bodyClass": "",
+    "bg": "rgb(250, 246, 238)",
+    "font": "Tajawal, \"Segoe UI\", Tahoma, \"Noto Sans Arabic\", Arial, sans-serif",
+    "fontLoaded": true,
+    "overflow": 0,
+    "height": 19332,
+    "nav": [
+     "الرئيسية",
+     "الخدمات",
+     "المنتجات",
+     "الاشتراكات",
+     "الحجوزات",
+     "استفسار",
+     "تسجيل الدخول",
+     "حساب جديد"
+    ],
+    "hasBookingCard": true,
+    "hasDemoService": true,
+    "hasTenantPlans": true,
+    "hasSaasPlans": true,
+    "secs": [
+     {
+      "cls": "hero pf-hero",
+      "id": "",
+      "y": 105,
+      "h": 1445,
+      "head": "منصة واحدةلنشاطك كاملًا"
+     },
+     {
+      "cls": "pf-section pf-dark pf-sectors pf-reveal is-in",
+      "id": "",
+      "y": 1646,
+      "h": 753,
+      "head": "مهما كان نشاطك، له مكانه هنا"
+     },
+     {
+      "cls": "pf-section pf-pain pf-reveal is-in",
+      "id": "",
+      "y": 2495,
+      "h": 440,
+      "head": "شغلك ما يحتاج خمس منصات"
+     },
+     {
+      "cls": "pf-section pf-desk pf-reveal is-in",
+      "id": "",
+      "y": 3031,
+      "h": 922,
+      "head": "تفتح لوحتك وتعرف وش يحتاجك"
+     },
+     {
+      "cls": "section pf-benefits",
+      "id": "",
+      "y": 4049,
+      "h": 780,
+      "head": "كل شغلك في مكان واحد"
+     },
+     {
+      "cls": "section pf-modules",
+      "id": "",
+      "y": 5076,
+      "h": 4150,
+      "head": "كل اللي تحتاجه، جاهز"
+     },
+     {
+      "cls": "pf-section pf-dark pf-control pf-reveal is-in",
+      "id": "",
+      "y": 9322,
+      "h": 730,
+      "head": "الأتمتة تشتغل، والقرار لك"
+     },
+     {
+      "cls": "pf-section pf-rules pf-reveal is-in",
+      "id": "",
+      "y": 10148,
+      "h": 461,
+      "head": "قواعد تحميك قبل ما تحمي المنصة"
+     },
+     {
+      "cls": "section pf-steps-sec",
+      "id": "",
+      "y": 10706,
+      "h": 336,
+      "head": "ابدأ في أربع خطوات"
+     },
+     {
+      "cls": "section",
+      "id": "",
+      "y": 11138,
+      "h": 442,
+      "head": "مهما كان نشاطك"
+     },
+     {
+      "cls": "pf-section pf-calc pf-reveal is-in",
+      "id": "",
+      "y": 11676,
+      "h": 705,
+      "head": "احسبها على حجمك قبل ما تسجل"
+     },
+     {
+      "cls": "pf-section pf-paths pf-reveal is-in",
+      "id": "",
+      "y": 12477,
+      "h": 336,
+      "head": "اختر طريقك على حجمك"
+     },
+     {
+      "cls": "section",
+      "id": "services",
+      "y": 12909,
+      "h": 683,
+      "head": "خدمات جاهزة للطلب"
+     },
+     {
+      "cls": "section",
+      "id": "products",
+      "y": 13688,
+      "h": 683,
+      "head": "منتجات ملموسة تصلك بالشحن"
+     },
+     {
+      "cls": "section",
+      "id": "subscriptions",
+      "y": 14467,
+      "h": 530,
+      "head": "اشتراكات شهرية"
+     },
+     {
+      "cls": "section",
+      "id": "booking",
+      "y": 15093,
+      "h": 492,
+      "head": "حجز موعد"
+     },
+     {
+      "cls": "section",
+      "id": "saas-plans",
+      "y": 15681,
+      "h": 831,
+      "head": "شغّل منشأتك من لوحة واحدة"
+     },
+     {
+      "cls": "section",
+      "id": "",
+      "y": 16608,
+      "h": 361,
+      "head": "من الاختيار إلى التسليم في ثلاث خطوات"
+     },
+     {
+      "cls": "section",
+      "id": "",
+      "y": 17065,
+      "h": 482,
+      "head": "قبل أن تطلب"
+     },
+     {
+      "cls": "cta-band rv in",
+      "id": "",
+      "y": 17611,
+      "h": 179,
+      "head": "ما لقيت الخدمة المناسبة؟"
+     },
+     {
+      "cls": "section",
+      "id": "",
+      "y": 17886,
+      "h": 515,
+      "head": "استفسار سريع"
+     }
+    ],
+    "consoleErrors": []
+   }
+  }
+ }
+}

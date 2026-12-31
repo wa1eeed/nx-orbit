@@ -1,0 +1,589 @@
+{
+ "mode": "after",
+ "viewports": {
+  "390": {
+   "home": {
+    "title": "NX Orbit — منصة إدارة المنشآت ورواد الأعمال",
+    "bodyClass": "platform-page",
+    "bg": "rgb(255, 255, 255)",
+    "font": "Tajawal, \"Segoe UI\", Tahoma, \"Noto Sans Arabic\", Arial, sans-serif",
+    "fontLoaded": true,
+    "overflow": 0,
+    "height": 23957,
+    "nav": [
+     "الرئيسية",
+     "الوحدات",
+     "القطاعات",
+     "سمعة قوقل",
+     "الباقات",
+     "الأسئلة الشائعة",
+     "تسجيل الدخول",
+     "حساب جديد"
+    ],
+    "hasBookingCard": false,
+    "hasDemoService": false,
+    "hasTenantPlans": false,
+    "hasSaasPlans": true,
+    "secs": [
+     {
+      "cls": "hero pf-hero",
+      "id": "",
+      "y": 105,
+      "h": 1664,
+      "head": "منشأتك كاملة في لوحة واحدة وبقواعدك"
+     },
+     {
+      "cls": "pf-section pf-pain pf-reveal is-in",
+      "id": "",
+      "y": 1833,
+      "h": 1410,
+      "head": "شغلك ما يحتاج خمس منصات"
+     },
+     {
+      "cls": "pf-section pf-dark pf-sectors pf-reveal is-in",
+      "id": "sectors",
+      "y": 3307,
+      "h": 1177,
+      "head": "لكل قطاع شغله. وOrbit يعرفه."
+     },
+     {
+      "cls": "pf-section pf-desk pf-reveal is-in",
+      "id": "",
+      "y": 4548,
+      "h": 1206,
+      "head": "كل نشاطك. كل أرقامه. في شاشة وحدة."
+     },
+     {
+      "cls": "pf-section pf-modules pf-reveal",
+      "id": "modules",
+      "y": 5846,
+      "h": 7662,
+      "head": "كل اللي تحتاجه، جاهز"
+     },
+     {
+      "cls": "pf-section pf-dark pf-control pf-reveal is-in",
+      "id": "",
+      "y": 13544,
+      "h": 1053,
+      "head": "الإدارة تحدد القواعد. والشغل يمشي."
+     },
+     {
+      "cls": "pf-section pf-rules pf-reveal is-in",
+      "id": "",
+      "y": 14660,
+      "h": 1012,
+      "head": "يتكلم باسم نشاطك، وما يطلع عن قواعدك"
+     },
+     {
+      "cls": "pf-section pf-steps-sec pf-reveal is-in",
+      "id": "",
+      "y": 15736,
+      "h": 1350,
+      "head": "نشاطك يشتغل في نفس اليوم"
+     },
+     {
+      "cls": "pf-section pf-calc pf-reveal is-in",
+      "id": "",
+      "y": 17151,
+      "h": 752,
+      "head": "احسبها على حجمك قبل ما تسجل"
+     },
+     {
+      "cls": "pf-section pf-plans-sec pf-reveal is-in",
+      "id": "saas-plans",
+      "y": 17967,
+      "h": 1941,
+      "head": "باقات معلنة، على حجمك اليوم وبكرة"
+     },
+     {
+      "cls": "pf-section pf-faq pf-reveal is-in",
+      "id": "faq",
+      "y": 19972,
+      "h": 775,
+      "head": "أسئلة المنشآت ورواد الأعمال"
+     },
+     {
+      "cls": "pf-section pf-dark pf-paths pf-reveal is-in",
+      "id": "",
+      "y": 20811,
+      "h": 1000,
+      "head": "اختر طريقك على حجمك"
+     }
+    ],
+    "consoleErrors": []
+   },
+   "tenant": {
+    "title": "متجر النور التجريبي",
+    "bodyClass": "tenant-page",
+    "bg": "rgb(250, 246, 238)",
+    "font": "Tajawal, \"Segoe UI\", Tahoma, \"Noto Sans Arabic\", Arial, sans-serif",
+    "fontLoaded": true,
+    "overflow": 0,
+    "height": 8279,
+    "nav": [
+     "الرئيسية",
+     "الخدمات",
+     "المنتجات",
+     "الاشتراكات",
+     "الحجوزات",
+     "المدونة",
+     "استفسار",
+     "دخول العملاء",
+     "حساب عميل جديد"
+    ],
+    "hasBookingCard": true,
+    "hasDemoService": true,
+    "hasTenantPlans": true,
+    "hasSaasPlans": false,
+    "secs": [
+     {
+      "cls": "hero",
+      "id": "",
+      "y": 105,
+      "h": 948,
+      "head": "متجر النور التجريبي"
+     },
+     {
+      "cls": "section",
+      "id": "services",
+      "y": 1117,
+      "h": 793,
+      "head": "خدمات جاهزة للطلب"
+     },
+     {
+      "cls": "section",
+      "id": "products",
+      "y": 1974,
+      "h": 799,
+      "head": "منتجات ملموسة تصلك بالشحن"
+     },
+     {
+      "cls": "section",
+      "id": "subscriptions",
+      "y": 2836,
+      "h": 935,
+      "head": "اشتراكات شهرية"
+     },
+     {
+      "cls": "section",
+      "id": "booking",
+      "y": 3835,
+      "h": 516,
+      "head": "حجز موعد"
+     },
+     {
+      "cls": "section",
+      "id": "",
+      "y": 4415,
+      "h": 879,
+      "head": "من الاختيار إلى التسليم في ثلاث خطوات"
+     },
+     {
+      "cls": "section",
+      "id": "",
+      "y": 5358,
+      "h": 499,
+      "head": "قبل أن تطلب"
+     },
+     {
+      "cls": "cta-band rv in",
+      "id": "",
+      "y": 5905,
+      "h": 282,
+      "head": "ما لقيت الخدمة المناسبة؟"
+     },
+     {
+      "cls": "section",
+      "id": "",
+      "y": 6251,
+      "h": 883,
+      "head": "استفسار سريع"
+     }
+    ],
+    "consoleErrors": []
+   },
+   "sector": {
+    "title": "NX Orbit — العيادات والحجوزات",
+    "bodyClass": "platform-page",
+    "bg": "rgb(255, 255, 255)",
+    "font": "Tajawal, \"Segoe UI\", Tahoma, \"Noto Sans Arabic\", Arial, sans-serif",
+    "fontLoaded": true,
+    "overflow": 0,
+    "height": 16581,
+    "nav": [
+     "الرئيسية",
+     "الوحدات",
+     "القطاعات",
+     "سمعة قوقل",
+     "الباقات",
+     "الأسئلة الشائعة",
+     "تسجيل الدخول",
+     "حساب جديد"
+    ],
+    "hasBookingCard": false,
+    "hasDemoService": false,
+    "hasTenantPlans": false,
+    "hasSaasPlans": false,
+    "secs": [
+     {
+      "cls": "hero pf-hero",
+      "id": "",
+      "y": 105,
+      "h": 1079,
+      "head": "مواعيدك منظمة بدون تعارض"
+     },
+     {
+      "cls": "pf-section pf-modules pf-reveal",
+      "id": "modules",
+      "y": 1276,
+      "h": 7662,
+      "head": "كل اللي تحتاجه، جاهز"
+     },
+     {
+      "cls": "pf-section pf-dark pf-control pf-reveal is-in",
+      "id": "",
+      "y": 8974,
+      "h": 1053,
+      "head": "الإدارة تحدد القواعد. والشغل يمشي."
+     },
+     {
+      "cls": "pf-section pf-rules pf-reveal is-in",
+      "id": "",
+      "y": 10091,
+      "h": 1012,
+      "head": "يتكلم باسم نشاطك، وما يطلع عن قواعدك"
+     },
+     {
+      "cls": "pf-section pf-steps-sec pf-reveal is-in",
+      "id": "",
+      "y": 11167,
+      "h": 1350,
+      "head": "نشاطك يشتغل في نفس اليوم"
+     },
+     {
+      "cls": "pf-section pf-calc pf-reveal is-in",
+      "id": "",
+      "y": 12581,
+      "h": 752,
+      "head": "احسبها على حجمك قبل ما تسجل"
+     },
+     {
+      "cls": "pf-section pf-faq pf-reveal is-in",
+      "id": "faq",
+      "y": 13397,
+      "h": 775,
+      "head": "أسئلة المنشآت ورواد الأعمال"
+     },
+     {
+      "cls": "cta-band rv in",
+      "id": "",
+      "y": 14220,
+      "h": 214,
+      "head": "جاهز تبدأ؟"
+     }
+    ],
+    "consoleErrors": []
+   }
+  },
+  "1440": {
+   "home": {
+    "title": "NX Orbit — منصة إدارة المنشآت ورواد الأعمال",
+    "bodyClass": "platform-page",
+    "bg": "rgb(255, 255, 255)",
+    "font": "Tajawal, \"Segoe UI\", Tahoma, \"Noto Sans Arabic\", Arial, sans-serif",
+    "fontLoaded": true,
+    "overflow": 0,
+    "height": 15715,
+    "nav": [
+     "الرئيسية",
+     "الوحدات",
+     "القطاعات",
+     "سمعة قوقل",
+     "الباقات",
+     "الأسئلة الشائعة",
+     "تسجيل الدخول",
+     "حساب جديد"
+    ],
+    "hasBookingCard": false,
+    "hasDemoService": false,
+    "hasTenantPlans": false,
+    "hasSaasPlans": true,
+    "secs": [
+     {
+      "cls": "hero pf-hero",
+      "id": "",
+      "y": 105,
+      "h": 1493,
+      "head": "منشأتك كاملة في لوحة واحدة وبقواعدك"
+     },
+     {
+      "cls": "pf-section pf-pain pf-reveal is-in",
+      "id": "",
+      "y": 1694,
+      "h": 659,
+      "head": "شغلك ما يحتاج خمس منصات"
+     },
+     {
+      "cls": "pf-section pf-dark pf-sectors pf-reveal is-in",
+      "id": "sectors",
+      "y": 2449,
+      "h": 753,
+      "head": "لكل قطاع شغله. وOrbit يعرفه."
+     },
+     {
+      "cls": "pf-section pf-desk pf-reveal is-in",
+      "id": "",
+      "y": 3298,
+      "h": 1080,
+      "head": "كل نشاطك. كل أرقامه. في شاشة وحدة."
+     },
+     {
+      "cls": "pf-section pf-modules pf-reveal is-in",
+      "id": "modules",
+      "y": 4474,
+      "h": 4862,
+      "head": "كل اللي تحتاجه، جاهز"
+     },
+     {
+      "cls": "pf-section pf-dark pf-control pf-reveal is-in",
+      "id": "",
+      "y": 9432,
+      "h": 790,
+      "head": "الإدارة تحدد القواعد. والشغل يمشي."
+     },
+     {
+      "cls": "pf-section pf-rules pf-reveal is-in",
+      "id": "",
+      "y": 10318,
+      "h": 521,
+      "head": "يتكلم باسم نشاطك، وما يطلع عن قواعدك"
+     },
+     {
+      "cls": "pf-section pf-steps-sec pf-reveal is-in",
+      "id": "",
+      "y": 10935,
+      "h": 561,
+      "head": "نشاطك يشتغل في نفس اليوم"
+     },
+     {
+      "cls": "pf-section pf-calc pf-reveal is-in",
+      "id": "",
+      "y": 11593,
+      "h": 705,
+      "head": "احسبها على حجمك قبل ما تسجل"
+     },
+     {
+      "cls": "pf-section pf-plans-sec pf-reveal is-in",
+      "id": "saas-plans",
+      "y": 12394,
+      "h": 1007,
+      "head": "باقات معلنة، على حجمك اليوم وبكرة"
+     },
+     {
+      "cls": "pf-section pf-faq pf-reveal is-in",
+      "id": "faq",
+      "y": 13497,
+      "h": 646,
+      "head": "أسئلة المنشآت ورواد الأعمال"
+     },
+     {
+      "cls": "pf-section pf-dark pf-paths pf-reveal is-in",
+      "id": "",
+      "y": 14239,
+      "h": 521,
+      "head": "اختر طريقك على حجمك"
+     }
+    ],
+    "consoleErrors": []
+   },
+   "tenant": {
+    "title": "متجر النور التجريبي",
+    "bodyClass": "tenant-page",
+    "bg": "rgb(250, 246, 238)",
+    "font": "Tajawal, \"Segoe UI\", Tahoma, \"Noto Sans Arabic\", Arial, sans-serif",
+    "fontLoaded": true,
+    "overflow": 0,
+    "height": 5956,
+    "nav": [
+     "الرئيسية",
+     "الخدمات",
+     "المنتجات",
+     "الاشتراكات",
+     "الحجوزات",
+     "المدونة",
+     "استفسار",
+     "دخول العملاء",
+     "حساب عميل جديد"
+    ],
+    "hasBookingCard": true,
+    "hasDemoService": true,
+    "hasTenantPlans": true,
+    "hasSaasPlans": false,
+    "secs": [
+     {
+      "cls": "hero",
+      "id": "",
+      "y": 105,
+      "h": 586,
+      "head": "متجر النور التجريبي"
+     },
+     {
+      "cls": "section",
+      "id": "services",
+      "y": 787,
+      "h": 683,
+      "head": "خدمات جاهزة للطلب"
+     },
+     {
+      "cls": "section",
+      "id": "products",
+      "y": 1566,
+      "h": 683,
+      "head": "منتجات ملموسة تصلك بالشحن"
+     },
+     {
+      "cls": "section",
+      "id": "subscriptions",
+      "y": 2345,
+      "h": 530,
+      "head": "اشتراكات شهرية"
+     },
+     {
+      "cls": "section",
+      "id": "booking",
+      "y": 2971,
+      "h": 492,
+      "head": "حجز موعد"
+     },
+     {
+      "cls": "section",
+      "id": "",
+      "y": 3559,
+      "h": 361,
+      "head": "من الاختيار إلى التسليم في ثلاث خطوات"
+     },
+     {
+      "cls": "section",
+      "id": "",
+      "y": 4016,
+      "h": 482,
+      "head": "قبل أن تطلب"
+     },
+     {
+      "cls": "cta-band rv in",
+      "id": "",
+      "y": 4562,
+      "h": 179,
+      "head": "ما لقيت الخدمة المناسبة؟"
+     },
+     {
+      "cls": "section",
+      "id": "",
+      "y": 4837,
+      "h": 515,
+      "head": "استفسار سريع"
+     }
+    ],
+    "consoleErrors": []
+   },
+   "sector": {
+    "title": "NX Orbit — العيادات والحجوزات",
+    "bodyClass": "platform-page",
+    "bg": "rgb(255, 255, 255)",
+    "font": "Tajawal, \"Segoe UI\", Tahoma, \"Noto Sans Arabic\", Arial, sans-serif",
+    "fontLoaded": true,
+    "overflow": 0,
+    "height": 11008,
+    "nav": [
+     "الرئيسية",
+     "الوحدات",
+     "القطاعات",
+     "سمعة قوقل",
+     "الباقات",
+     "الأسئلة الشائعة",
+     "تسجيل الدخول",
+     "حساب جديد"
+    ],
+    "hasBookingCard": false,
+    "hasDemoService": false,
+    "hasTenantPlans": false,
+    "hasSaasPlans": false,
+    "secs": [
+     {
+      "cls": "hero pf-hero",
+      "id": "",
+      "y": 105,
+      "h": 1043,
+      "head": "مواعيدك منظمة بدون تعارض"
+     },
+     {
+      "cls": "pf-section pf-modules pf-reveal is-in",
+      "id": "modules",
+      "y": 1244,
+      "h": 4862,
+      "head": "كل اللي تحتاجه، جاهز"
+     },
+     {
+      "cls": "pf-section pf-dark pf-control pf-reveal is-in",
+      "id": "",
+      "y": 6202,
+      "h": 790,
+      "head": "الإدارة تحدد القواعد. والشغل يمشي."
+     },
+     {
+      "cls": "pf-section pf-rules pf-reveal is-in",
+      "id": "",
+      "y": 7089,
+      "h": 521,
+      "head": "يتكلم باسم نشاطك، وما يطلع عن قواعدك"
+     },
+     {
+      "cls": "pf-section pf-steps-sec pf-reveal is-in",
+      "id": "",
+      "y": 7706,
+      "h": 561,
+      "head": "نشاطك يشتغل في نفس اليوم"
+     },
+     {
+      "cls": "pf-section pf-calc pf-reveal is-in",
+      "id": "",
+      "y": 8364,
+      "h": 705,
+      "head": "احسبها على حجمك قبل ما تسجل"
+     },
+     {
+      "cls": "pf-section pf-faq pf-reveal is-in",
+      "id": "faq",
+      "y": 9165,
+      "h": 646,
+      "head": "أسئلة المنشآت ورواد الأعمال"
+     },
+     {
+      "cls": "cta-band rv in",
+      "id": "",
+      "y": 9875,
+      "h": 179,
+      "head": "جاهز تبدأ؟"
+     }
+    ],
+    "consoleErrors": []
+   }
+  }
+ },
+ "interactions": {
+  "repPanelVisible": true,
+  "approveLabel": "معتمد · جاهز للنشر",
+  "sectorPanel": true,
+  "calcTotal": "305",
+  "stampVisible": true,
+  "faqOpen": true,
+  "navAnchorY": -7,
+  "overflow": 0,
+  "consoleErrors": []
+ },
+ "reducedMotion": {
+  "revealVisible": true,
+  "typedDone": true,
+  "overflow": 0
+ }
+}
