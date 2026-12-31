@@ -175,7 +175,7 @@ function renderMarketerPortal(tenant, lang) {
 <meta name="robots" content="noindex, nofollow">
 <link rel="stylesheet" href="/admin/_a/vendor/fonts.css?v=3">
 <link rel="stylesheet" href="/admin/_a/vendor/tabler.rtl.min.css?v=1.8.2">
-<link rel="stylesheet" href="/admin/_a/admin.css?v=51">
+<link rel="stylesheet" href="/admin/_a/admin.css?v=50">
 <link rel="stylesheet" href="/orbit-assets/identity.css?v=6">
 <link rel="stylesheet" href="/orbit-assets/marketer-portal.css?v=1">
 </head><body class="mp-body">
@@ -576,7 +576,11 @@ async function sitemapBody(ctx) {
   const { base, tenant } = ctx;
   const urls = ['/', '/en/', '/products', '/en/products', '/subscriptions', '/en/subscriptions',
     '/booking', '/en/booking', '/inquiry', '/en/inquiry',
-    ...(tenant ? ['/blog'] : ['/ar/blog/', '/en/blog/'])];
+    ...(tenant ? ['/blog'] : ['/ar/blog/', '/en/blog/',
+      '/solutions/services', '/en/solutions/services',
+      '/solutions/stores', '/en/solutions/stores',
+      '/solutions/clinics', '/en/solutions/clinics',
+      '/solutions/subscriptions', '/en/solutions/subscriptions'])];
   try {
     const [cat, plans, booking] = await Promise.all([
       O.catalog(tenant || undefined), O.publicPlans(tenant || undefined),
@@ -596,7 +600,8 @@ function robotsBody(ctx) {
   const { store, base } = ctx;
   const lines = store.seo.robots_index
     ? ['User-agent: *', 'Allow: /', 'Disallow: /admin', 'Disallow: /api/', '',
-       `Sitemap: ${base}/sitemap.xml`]
+       `Sitemap: ${base}/sitemap.xml`, `# llms: ${base}/llms.txt`,
+       `# llms-full: ${base}/llms-full.txt`]
     : ['User-agent: *', 'Disallow: /'];
   return lines.join('\n') + '\n';
 }
@@ -606,7 +611,12 @@ async function llmsBody(ctx) {
     '## Pages', `- [Home](${base}/)`, `- [Services](${base}/#services)`,
     `- [Products](${base}/products)`, `- [Subscriptions](${base}/subscriptions)`,
     `- [Booking](${base}/booking)`, `- [Blog](${base}${tenant ? '/blog' : '/ar/blog/'})`,
-    `- [Inquiry](${base}/inquiry)`];
+    `- [Inquiry](${base}/inquiry)`,
+    ...(tenant ? [] : ['- [Solutions: Services](' + base + '/solutions/services)',
+      '- [Solutions: Stores](' + base + '/solutions/stores)',
+      '- [Solutions: Clinics & bookings](' + base + '/solutions/clinics)',
+      '- [Solutions: Subscriptions](' + base + '/solutions/subscriptions)']),
+    '', '## Full index', `- [llms-full.txt](${base}/llms-full.txt)`];
   try {
     const [cat, plans, booking] = await Promise.all([
       O.catalog(tenant || undefined), O.publicPlans(tenant || undefined),
@@ -622,6 +632,37 @@ async function llmsBody(ctx) {
     for (const f of store.seo.faq) if (f.q_ar) lines.push(`- Q: ${f.q_ar}`, `  A: ${f.a_ar}`); }
   return lines.join('\n') + '\n';
 }
+/* llms-full.txt: the complete machine-readable index (llms.txt summary
+ * plus modules, sector solutions, rules and FAQ in full). Kept mutually
+ * consistent with llms.txt and mirrored at /.well-known/llms.txt. */
+async function llmsFullBody(ctx) {
+  const { base, name, desc, tenant } = ctx;
+  const lines = [`# ${name.ar} / ${name.en} — full index`, '',
+    `> ${desc.ar}`, `> ${desc.en}`, '',
+    '## Platform',
+    'NX Orbit is one platform for a business: its own page (orbit.nx.sa/{name}, custom domain optional), orders, bookings, subscriptions, blog, social scheduling, customers & leads, analytics, affiliate marketing, custom domain.',
+    'منصة واحدة للنشاط: صفحة باسم المنشأة، طلبات وحجوزات واشتراكات ومدونة وسوشال مجدولة وعملاء وإحصائيات وشركاء تسويق ودومين خاص.',
+    '', '## Rules',
+    '- Approval before publishing: content goes out only after the business approves .',
+    '- Payment before fulfilment; affiliate commission only on confirmed collected payment.',
+    '- Illustrative simulations on the site use sample names and numbers.',
+    '', '## Pages',
+    `- [Home](${base}/)`, `- [Home EN](${base}/en/)`,
+    `- [Products](${base}/products)`, `- [Subscriptions](${base}/subscriptions)`,
+    `- [Booking](${base}/booking)`, `- [Inquiry](${base}/inquiry)`,
+    `- [Blog](${base}${tenant ? '/blog' : '/ar/blog/'})`];
+  if (!tenant) {
+    lines.push('', '## Sector solutions',
+      `- [Services](${base}/solutions/services)`, `- [Stores](${base}/solutions/stores)`,
+      `- [Clinics & bookings](${base}/solutions/clinics)`,
+      `- [Subscriptions](${base}/solutions/subscriptions)`,
+      `- [Services EN](${base}/en/solutions/services)`, `- [Stores EN](${base}/en/solutions/stores)`,
+      `- [Clinics EN](${base}/en/solutions/clinics)`,
+      `- [Subscriptions EN](${base}/en/solutions/subscriptions)`);
+  }
+  lines.push('', await llmsBody(ctx));
+  return lines.join('\n') + '\n';
+}
 const seoTenantOf = async (req) => {
   if (req.params && req.params.username
       && !SAAS.RESERVED_SLUGS.has(req.params.username)) {
@@ -633,7 +674,9 @@ const seoTenantOf = async (req) => {
 for (const [suffix, type, build] of [
   ['sitemap.xml', 'application/xml; charset=utf-8', sitemapBody],
   ['robots.txt', 'text/plain; charset=utf-8', robotsBody],
-  ['llms.txt', 'text/plain; charset=utf-8', llmsBody]]) {
+  ['llms.txt', 'text/plain; charset=utf-8', llmsBody],
+  ['llms-full.txt', 'text/plain; charset=utf-8', llmsFullBody],
+  ['.well-known/llms.txt', 'text/plain; charset=utf-8', llmsBody]]) {
   router.get(`/${suffix}`, wrap(async (req, res) => {
     const ctx = await seoContext(await seoTenantOf(req));
     res.set('Content-Type', type).send(await build(ctx));

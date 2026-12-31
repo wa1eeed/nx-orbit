@@ -213,4 +213,150 @@
     else if (e.key === 'End') next = tabs[tabs.length - 1];
     if (next) { e.preventDefault(); selectTab(sim, next, true); }
   });
+
+  /* ---------- platform story (pf-*): self-running simulations ----------
+     waleed.in pattern: runs alone, IO pauses off-screen, reduced-motion
+     shows the final state. nx.sa pattern: sector chips rotate ~4.2s and
+     stop permanently at first touch/key. */
+  function pfVisible(el, cb) {
+    if (!('IntersectionObserver' in window)) { cb(true); return function(){}; }
+    var on = false;
+    var o = new IntersectionObserver(function (es) {
+      es.forEach(function (en) { on = en.isIntersecting; cb(on); });
+    }, { threshold: 0.2 });
+    o.observe(el);
+    return function () { o.disconnect(); };
+  }
+  var pfArmed = new WeakSet();
+  function pfArm(root) {
+    (root || document).querySelectorAll('.pf-section,.pf-hero-visual').forEach(function (sec) {
+      if (pfArmed.has(sec)) return;
+      pfArmed.add(sec);
+      if (!reduced) {
+        sec.classList.add('pf-reveal');
+        pfVisible(sec, function (on) { if (on) sec.classList.add('is-in'); });
+      } else sec.classList.add('is-in');
+    });
+    /* hero sim: auto-cycle tabs until the visitor interacts */
+    (root || document).querySelectorAll('[data-pf-auto]').forEach(function (sim) {
+      if (pfArmed.has(sim)) return;
+      pfArmed.add(sim);
+      if (reduced) return;
+      var stopped = false, visible = false, timer = null;
+      sim.addEventListener('pointerdown', function () { stopped = true; }, { once: true });
+      sim.addEventListener('keydown', function () { stopped = true; }, { once: true });
+      pfVisible(sim, function (on) { visible = on; });
+      timer = setInterval(function () {
+        if (stopped || !visible || !document.contains(sim)) {
+          if (!document.contains(sim)) clearInterval(timer);
+          return;
+        }
+        var tabs = Array.prototype.slice.call(sim.querySelectorAll('[data-sim-tab]'));
+        var i = tabs.findIndex(function (t) { return t.getAttribute('aria-selected') === 'true'; });
+        selectTab(sim, tabs[(i + 1) % tabs.length], false);
+      }, 3400);
+    });
+    /* sector chips: rotate 4.2s, stop forever at first touch */
+    (root || document).querySelectorAll('[data-pf-sectors]').forEach(function (sec) {
+      if (pfArmed.has(sec)) return;
+      pfArmed.add(sec);
+      var chips = Array.prototype.slice.call(sec.querySelectorAll('[data-pf-sector]'));
+      function pick(chip, focus) {
+        chips.forEach(function (c) {
+          var on = c === chip;
+          c.setAttribute('aria-selected', on ? 'true' : 'false');
+          c.tabIndex = on ? 0 : -1;
+        });
+        sec.querySelectorAll('[data-pf-sector-panel]').forEach(function (pn) {
+          pn.hidden = pn.getAttribute('data-pf-sector-panel') !== chip.getAttribute('data-pf-sector');
+        });
+        if (focus) chip.focus();
+      }
+      var touched = false, visible = false;
+      sec.addEventListener('pointerdown', function () { touched = true; }, { once: true });
+      sec.addEventListener('keydown', function (e) {
+        touched = true;
+        var chip = e.target.closest && e.target.closest('[data-pf-sector]');
+        if (!chip) return;
+        var i = chips.indexOf(chip), rtl = document.documentElement.dir === 'rtl', next = null;
+        if (e.key === 'ArrowRight') next = chips[(i + (rtl ? -1 : 1) + chips.length) % chips.length];
+        else if (e.key === 'ArrowLeft') next = chips[(i + (rtl ? 1 : -1) + chips.length) % chips.length];
+        else if (e.key === 'Home') next = chips[0];
+        else if (e.key === 'End') next = chips[chips.length - 1];
+        if (next) { e.preventDefault(); pick(next, true); }
+      });
+      chips.forEach(function (c) { c.addEventListener('click', function () { pick(c, false); }); });
+      if (reduced) return;
+      pfVisible(sec, function (on) { visible = on; });
+      var timer = setInterval(function () {
+        if (!document.contains(sec)) { clearInterval(timer); return; }
+        if (touched || !visible) return;
+        var i = chips.findIndex(function (c) { return c.getAttribute('aria-selected') === 'true'; });
+        pick(chips[(i + 1) % chips.length], false);
+      }, 4200);
+    });
+    /* desk typing, word by word, once visible */
+    (root || document).querySelectorAll('[data-pf-typed]').forEach(function (el) {
+      if (pfArmed.has(el)) return;
+      pfArmed.add(el);
+      var text = el.getAttribute('data-text') || el.textContent;
+      if (reduced) { el.textContent = text; el.classList.add('is-done'); return; }
+      el.textContent = '';
+      var started = false;
+      pfVisible(el, function (on) {
+        if (!on || started) return;
+        started = true;
+        var words = text.split(' '), i = 0;
+        var t = setInterval(function () {
+          i++;
+          el.textContent = words.slice(0, i).join(' ');
+          if (i >= words.length) { clearInterval(t); el.classList.add('is-done'); }
+        }, 140);
+      });
+    });
+  }
+  pfArm(document);
+  if (main && 'MutationObserver' in window) {
+    new MutationObserver(function () { pfArm(main); })
+      .observe(main, { childList: true, subtree: true });
+  }
+  /* pf delegated controls: stamp, control note, calculator */
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t.closest) return;
+    var stamp = t.closest('[data-pf-stamp]');
+    if (stamp) {
+      var mark = stamp.parentNode.querySelector('[data-pf-stamp-mark]');
+      if (mark) {
+        mark.hidden = false;
+        mark.classList.remove('is-on');
+        void mark.offsetWidth;
+        mark.classList.add('is-on');
+      }
+      return;
+    }
+    var tog = t.closest('[data-pf-toggle]');
+    if (tog) {
+      var card = tog.closest('.pf-sim-card');
+      setTimeout(function () {
+        var all = card.querySelectorAll('[data-pf-toggle] .sim-switch');
+        var n = 0;
+        all.forEach(function (sw) { if (sw.getAttribute('aria-checked') === 'true') n++; });
+        var note = card.querySelector('[data-pf-control-note]');
+        if (note) note.textContent = document.documentElement.lang === 'ar'
+          ? 'مفعّل: ' + n + ' من ' + all.length : 'On: ' + n + ' of ' + all.length;
+      }, 0);
+    }
+  });
+  document.addEventListener('input', function (e) {
+    var card = e.target.closest && e.target.closest('[data-pf-calc]');
+    if (!card) return;
+    var branches = parseInt(card.querySelector('[data-pf-calc-branches]').value, 10) || 1;
+    var orders = parseInt(card.querySelector('[data-pf-calc-orders]').value, 10) || 0;
+    card.querySelector('[data-pf-calc-branches-out]').textContent = branches;
+    card.querySelector('[data-pf-calc-orders-out]').textContent = orders;
+    /* illustrative sample maths only, labelled as such in the UI */
+    var total = 99 + (branches - 1) * 49 + Math.round(orders / 100) * 10;
+    card.querySelector('[data-pf-calc-total]').textContent = fmt(total);
+  });
 })();

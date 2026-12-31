@@ -1066,7 +1066,7 @@ function heroVisual(t,lang){
     '<p class="sim-pub-count" data-sim-pub-count data-template="'+esc(L.pubCount('{n}'))+'">'+esc(L.pubCount(2))+'</p>';
   var panels={orders:orders,bookings:bookings,payments:payments,content:content};
   var panelHtml=keys.map(function(k,i){return '<div role="tabpanel" id="sim-panel-'+k+'" aria-labelledby="sim-tab-'+k+'" tabindex="0" data-sim-panel="'+k+'"'+(i===0?'':' hidden')+'>'+panels[k]+'</div>';}).join('');
-  return '<div class="hero-visual"><div class="sim" data-sim data-lang="'+lang+'">'+
+  return '<div class="hero-visual pf-hero-visual"><div class="sim pf-sim" data-sim data-pf-auto data-lang="'+lang+'">'+
     '<span class="sim-ring" aria-hidden="true"></span><span class="sim-ring sim-ring--2" aria-hidden="true"></span>'+
     '<div class="sim-head"><span class="sim-brand">'+orbitMarkSvg('sim-mark')+'<b>NX Orbit</b></span>'+
     '<span class="sim-url" dir="ltr">orbit.nx.sa/app</span></div>'+
@@ -1223,6 +1223,128 @@ function loadInto(region, token, fetcher, renderItems, t, route, emptyBody) {
 /* Zid-style landing sections (platform home only): benefits + wide visual,
    payment strip, numbered features, steps, audience. Original copy;
    visuals are illustrative UI mockups drawn in code. */
+
+/* ===== Platform story sections (2026-12-31 redesign, pf-* only) =====
+   Style inspired by reference storytelling pages; Orbit content, modules
+   and identity only. Rendered exclusively behind !tenantPage() (the sole
+   caller is zidSections, itself platform/sector only), so tenant pages
+   never carry pf-* markup. All numbers are labelled samples. */
+function pfCheck(){return '<span class="pf-check" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M2.5 8.5 6 12 13.5 4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';}
+function pfHead(badge,title,lead,dark){
+  return '<div class="pf-head'+(dark?' pf-head--dark':'')+'"><span class="pf-badge">'+esc(badge)+'</span><h2>'+esc(title)+'</h2>'+(lead?'<p class="lead">'+esc(lead)+'</p>':'')+'</div>';
+}
+function pfSectors(lang){
+  var ar=lang==='ar';
+  var data=ar?[
+    ['services','الخدمات','طلباتك وحجوزات استشاراتك في صندوق واحد',[['طلب #1042 — صفحة نشاط','مدفوع · مدى','قيد التنفيذ'],['حجز استشارة — اليوم 3:00 م','تأكيد تلقائي','مؤكد'],['استفسار جديد — متجر','بانتظار الرد','جديد']],['سعر معلن قبل الطلب','رابط دفع من الاستفسار','متابعة برقم مرجعي']],
+    ['stores','المتاجر','منتجاتك وطلباتك وشحنك منظمة',[['طلب #2210 — منتج رقمي','تم التسليم','مكتمل'],['طلب #2209 — منتج ملموس','قيد الشحن','مشحون'],['تنبيه مخزون','بقيت 3 قطع','يحتاجك']],['مخزون واضح','شحن ومتابعة','دفع بلمسة زر']],
+    ['clinics','العيادات والحجوزات','مواعيد بلا تعارض وتأكيد لحاله',[['موعد 9:00 ص — كشف','تأكيد تلقائي','مؤكد'],['موعد 10:30 ص — متابعة','تذكير مرسل','مؤكد'],['موعد 12:00 م','محجوز','ممتلئ']],['توفر لحظي','سعة وفترات عمل','حالات حضور وإلغاء']],
+    ['subscriptions','الاشتراكات','باقات تتجدد وعميل يدير اشتراكه',[['باقة النمو','تجدد 1 من كل شهر','نشطة'],['تجديد تلقائي','مهلة دفع 3 أيام','مفعّل'],['فاتورة هذا الشهر','مدفوعة','مكتملة']],['سعر معلن','تجديد ومهلة دفع','سجل فوترة كامل']]]
+  :[
+    ['services','Services','Orders and consultation bookings in one inbox',[['Order #1042 — Business page','Paid · mada','In progress'],['Consultation — today 3:00 PM','Auto-confirmed','Confirmed'],['New inquiry — Store','Awaiting reply','New']],['Published prices','Inquiry to payment link','Reference tracking']],
+    ['stores','Stores','Products, orders and shipping organised',[['Order #2210 — Digital product','Delivered','Done'],['Order #2209 — Physical product','Shipping','Shipped'],['Stock alert','3 left','Needs you']],['Clear stock','Shipping tracking','One-tap payment']],
+    ['clinics','Clinics & bookings','Appointments with no clashes',[['9:00 AM — Checkup','Auto-confirmed','Confirmed'],['10:30 AM — Follow-up','Reminder sent','Confirmed'],['12:00 PM','Booked','Full']],['Live availability','Capacity and hours','Attendance states']],
+    ['subscriptions','Subscriptions','Renewing plans clients manage themselves',[['Growth plan','Renews on the 1st','Active'],['Auto-renew','3-day grace','On'],['This month invoice','Paid','Done']],['Published prices','Renewal and grace','Full billing record']]];
+  var chips=data.map(function(d,i){return '<button type="button" role="tab" id="pf-sec-tab-'+d[0]+'" aria-controls="pf-sec-panel-'+d[0]+'" aria-selected="'+(i===0)+'" tabindex="'+(i===0?0:-1)+'" data-pf-sector="'+d[0]+'">'+esc(d[1])+'</button>';}).join('');
+  var panels=data.map(function(d,i){
+    var rows=d[3].map(function(r,j){return '<div class="pf-row" style="--i:'+j+'"><span class="pf-row-tx"><b>'+esc(r[0])+'</b><small>'+esc(r[1])+'</small></span><span class="pf-pill'+(r[2]===(ar?'يحتاجك':'Needs you')?' pf-pill--danger':'')+'">'+esc(r[2])+'</span></div>';}).join('');
+    var pts=d[4].map(function(x){return '<li>'+pfCheck()+esc(x)+'</li>';}).join('');
+    return '<div class="pf-sector-panel" role="tabpanel" id="pf-sec-panel-'+d[0]+'" aria-labelledby="pf-sec-tab-'+d[0]+'" data-pf-sector-panel="'+d[0]+'"'+(i===0?'':' hidden')+'>'+
+      '<div class="pf-sector-copy"><h3>'+esc(d[2])+'</h3><ul class="pf-points">'+pts+'</ul>'+
+      '<a class="pf-text-link" href="'+(ar?'':'/en')+'/solutions/'+d[0]+'" data-nav>'+(ar?'شوف حلول '+esc(d[1]):'See '+esc(d[1])+' solutions')+' ←</a></div>'+
+      '<div class="pf-sim-card pf-sim-card--dark" role="group" aria-label="'+esc(d[1])+' — '+(ar?'محاكاة توضيحية':'Illustrative simulation')+'">'+
+      '<div class="pf-sim-head"><span class="pf-live"><i aria-hidden="true"></i>'+(ar?'يعمل':'Live')+'</span><span class="pf-sim-tag">'+(ar?'محاكاة توضيحية · أسماء وأرقام عينة':'Illustrative simulation · sample names & numbers')+'</span></div>'+
+      '<div class="pf-rows">'+rows+'</div></div></div>';
+  }).join('');
+  return '<section class="pf-section pf-dark pf-sectors" data-pf-sectors aria-label="'+(ar?'القطاعات':'Sectors')+'">'+
+    pfHead(ar?'القطاعات':'Sectors',ar?'مهما كان نشاطك، له مكانه هنا':'Whatever your activity, it fits here',ar?'اختر قطاعك وشوف شغلك وهو يتحرك قدامك.':'Pick your sector and watch the work move.',true)+
+    '<div class="pf-chips" role="tablist" aria-label="'+(ar?'قطاعات Orbit':'Orbit sectors')+'">'+chips+'</div>'+panels+'</section>';
+}
+function pfPain(lang){
+  var ar=lang==='ar';
+  var before=ar?['طلبات ضائعة بين الرسائل والمحادثات','حجوزات تتعارض ومواعيد تُنسى','محتوى يوقف إذا انشغلت','ما تعرف كم دخلت وكم بقي عليك']
+    :['Orders lost between chats and messages','Bookings clash and times get forgotten','Content stops when you get busy','You never know what came in or is owed'];
+  var after=ar?['صندوق واحد: طلبات وحجوزات واشتراكات','توفر لحظي وتأكيد تلقائي بلا تعارض','مدونة وسوشال مجدولة تنشر عنك','أرقامك واضحة: زيارات ومبيعات ودخل']
+    :['One inbox: orders, bookings, subscriptions','Live availability, automatic confirmation','Scheduled blog and social that publish for you','Clear numbers: visits, sales, revenue'];
+  function col(title,items,cls){return '<div class="pf-pain-col '+cls+'"><h3>'+esc(title)+'</h3><ul>'+items.map(function(x){return '<li>'+(cls==='is-after'?pfCheck():'<span class="pf-cross" aria-hidden="true">×</span>')+esc(x)+'</li>';}).join('')+'</ul></div>';}
+  return '<section class="pf-section pf-pain" aria-label="'+(ar?'قبل وبعد':'Before and after')+'">'+
+    pfHead(ar?'المشكلة والحل':'The problem and the fix',ar?'شغلك ما يحتاج خمس منصات':'Your work does not need five platforms',ar?'يحتاج مكانًا واحدًا يجمعه ويرتبه عنك.':'It needs one place that gathers and organises it.')+
+    '<div class="pf-pain-grid">'+col(ar?'قبل Orbit':'Before Orbit',before,'is-before')+
+    '<span class="pf-pain-arrow" aria-hidden="true">←</span>'+col(ar?'مع Orbit':'With Orbit',after,'is-after')+'</div></section>';
+}
+function pfDesk(lang){
+  var ar=lang==='ar';
+  var needs=ar?[['استفسار جديد بانتظار الرد','قبل 10 دقائق','جديد'],['طلب #1042 بانتظار الدفع','رابط دفع مرسل','يحتاجك'],['حجز الغد يحتاج تأكيدًا','9:00 ص','اليوم']]
+    :[['New inquiry awaiting reply','10 minutes ago','New'],['Order #1042 awaiting payment','Payment link sent','Needs you'],['Tomorrow booking needs confirmation','9:00 AM','Today']];
+  var rows=needs.map(function(r,j){return '<div class="pf-row" style="--i:'+j+'"><span class="pf-row-tx"><b>'+esc(r[0])+'</b><small>'+esc(r[1])+'</small></span><span class="pf-pill'+(r[2]===(ar?'يحتاجك':'Needs you')?' pf-pill--danger':'')+'">'+esc(r[2])+'</span></div>';}).join('');
+  var kpis=ar?[['مبيعات الشهر','48250','ر.س'],['طلبات جديدة','126',''],['حجوزات اليوم','14','']]
+    :[['Monthly sales','48250','SAR'],['New orders','126',''],['Bookings today','14','']];
+  var kpiHtml=kpis.map(function(k){return '<div class="pf-kpi"><small>'+esc(k[0])+'</small><strong><span data-sim-count="'+k[1]+'">0</span>'+(k[2]?' <em>'+esc(k[2])+'</em>':'')+'</strong></div>';}).join('');
+  var typed=ar?'صباح الخير. عندك 3 أشياء تحتاجك اليوم، والباقي ماشي لحاله.':'Good morning. Three things need you today; the rest runs itself.';
+  return '<section class="pf-section pf-desk" aria-label="'+(ar?'شاشة الإدارة':'Management screen')+'">'+
+    pfHead(ar?'لوحتك':'Your panel',ar?'تفتح لوحتك وتعرف وش يحتاجك':'Open your panel and see what needs you',ar?'أرقام كبيرة واضحة، وقائمة قصيرة بالأهم أولًا.':'Big clear numbers, and a short list with the important first.')+
+    '<div class="pf-sim-card" data-pf-desk role="group" aria-label="'+(ar?'محاكاة توضيحية للوحة':'Illustrative panel simulation')+'">'+
+    '<div class="pf-sim-head"><span class="pf-live"><i aria-hidden="true"></i>'+(ar?'يعمل':'Live')+'</span><span class="pf-sim-tag">'+(ar?'محاكاة توضيحية · أرقام عينة':'Illustrative simulation · sample numbers')+'</span></div>'+
+    '<p class="pf-typed" data-pf-typed data-text="'+esc(typed)+'">'+esc(typed)+'</p>'+
+    '<div class="pf-kpis">'+kpiHtml+'</div>'+
+    '<h3 class="pf-needs-title">'+(ar?'يحتاجك الآن':'Needs you now')+'</h3><div class="pf-rows">'+rows+'</div>'+
+    '<div class="pf-bars" aria-hidden="true">'+[42,58,48,70,62,88].map(function(h,j){return '<span class="pf-bar'+(j===5?' is-peak':'')+'"><i style="--h:'+h+'%"></i></span>';}).join('')+'</div>'+
+    '</div></section>';
+}
+function pfControl(lang){
+  var ar=lang==='ar';
+  var toggles=ar?[['تأكيد الحجوزات تلقائيًا','الموعد يتأكد لحاله فور الحجز',true],['نشر المحتوى المجدول','مدونة وسوشال بمواعيدها',true],['تنبيه عند كل طلب جديد','يوصلك فور وصوله',false]]
+    :[['Auto-confirm bookings','Confirmed the moment it is booked',true],['Publish scheduled content','Blog and social on schedule',true],['Alert on every new order','The moment it arrives',false]];
+  var rows=toggles.map(function(x){return '<div class="pf-row"><span class="pf-row-tx"><b>'+esc(x[0])+'</b><small>'+esc(x[1])+'</small></span><span data-pf-toggle>'+simSwitch(x[2],x[0])+'</span></div>';}).join('');
+  var pts=ar?['كل مفتاح بيدك، تشغّله وتوقفه متى بغيت','لا نشر ولا إرسال بدون قاعدة أنت حاطها','ترجع لأي إعداد وتغيّره في ثوانٍ']
+    :['Every switch is yours to turn on or off','Nothing publishes without a rule you set','Change any setting in seconds'];
+  return '<section class="pf-section pf-dark pf-control" aria-label="'+(ar?'التحكم':'Control')+'">'+
+    pfHead(ar?'التحكم':'Control',ar?'الأتمتة تشتغل، والقرار لك':'Automation runs, the decision is yours',ar?'جرّب المفاتيح بنفسك — هذي محاكاة توضيحية.':'Try the switches yourself — illustrative simulation.',true)+
+    '<div class="pf-split"><ul class="pf-points pf-points--dark">'+pts.map(function(x){return '<li>'+pfCheck()+esc(x)+'</li>';}).join('')+'</ul>'+
+    '<div class="pf-sim-card pf-sim-card--dark" role="group" aria-label="'+(ar?'محاكاة مفاتيح التحكم':'Control switches simulation')+'">'+
+    '<div class="pf-sim-head"><span class="pf-live"><i aria-hidden="true"></i>'+(ar?'يعمل':'Live')+'</span><span class="pf-sim-tag">'+(ar?'محاكاة توضيحية':'Illustrative simulation')+'</span></div>'+
+    '<div class="pf-rows">'+rows+'</div><p class="pf-control-note" data-pf-control-note>'+(ar?'مفعّل: 2 من 3':'On: 2 of 3')+'</p></div></div></section>';
+}
+function pfRules(lang){
+  var ar=lang==='ar';
+  var rules=ar?[['الاعتماد قبل النشر','المحتوى والردود ما تطلع إلا بعد موافقتك'],['الدفع قبل التنفيذ','الطلب ما يبدأ إلا بعد دفع مؤكد'],['العمولة عند التحصيل','عمولة المسوق تنحسب عند الدفع المؤكد فقط']]
+    :[['Approval before publishing','Content and replies go out only after your OK'],['Payment before fulfilment','Work starts only after confirmed payment'],['Commission on collection','Affiliate commission counts on collected payment only']];
+  var cards=rules.map(function(r,i){return '<article class="pf-rule"><span class="pf-rule-num" aria-hidden="true">0'+(i+1)+'</span><h3>'+esc(r[0])+'</h3><p>'+esc(r[1])+'</p></article>';}).join('');
+  return '<section class="pf-section pf-rules" aria-label="'+(ar?'قواعد واعتماد':'Rules and approval')+'">'+
+    pfHead(ar?'قواعد واضحة':'Clear rules',ar?'قواعد تحميك قبل ما تحمي المنصة':'Rules that protect you first',ar?'ثلاث قواعد ثابتة في كل وحدة من وحدات Orbit.':'Three fixed rules across every Orbit module.')+
+    '<div class="pf-rules-grid">'+cards+'</div>'+
+    '<div class="pf-stamp-row"><button type="button" class="pf-stamp-btn" data-pf-stamp>'+(ar?'جرّب: اعتمد مسودة':'Try it: approve a draft')+'</button>'+
+    '<span class="pf-stamp" data-pf-stamp-mark hidden>'+(ar?'معتمد ✓':'Approved ✓')+'</span>'+
+    '<span class="pf-stamp-note">'+(ar?'محاكاة توضيحية لخطوة الاعتماد':'Illustrative approval step')+'</span></div></section>';
+}
+function pfCalc(lang){
+  var ar=lang==='ar';
+  return '<section class="pf-section pf-calc" aria-label="'+(ar?'حاسبة تقديرية':'Estimate calculator')+'">'+
+    pfHead(ar?'الأسعار':'Pricing',ar?'احسبها على حجمك قبل ما تسجل':'Size it to your business before you register',ar?'حاسبة تقديرية بأرقام عينة توضيحية، ليست عرض سعر. الباقات الفعلية تحتها كما هي معلنة.':'An estimate with illustrative sample numbers, not a quote. Actual published plans follow below.')+
+    '<div class="pf-calc-card" data-pf-calc>'+
+    '<label class="pf-calc-field"><span>'+(ar?'عدد الفروع أو الصفحات':'Branches or pages')+': <b data-pf-calc-branches-out>1</b></span>'+
+    '<input type="range" min="1" max="20" step="1" value="1" data-pf-calc-branches></label>'+
+    '<label class="pf-calc-field"><span>'+(ar?'طلبات وحجوزات بالشهر تقريبًا':'Orders & bookings per month')+': <b data-pf-calc-orders-out>50</b></span>'+
+    '<input type="range" min="0" max="1000" step="10" value="50" data-pf-calc-orders></label>'+
+    '<div class="pf-calc-result"><small>'+(ar?'تقدير عينة شهري':'Sample monthly estimate')+'</small>'+
+    '<strong><span data-pf-calc-total>99</span> '+(ar?'ر.س':'SAR')+'</strong>'+
+    '<span data-pf-calc-note>'+(ar?'أرقام عينة توضيحية فقط':'Illustrative sample numbers only')+'</span></div>'+
+    '<a class="btn btn--gold" href="#saas-plans">'+(ar?'شوف الباقات المعلنة':'See published plans')+'</a>'+
+    '</div></section>';
+}
+function pfPaths(lang){
+  var ar=lang==='ar';
+  var paths=ar?[['نشاط واحد','ابدأ مجانًا بصفحتك وطلباتك من أول يوم.','/app#/register','ابدأ مجانًا'],
+    ['عندك فروع','قارن الباقات واختر اللي يناسب حجمك.','#saas-plans','شوف الباقات'],
+    ['حجم كبير أو احتياج خاص','كلمنا ونرتبها معك على مقاسك.',(ar?'':'/en')+'/inquiry','استفسار سريع']]
+    :[['One business','Start free with your page and orders from day one.','/app#/register','Start free'],
+    ['You have branches','Compare plans and pick your size.','#saas-plans','See plans'],
+    ['Large or special needs','Talk to us and we will size it with you.','/en/inquiry','Quick inquiry']];
+  return '<section class="pf-section pf-paths" aria-label="'+(ar?'ابدأ على حجمك':'Start at your size')+'">'+
+    pfHead(ar?'البداية':'Getting started',ar?'اختر طريقك على حجمك':'Pick your path by size','')+
+    '<div class="pf-paths-grid">'+paths.map(function(x){return '<article class="pf-path"><h3>'+esc(x[0])+'</h3><p>'+esc(x[1])+'</p><a class="btn btn--gold" href="'+esc(x[2])+'"'+(x[2].indexOf('/inquiry')>-1?' data-nav':'')+'>'+esc(x[3])+'</a></article>';}).join('')+'</div></section>';
+}
+
 function zidSections(lang,sectorKey){
   var ar=lang==='ar';
   var benefits=ar?[
@@ -1315,7 +1437,8 @@ function zidSections(lang,sectorKey){
       '<div class="fm-body">'+body+'</div><p class="mock-note">'+esc(note)+'</p></div>';
   }
   var h='';
-  h+='<section class="section" aria-label="'+(ar?'المزايا':'Benefits')+'"><div class="section-head"><span class="eyebrow">'+(ar?'ليش Orbit؟':'Why Orbit?')+'</span><h2>'+(ar?'كل شغلك في مكان واحد':'Your whole business in one place')+'</h2><p class="lead">'+(ar?'بدون خمس منصات وخمس فواتير.':'No scattered tools, no five subscriptions.')+'</p></div>';
+  h+=pfSectors(lang)+pfPain(lang)+pfDesk(lang);
+  h+='<section class="section pf-benefits" aria-label="'+(ar?'المزايا':'Benefits')+'"><div class="section-head"><span class="eyebrow">'+(ar?'ليش Orbit؟':'Why Orbit?')+'</span><h2>'+(ar?'كل شغلك في مكان واحد':'Your whole business in one place')+'</h2><p class="lead">'+(ar?'بدون خمس منصات وخمس فواتير.':'No scattered tools, no five subscriptions.')+'</p></div>';
   h+='<div class="z-benefits">'+benefits.map(function(b){return '<article class="z-benefit"><div class="z-ico" aria-hidden="true">'+ico(b[0])+'</div><h3>'+esc(b[1])+'</h3><p>'+esc(b[2])+'</p></article>';}).join('')+'</div>';
   h+='<div class="z-wide"><div class="mock fm fm--wide" role="group" aria-label="'+(ar?'محاكاة توضيحية للواجهة':'Illustrative interface mockup')+'">'+
      '<div class="fm-head"><span class="fm-ico" aria-hidden="true">'+ico('globe')+'</span><b dir="ltr">orbit.nx.sa/yourname</b><span class="fm-live" aria-hidden="true"></span></div>'+
@@ -1327,12 +1450,14 @@ function zidSections(lang,sectorKey){
      '</div></div><p class="mock-note">'+(ar?'محاكاة توضيحية للواجهة':'Illustrative interface mockup')+'</p></div></section>';
   h+='<div class="z-pay" aria-label="'+(ar?'وسائل الدفع':'Payment methods')+'"><p>'+(ar?'استقبل مدفوعاتك عبر':'Accept payments via')+'</p>'+
      ['Tap','مدى','Visa','Mastercard','Apple Pay','STC Pay'].map(function(x){return '<span>'+esc(x)+'</span>';}).join('')+'</div>';
-  h+='<section class="section"><div class="section-head"><span class="eyebrow">'+(ar?'الوحدات':'Modules')+'</span><h2>'+(ar?'كل اللي تحتاجه، جاهز':'Every module built for your work')+'</h2></div><div class="z-features">'+
+  h+='<section class="section pf-modules"><div class="section-head"><span class="eyebrow">'+(ar?'الوحدات':'Modules')+'</span><h2>'+(ar?'كل اللي تحتاجه، جاهز':'Every module built for your work')+'</h2></div><div class="z-features">'+
      feats.map(function(f,i){return '<article class="z-feature"><div class="z-feature-text"><div class="z-num" aria-hidden="true">'+String(i+1).padStart(2,'0')+'</div><h3><span class="z-feat-ico" aria-hidden="true">'+ico(icons[i])+'</span>'+esc(f[0])+'</h3><p>'+esc(f[1])+'</p><ul>'+f[2].map(function(x){return '<li>'+esc(x)+'</li>';}).join('')+'</ul></div>'+featMock(i)+'</article>';}).join('')+'</div></section>';
-  h+='<section class="section"><div class="section-head"><span class="eyebrow">'+(ar?'البداية':'Getting started')+'</span><h2>'+(ar?'ابدأ في أربع خطوات':'Start in four steps')+'</h2></div><div class="z-steps">'+
+  h+=pfControl(lang)+pfRules(lang);
+  h+='<section class="section pf-steps-sec"><div class="section-head"><span class="eyebrow">'+(ar?'البداية':'Getting started')+'</span><h2>'+(ar?'ابدأ في أربع خطوات':'Start in four steps')+'</h2></div><div class="z-steps">'+
      steps.map(function(st){return '<article class="z-step"><div class="z-ico" aria-hidden="true">'+ico(st[0])+'</div><h3>'+esc(st[1])+'</h3><p>'+esc(st[2])+'</p></article>';}).join('')+'</div></section>';
   h+='<section class="section"><div class="section-head"><span class="eyebrow">'+(ar?'لمن Orbit؟':'Who is Orbit for?')+'</span><h2>'+(ar?'مهما كان نشاطك':'Whatever your activity')+'</h2></div><div class="z-audience">'+
      aud.map(function(a){return '<a class="z-aud" href="'+(ar?'':'/en')+'/solutions/'+a[3]+'" data-nav style="text-decoration:none;color:inherit"><div class="z-aud-visual" aria-hidden="true">'+ico(a[0])+'</div><div class="z-aud-body"><h3>'+esc(a[1])+'</h3><p>'+esc(a[2])+'</p></div></a>';}).join('')+'</div></section>';
+  h+=pfCalc(lang)+pfPaths(lang);
   return h;
 }
 
@@ -1945,7 +2070,7 @@ function viewHome(route, main, token) {
     }).filter(Boolean);
   }
   main.innerHTML = '<div class="container">' +
-    '<section class="hero">' +
+    '<section class="hero' + (tenantPage() ? '' : ' pf-hero') + '">' +
     (dHero.image_url && !(tdHeroMediaCfg && tdHeroMediaCfg.show !== false &&
       (tdHeroMediaCfg.image_url || tdHeroMediaCfg.poster_url))
       ? '<img class="hero-img" src="' + esc(dHero.image_url) + '" alt="" loading="lazy">' : '') +
@@ -1966,13 +2091,13 @@ function viewHome(route, main, token) {
         (tenantPage()
           ? '<a class="btn btn--gold" href="' + esc(dHero.cta_href || '#services') + '" data-scroll-services>' + esc(dCta || t.heroCtaServices) + '</a>' +
             '<a class="btn btn--ghost" href="' + prefix(lang) + '/inquiry" data-nav>' + esc(t.heroCtaInquiry) + '</a>'
-          : '<a class="btn btn--gold" href="/app#/register">' + (lang==='ar'?'ابدأ مجانًا':'Start free') + '</a>' +
-            '<a class="btn btn--ghost" href="#saas-plans">' + (lang==='ar'?'شوف الباقات':'See plans') + '</a>') +
+          : '<a class="btn btn--gold pf-hero-cta" href="/app#/register">' + (lang==='ar'?'ابدأ مجانًا':'Start free') + '</a>' +
+            '<a class="pf-text-link pf-hero-plans" href="#saas-plans">' + (lang==='ar'?'أو شوف الباقات أولًا':'or see the plans first') + '</a>') +
       '</div>' +
-      '<ul class="hero-points">' +
-        '<li><span class="dot"></span>' + esc(t.heroPoint1) + '</li>' +
-        '<li><span class="dot"></span>' + esc(t.heroPoint2) + '</li>' +
-        '<li><span class="dot"></span>' + esc(t.heroPoint3) + '</li>' +
+      '<ul class="hero-points' + (tenantPage() ? '' : ' pf-hero-points') + '">' +
+        '<li>' + (tenantPage() ? '<span class="dot"></span>' : pfCheck()) + esc(t.heroPoint1) + '</li>' +
+        '<li>' + (tenantPage() ? '<span class="dot"></span>' : pfCheck()) + esc(t.heroPoint3) + '</li>' +
+        (tenantPage() ? '<li><span class="dot"></span>' + esc(t.heroPoint2) + '</li>' : '') +
       '</ul>' +
     '</div>' + (tenantPage() ? tenantHeroVisual(route) : heroVisual(t,lang)) + '</section>' +
     ((design && !(tdMotionCfg && tdMotionCfg.marquee)) ? '' : (function () {

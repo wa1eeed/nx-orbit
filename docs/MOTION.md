@@ -1,3 +1,11 @@
+> **Current (2026-12-31, platform story):** `pf-*` layer in
+> `frontend/modern.css` + `frontend/modern.js` — self-running labelled
+> simulations (hero tabs auto-cycle, sector chips rotate 4.2s and stop
+> permanently at first touch, typed greeting, expanding bars, approval
+> stamp), IntersectionObserver pauses off-screen, reveal settle
+> cubic-bezier(.2,1,.3,1), reduced-motion = final state. Platform and
+> `/solutions/*` only; tenant pages carry no `pf-*` markup.
+>
 > **Current (2026-12-28, creativity raise):** tasteful premium motion via
 > `frontend/creativity.css` + `frontend/creativity.js` — scroll-reveal
 > stagger, hero floating chips/tilt-lite, counters, navbar glass-shrink,

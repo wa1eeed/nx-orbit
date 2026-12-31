@@ -1,35 +1,32 @@
 # Changelog
 
-## [Unreleased] — 2026-12-30 (blog connector real test + Cloudflare 1010 fix)
+## [Unreleased] — 2026-12-31 (platform story redesign: pf-* sections, llms-full)
 
-- Owner 2026-12-30: the blog connector key «اختبار» is now a real test: the
-  Hub actually calls the blog app (`blog_status`) with the key and reports
-  the true failure reason, instead of only checking the key row is active
-  in the database (which reported success while connections were refused).
-  Cloudflare in front of the blog app blocks default library User-Agents
-  with error 1010, whose 403 looks exactly like a rejected key, so every
-  outbound Hub call now carries `User-Agent: NX-Orbit-Hub/1.0` and the blog
-  app carries `NX-Orbit-Blog/1.0` on its Hub calls. The blog app also
-  accepts the full connector URL pasted as the key, accepts the `nxb_…`
-  keys the Hub actually issues (it previously expected `orb_…`), logs
-  verification failures, and `/healthz` reports `hubVerify` status (dummy
-  key, no secrets). Tenant panels keep the informational card (internal
-  blog, no external key). admin.js v72.
-
-## [Unreleased] — 2026-12-30 (blog connector card moves to the connectors tab)
-
-- Owner 2026-12-30: the blog connector card («موصل المدونة») now lives in
-  the «اتصالات MCP» tab with the other connectors in both the platform
-  admin panel and every tenant panel, instead of the blog/social tab, so
-  platform connection keys and blog connector keys (`nxb_…`) are never
-  confused. The old tab is now «السوشال ميديا» (Buffer only, route key
-  `platforms` unchanged); the status row links to the connectors tab. In
-  tenant panels the card stays informational (the blog is internal, no
-  external key). Same batch ports the NX phone fix: expanded key-edit
-  rows in card tables stack full-width instead of squeezing fields into
-  side-by-side columns with vertical Arabic text, and no longer inherit
-  the first column label. Assets: admin.js v71, admin.css v51,
-  subscriber.js v23.
+- Platform home and `/solutions/*` pages rebuilt as a calm storytelling
+  page in Orbit identity (warm paper, ink-navy, brass, petrol; danger
+  red only for "needs you"): centred hero (badge, large title, one
+  primary button, two reassurance checks) with the interactive
+  simulation below it auto-cycling its tabs until first interaction,
+  a moving strip (pauses on hover), a dark sector section with chips
+  rotating every 4.2s and stopping permanently at first touch, a
+  before/after pain section, a management-screen simulation (typed
+  greeting, big counters, "needs you" list, expanding bars), the
+  approved benefits and nine modules developed with unified checks,
+  a dark control section with working switches, clear rules with an
+  approval stamp, four start steps, an illustrative estimate
+  calculator (sample numbers, not a quote; published plans unchanged
+  below it) and start paths by business size. All `pf-*` classes,
+  rendered only behind `!tenantPage()`; tenant pages, both panels and
+  `design.css` untouched. Simulations labelled with sample names and
+  numbers; reduced-motion shows final states; simulations pause
+  off-screen (IntersectionObserver). Assets: app.js v13, modern.css
+  v2, modern.js v2.
+- SEO/llms in the same batch: new `/llms-full.txt` (complete index,
+  linked from `llms.txt`), `/.well-known/llms.txt` mirror, sector
+  solution pages (ar+en) added to sitemap and llms (platform only),
+  robots points agents at both llms files. Guard:
+  `backend/test/platform-story-static.test.js` (gate, labels,
+  behaviour hooks, llms surfaces, computed contrast pairs).
 
 ## [Unreleased] — 2026-12-30 (booking completion: branches, card hold, deposit, auto-refund, WhatsApp reminders)
 
