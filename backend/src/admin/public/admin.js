@@ -9181,6 +9181,9 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
     ['analytics', 'التحليلات والإحصاءات', 'chart-bar'], ['tracking', 'روابط التتبع', 'link'],
     ['campaigns', 'الحملات', 'speakerphone'], ['affiliate', 'شركاء التسويق', 'users-group'],
     ['finance', 'المالية والفواتير', 'receipt'], ['verification', 'مركز التحقق والرصد', 'shield-check'],
+    ['reputation', 'سمعة قوقل', 'award'], ['emails', 'المراسلات', 'mail'],
+    ['forms', 'النماذج', 'forms'], ['integrations', 'التكاملات والبكسلات', 'plug'],
+    ['commands', 'الأوامر', 'terminal'], ['design', 'تصميم الصفحة بالذكاء', 'palette'],
     ['mcp', 'ربط الذكاء الاصطناعي', 'sparkles'],
   ];
   const SAAS_LIMITS = [['products', 'حد الخدمات والمنتجات'], ['selling_plans', 'حد باقات الاشتراك'],
@@ -9235,21 +9238,33 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
         .filter(([k]) => u[k] != null).map(([k, l]) => `${num(u[k])} ${l}`);
       return parts.length ? parts.join(' · ') : '—'; };
     const overridesDialog = (t) => {
-      const cur = t.overrides || (t.entitlements && t.entitlements.overrides) || {};
-      const curMods = cur.modules || cur;
+      const ovList = Array.isArray(t.overrides) ? t.overrides : [];
+      const ovOf = (key) => { const o = ovList.find(x => x.module === key);
+        return o ? o.enabled : null; };
+      const planMods = (t.plan && t.plan.modules) || {};
+      const effMods = (t.entitlements && t.entitlements.modules) || {};
       const sels = {};
       const body = h('div', null,
         h('p', { class: 'small muted' },
-          `تجاوزات وحدات «${t.name || t.slug}» فوق باقتها (${saasPlanName(t.plan)}). «حسب الباقة» يلغي التجاوز ويعيد الوحدة لما تقرره الباقة.`),
+          `صلاحيات «${t.name || t.slug}» الاستثنائية فوق باقتها الحالية (${saasPlanName(t.plan)}). ` +
+          '«حسب الباقة» يلغي الاستثناء، و«مفعّلة/معطّلة دائمًا» تتجاوز الباقة فور الحفظ. النتيجة الفعلية ظاهرة بجانب كل وحدة.'),
         SAAS_MODULES.map(([key, label, ic]) => {
-          const v = saasModOn(curMods, key);
+          const planOn = saasModOn(planMods, key) === true;
+          const eff = h('span', { class: 'badge' });
           const sel = h('select', null,
-            h('option', { value: '' }, 'حسب الباقة'),
-            h('option', { value: '1' }, 'مفعّلة دائمًا'),
-            h('option', { value: '0' }, 'معطّلة دائمًا'));
+            h('option', { value: '' }, `حسب الباقة (${planOn ? 'مفعّلة' : 'معطّلة'})`),
+            h('option', { value: '1' }, 'مفعّلة دائمًا — استثناء'),
+            h('option', { value: '0' }, 'معطّلة دائمًا — استثناء'));
+          const v = ovOf(key);
           sel.value = v == null ? '' : v ? '1' : '0';
+          const paint = () => {
+            const on = sel.value === '' ? planOn : sel.value === '1';
+            eff.className = 'badge ' + (on ? 'ok' : 'warn');
+            eff.textContent = on ? 'النتيجة: مفعّلة' : 'النتيجة: معطّلة';
+          };
+          sel.addEventListener('change', paint); paint();
           sels[key] = sel;
-          return fld(`${label}`, sel);
+          return fld(`${label}`, h('div', { class: 'row' }, sel, eff));
         }));
       dialog(`وحدات ${t.name || t.slug}`, body, async () => {
         const modules = {};

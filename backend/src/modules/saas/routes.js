@@ -715,9 +715,16 @@ hub.get('/tenants', H(async () => {
        (SELECT count(*)::int FROM orbit_orders x WHERE x.tenant_id=t.id) AS orders_count
      FROM saas_tenants t LEFT JOIN saas_plans p ON p.id=t.plan_id
      ORDER BY t.id`)).rows;
-  return { ok: true, items: rows.map(r => ({ ...S.presentTenant(r), plan_slug: r.plan_slug,
-    plan_name_ar: r.plan_name_ar, users_count: r.users_count,
-    products_count: r.products_count, orders_count: r.orders_count })) };
+  const items = [];
+  for (const r of rows) {
+    const ent = await S.entitlementsFor(r);
+    items.push({ ...S.presentTenant(r), plan: ent.plan, plan_slug: r.plan_slug,
+      plan_name_ar: r.plan_name_ar, users_count: r.users_count,
+      products_count: r.products_count, orders_count: r.orders_count,
+      entitlements: { modules: ent.modules, limits: ent.limits },
+      overrides: ent.overrides });
+  }
+  return { ok: true, items };
 }));
 hub.get('/tenants/:id', H(async (req) => {
   const t = await tenantOr404(req.params.id);
@@ -830,7 +837,8 @@ hub.put('/plans', H(async (req) => {
        RETURNING *`,
       [slug, nameAr, S.clean(b.name_en, 160), price, modules, limits, status,
        Number.isInteger(b.sort) ? b.sort : 0])).rows[0];
-    await S.auditSaas(db, req.actor.label, null, 'plan.upsert', { slug, price_monthly: price });
+    await S.auditSaas(db, req.actor.label, null, 'plan.upsert',
+      { slug, price_monthly: price, modules, limits, status });
     return { ok: true, item: S.presentPlan(row) };
   });
 }));

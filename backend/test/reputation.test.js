@@ -89,7 +89,7 @@ test.before(async () => {
   base = `http://127.0.0.1:${server.address().port}`;
   A = await register('rep-a');
   B = await register('rep-b');
-  C = await register('rep-c', false); // module locked
+  C = await register('rep-c', false); // trial tenant, no override
 });
 test.after(async () => {
   if (server) server.close();
@@ -98,9 +98,30 @@ test.after(async () => {
   await H.dropDb();
 });
 
-test('module gate: locked tenant refused, enabled tenant works', async () => {
+test('module gate: middle/pro only, trial sees sample preview, no actions', async () => {
+  // Owner decision (2026-12-31): reputation starts at the middle plan;
+  // trial/starter get a read-only labelled sample preview instead.
+  const preview = await call('/api/app/reputation/preview', { cookie: C.cookie });
+  assert.equal(preview.status, 200, JSON.stringify(preview.json));
+  assert.equal(preview.json.preview, true);
+  assert.equal(preview.json.entitled, false);
+  assert.equal(preview.json.tabs.length, 9);
+  const me = await call('/api/saas/me', { cookie: C.cookie });
+  assert.equal(me.json.entitlements.modules.reputation.enabled, false);
+  // Real data and actions stay gated for the trial tenant.
   const locked = await call('/api/app/reputation/overview', { cookie: C.cookie });
   assert.equal(locked.status, 403, JSON.stringify(locked.json));
+  assert.equal(locked.json.code, 'upgrade_required');
+  const action = await call('/api/app/reputation/reviews/import', { method: 'POST',
+    cookie: C.cookie, body: { items: [{ author_name: 'x', rating: 5, text: 'y' }] } });
+  assert.equal(action.status, 403, JSON.stringify(action.json));
+  // Middle and pro plans open it fully (migration 099).
+  for (const slug of ['demo-growth', 'demo-pro']) {
+    await pool.query(`UPDATE saas_tenants SET status='active', trial_ends_at=NULL,
+      plan_id=(SELECT id FROM saas_plans WHERE slug=$2) WHERE id=$1`, [C.tenant.id, slug]);
+    const open = await call('/api/app/reputation/overview', { cookie: C.cookie });
+    assert.equal(open.status, 200, slug + ' ' + JSON.stringify(open.json));
+  }
   const ok = await call('/api/app/reputation/overview', { cookie: A.cookie });
   assert.equal(ok.status, 200, JSON.stringify(ok.json));
   assert.equal(ok.json.totals.reviews, 0);

@@ -303,8 +303,33 @@ function handlers(ctx) {
   ];
 }
 
+/* Read-only sample preview for tenants whose plan does not include
+ * reputation (starter/trial): every tab browsable with labelled sample
+ * data, no connection and no real action — those stay module-gated. */
+const PREVIEW = {
+  preview: true,
+  note_ar: 'معاينة ببيانات عينة — سمعة قوقل تبدأ من الباقة المتوسطة. رقِّ باقتك لربط منشأتك وإدارة تقييماتك فعليًا.',
+  totals: { avg_rating: 4.6, reviews: 128, awaiting_approval: 3, critical: 1, wont_return: 2 },
+  tabs: [
+    ['overview', 'نظرة عامة', 'متوسط التقييم واتجاهه، مسودات بانتظار اعتمادك، والحوادث التي تحتاج تدخلك.'],
+    ['reviews', 'التقييمات والردود', 'تقييمات قوقل في صندوق واحد، ومسودة رد جاهزة لكل تقييم تنتظر اعتمادك قبل النشر.'],
+    ['analysis', 'الشكاوى والتحليل', 'أسباب الشكاوى، الحوادث الخطيرة، من قالوا لن يعودوا، والموظفون المذكورون بالاسم.'],
+    ['posts', 'منشورات قوقل', 'منشورات مجدولة لملف منشأتك بصور وأزرار، باعتمادك قبل النشر.'],
+    ['profile', 'ملف المنشأة والفروع', 'ساعات العمل والهاتف والروابط والصور لكل فرع من مكان واحد.'],
+    ['qa', 'الأسئلة والأجوبة', 'أسئلة العملاء على قوقل وإجابات باعتمادك.'],
+    ['alerts', 'التنبيهات', 'تنبيه فوري عند تقييم جديد أو حادثة خطيرة.'],
+    ['settings', 'إعدادات الرد والقوالب', 'نبرة الرد وقوالبه وقواعد الاعتماد لكل فئة نجوم.'],
+    ['reports', 'التقارير والتدقيق', 'تقارير سمعة دورية ومقارنة فروع وتصدير.'],
+  ].map(([key, label, desc]) => ({ key, label, desc })),
+  sample_reviews: [
+    { author: 'سارة (عينة)', rating: 5, text: 'خدمة ممتازة وتعامل راقٍ، أنصح فيهم.', draft: 'شكرًا سارة، سعيدين بخدمتك وننتظرك دائمًا.' },
+    { author: 'محمد (عينة)', rating: 2, text: 'انتظار طويل يوم الجمعة.', draft: 'نعتذر عن الانتظار يا محمد، زدنا فريق نهاية الأسبوع ونعوضك في زيارتك القادمة.' },
+  ],
+};
 function mountTenant(app, A, assertModule) {
   const router = express.Router();
+  router.get('/preview', A(async (req) => ({ ok: true, ...PREVIEW,
+    entitled: !!(req.ent && req.ent.modules.reputation && req.ent.modules.reputation.enabled) })));
   const ctx = async (req) => {
     assertModule(req.ent, 'reputation');
     return { tenantId: req.tenant.id,

@@ -16,7 +16,7 @@ function viewBody(src) {
   return src.slice(start, end === -1 ? start + 40000 : end)
     .replace("const API = '/api/app/reputation';", "const API = 'API';")
     .replace("const API = '/reputation';", "const API = 'API';")
-    .replace("if (ctGate('reputation')) return null;", '')
+    .replace("if (moduleEnabled('reputation') === false) return viewReputationPreview();", '')
     .replace("shellM('سمعة قوقل', null)", "shell('سمعة قوقل', null)")
     .replace(/\s+/g, ' ').trim();
 }
@@ -38,8 +38,8 @@ test('admin and tenant reputation pages are the same page', () => {
   assert.ok(admin.includes("[/^#\\/reputation$/, viewReputation]"));
   assert.ok(sub.includes("'/reputation': viewReputation"));
   assert.ok(sub.includes("{ key: 'reputation', label: 'سمعة قوقل'"));
-  assert.ok(read('backend/src/admin/public/index.html').includes('admin.js?v=71'));
-  assert.ok(read('frontend/subscriber.html').includes('subscriber.js?v=23'));
+  assert.ok(read('backend/src/admin/public/index.html').includes('admin.js?v=72'));
+  assert.ok(read('frontend/subscriber.html').includes('subscriber.js?v=24'));
 });
 
 test('module, permissions, migration and honest Google limits', () => {
@@ -52,6 +52,15 @@ test('module, permissions, migration and honest Google limits', () => {
     assert.ok(mig.includes('tenant_id'), 'tenant scoped');
   }
   assert.ok(mig.includes("'reputation.read'") && mig.includes("'reputation.manage'"));
+  // Plan gate (migration 099): growth/pro include reputation, starter
+  // does not, trial tenants browse it; billing never offers to
+  // activate a trial the tenant is already in.
+  const gate = read('backend/src/db/migrations/099_reputation_plan_gate.sql');
+  assert.ok(gate.includes("'demo-growth'") && gate.includes("'demo-pro'"));
+  assert.ok(!gate.includes("'demo-starter'"));
+  const sub2 = read('frontend/subscriber.js');
+  assert.ok(sub2.includes('أنت في الفترة التجريبية'));
+  assert.ok(sub2.includes("['active', 'trial', 'past_due'].includes(sub.status)"));
   const g = read('backend/src/modules/reputation/google.js');
   assert.ok(g.includes('google_not_configured'));
   assert.ok(g.includes('GOOGLE_OAUTH_CLIENT_ID'));

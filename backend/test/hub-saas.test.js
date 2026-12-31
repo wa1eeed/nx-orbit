@@ -284,6 +284,39 @@ test('super-admin API requires hub auth; override enables a locked module; audit
   assert.ok(audit.json.items.some(x => x.action === 'tenant.register'));
 });
 
+test('plan module toggle applies instantly; tenant override beats plan; tenant cannot self-edit', async () => {
+  // Tenant A sits on demo-starter: reputation locked, preview only.
+  assert.equal((await call('/api/app/reputation/overview', { cookie: cookieA })).status, 403);
+  assert.equal((await call('/api/app/reputation/preview', { cookie: cookieA })).status, 200);
+  // A tenant cannot change its own entitlements or plans.
+  assert.equal((await call(`/api/hub/saas/tenants/${tenantA.id}/overrides`,
+    { method: 'PUT', cookie: cookieA, body: { modules: { reputation: true } } })).status, 401);
+  assert.equal((await call('/api/hub/saas/plans',
+    { method: 'PUT', cookie: cookieA, body: { slug: 'demo-starter', name_ar: 'x' } })).status, 401);
+  // Super admin opens reputation on the starter plan: applies at once.
+  const plans = await call('/api/hub/saas/plans', { cookie: adminCookie });
+  const starter = plans.json.items.find(p => p.slug === 'demo-starter');
+  assert.ok(starter && starter.modules.reputation !== true);
+  const put = (modules) => call('/api/hub/saas/plans', { method: 'PUT', cookie: adminCookie,
+    body: { slug: starter.slug, name_ar: starter.name_ar, name_en: starter.name_en,
+      price_monthly: starter.price_monthly, modules, limits: starter.limits,
+      status: starter.status, sort: starter.sort } });
+  assert.equal((await put({ ...starter.modules, reputation: true })).status, 200);
+  assert.equal((await call('/api/app/reputation/overview', { cookie: cookieA })).status, 200);
+  // Closing it on the plan locks again...
+  assert.equal((await put({ ...starter.modules, reputation: false })).status, 200);
+  assert.equal((await call('/api/app/reputation/overview', { cookie: cookieA })).status, 403);
+  // ...until a per-tenant exception opens it for this tenant only.
+  const ov = await call(`/api/hub/saas/tenants/${tenantA.id}/overrides`,
+    { method: 'PUT', cookie: adminCookie, body: { modules: { reputation: true } } });
+  assert.equal(ov.status, 200, JSON.stringify(ov.json));
+  assert.equal(ov.json.entitlements.modules.reputation.enabled, true);
+  assert.equal(ov.json.entitlements.modules.reputation.source, 'override');
+  assert.equal((await call('/api/app/reputation/overview', { cookie: cookieA })).status, 200);
+  const audit = await call('/api/hub/saas/audit', { cookie: adminCookie });
+  assert.ok(audit.json.items.some(x => x.action === 'plan.upsert'));
+});
+
 test('plan change via super admin unlocks bookings + subscriptions', async () => {
   const r = await call(`/api/hub/saas/tenants/${tenantB.id}/plan`,
     { method: 'PUT', cookie: adminCookie, body: { plan_slug: 'demo-growth' } });

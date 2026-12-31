@@ -4084,8 +4084,53 @@
      buttons and workflow in admin and tenant panels; only the API base
      and the data/plan differ. No reply publishes without approval
      unless the owner explicitly enabled auto-reply rules. ---- */
+  /* Locked plan (starter/trial): read-only sample preview of every tab
+   * with labelled sample data and a clear upgrade path. No connection
+   * and no real action — the server keeps those module-gated. */
+  async function viewReputationPreview() {
+    const p = await api('GET', '/api/app/reputation/preview');
+    const main = shellM('سمعة قوقل', null);
+    main.querySelector('.page-pretitle').textContent = 'Google Business · سمعة قوقل · معاينة';
+    const t = p.totals || {};
+    const body = h('div', null);
+    let tab = 'overview';
+    const render = () => {
+      const cur = (p.tabs || []).find(x => x.key === tab) || {};
+      clear(body).append(
+        h('section', { class: 'card' }, h('h3', null, cur.label || ''),
+          h('p', { class: 'muted' }, cur.desc || ''),
+          tab === 'overview' ? h('div', { class: 'kpi-grid' },
+            kpi({ title: 'متوسط التقييم (عينة)', ic: 'award', value: num(t.avg_rating || 0), small: `${num(t.reviews || 0)} تقييمًا` }),
+            kpi({ title: 'بانتظار الاعتماد (عينة)', ic: 'clock', value: num(t.awaiting_approval || 0), small: 'مسودات رد جاهزة' }),
+            kpi({ title: 'حوادث خطيرة (عينة)', ic: 'alert-triangle', value: num(t.critical || 0), small: 'تحتاج تدخلًا فوريًا' })) : null,
+          tab === 'reviews' ? h('div', null, (p.sample_reviews || []).map(r =>
+            h('div', { class: 'card' }, h('b', null, `${r.author} · ${'★'.repeat(r.rating)}`),
+              h('p', null, r.text),
+              h('p', { class: 'muted' }, `مسودة الرد (عينة): ${r.draft}`),
+              h('button', { class: 'btn sm', type: 'button', disabled: true }, 'اعتماد الرد — بعد الترقية')))) : null,
+          h('p', { class: 'small muted' }, 'هذه معاينة ببيانات عينة موسومة؛ لا ربط ولا إجراءات حقيقية قبل الترقية.')));
+    };
+    const tabBar = h('div', { class: 'row', role: 'tablist', 'aria-label': 'أقسام السمعة — معاينة' },
+      (p.tabs || []).map(x => h('button', { class: 'btn sm' + (x.key === tab ? ' primary' : ''),
+        type: 'button', role: 'tab', 'aria-selected': x.key === tab ? 'true' : 'false', 'data-tab': x.key,
+        onclick: () => { tab = x.key;
+          tabBar.querySelectorAll('[data-tab]').forEach(b => {
+            b.classList.toggle('primary', b.dataset.tab === x.key);
+            b.setAttribute('aria-selected', b.dataset.tab === x.key ? 'true' : 'false'); });
+          render(); } }, x.label)));
+    main.append(
+      h('div', { class: 'card locked-hero' },
+        h('span', { class: 'badge warn' }, 'معاينة'),
+        h('h2', null, 'سمعة قوقل تبدأ من الباقة المتوسطة'),
+        h('p', null, p.note_ar || ''),
+        h('div', { class: 'row', style: 'justify-content:center;margin-top:16px' },
+          h('a', { class: 'btn primary', href: '#/billing' }, icon('award'), 'عرض الباقات والترقية'))),
+      tabBar, body);
+    render();
+    return null;
+  }
   async function viewReputation() {
-    if (ctGate('reputation')) return null;
+    if (moduleEnabled('reputation') === false) return viewReputationPreview();
     dirtyCheck = null;
     const API = '/api/app/reputation';
     const [ov, conn, locs, branches] = await Promise.all([
@@ -8515,10 +8560,13 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
         'الترقية أثناء فترة مدفوعة تُحسب بفرق السعر عن الأيام المتبقية فقط، وتسري فور الدفع. ' +
         'النزول لباقة أقل يسري من الفترة القادمة دون استرداد للفترة الجارية. الأسعار قبل ضريبة القيمة المضافة 15%.'));
       main.appendChild(h('div', { class: 'grid3' }, (d.plans || []).map((p) => {
-        const current = planOf() && planOf().slug === p.slug && sub.status === 'active';
+        // The plan the trial sits on IS the current plan: mark it and
+        // never offer to "activate" a trial the tenant is already in.
+        const current = planOf() && planOf().slug === p.slug
+          && ['active', 'trial', 'past_due'].includes(sub.status);
         const btn = h('button', { class: 'btn ' + (current ? '' : 'primary'), type: 'button',
           disabled: !isOwner || current, onclick: () => subscribe(p, btn) },
-          current ? 'باقتك الحالية'
+          current ? (sub.status === 'trial' ? 'أنت في الفترة التجريبية' : 'باقتك الحالية')
             : sub.status === 'trial' ? 'تفعيل هذه الباقة بعد التجريبي'
             : 'اختيار هذه الباقة');
         return planCard(p, current, btn);
@@ -8589,9 +8637,13 @@ const ACC = { individual: 'فرد', company: 'شركة', institution: 'مؤسس�
               h('div', { class: 'kpi-top' }, icon('chart-bar'), h('span', null, LIMIT_AR[key])),
               usageBar(u[key] || 0, lim[key]))))),
         h('h2', { class: 'sec-h' }, 'قارن الباقات'),
-        h('div', { class: 'grid3' }, itemsOf(plans, 'plans').map(p =>
-          planCard(p, planOf() && planOf().slug === p.slug,
-            h('a', { class: 'btn primary', href: '#/billing' }, 'اختيار من الفوترة')))),
+        h('div', { class: 'grid3' }, itemsOf(plans, 'plans').map(p => {
+          const current = planOf() && planOf().slug === p.slug;
+          return planCard(p, current, current
+            ? h('button', { class: 'btn', type: 'button', disabled: true },
+              tenantOf().status === 'trial' ? 'أنت في الفترة التجريبية' : 'باقتك الحالية')
+            : h('a', { class: 'btn primary', href: '#/billing' }, 'اختيار من الفوترة'));
+        })),
       ];
     });
   }

@@ -1,5 +1,26 @@
 # Changelog
 
+## [Unreleased] — 2026-12-31 (reputation plan gate + sample preview)
+
+- Fix: migration 098 never added `reputation` to any plan, so every
+  tenant hit the upgrade gate. Owner decision: سمعة قوقل starts at
+  the middle plan — migration `099_reputation_plan_gate` adds it to
+  demo-growth and demo-pro only. Starter/trial tenants now browse a
+  read-only labelled sample preview of all nine tabs
+  (`GET /api/app/reputation/preview`) with a clear upgrade CTA; every
+  real action and connection stays module-gated (403
+  `upgrade_required`).
+- Billing/plan pages: the plan a trial sits on is marked current
+  («أنت في الفترة التجريبية», disabled) instead of offering to
+  activate a trial the tenant is already in. subscriber.js v24.
+- Orbit Admin plan editor now lists every module (reputation, emails,
+  forms, integrations, commands, design were missing — saving a plan
+  could silently strip them); toggling a module on a plan applies to
+  its tenants immediately. Per-tenant exception dialog shows the
+  plan value and the effective result per module, overrides beat the
+  plan, and plan/override changes are audit-logged. Super-admin only;
+  tenants cannot edit their own entitlements. admin.js v72.
+
 ## [Unreleased] — 2026-12-31 (Google Business reputation module: سمعة قوقل)
 
 - New module `reputation` (migration `098_reputation`), identical page,
